@@ -69,6 +69,9 @@ export default function RadioOyente({ Avatar, oyenteRef, yo, textoAviso, tono, t
     ...otros.filter((o) => mods.has(o.id)),
     ...otros.filter((o) => !mods.has(o.id)),
   ];
+  // Cuántos escuchan: tú y los demás, SIN quien transmite (la lista de abajo sí lo muestra, arriba de todo). Es el
+  // mismo número que ve quien transmite («N oyentes» y su «Gente · N»), y lo usan la cabecera y la pestaña Gente
+  // (1.46.1, V1: antes la pestaña sumaba a quien transmite y decía uno más que la cabecera).
   const total = otros.length + 1;
   const recientes = eventos.slice(-EVENTOS_A_LA_VISTA).reverse();
 
@@ -134,7 +137,7 @@ export default function RadioOyente({ Avatar, oyenteRef, yo, textoAviso, tono, t
               tabIndex={pestana === id ? 0 : -1} ref={(el) => { tabRefs.current[id] = el; }}
               className={`radio-pestana${pestana === id ? ' radio-pestana--on' : ''}`} onClick={() => setPestana(id)}>
               {nombre}
-              {id === 'gente' ? <span className="radio-pestana-n"> · {total + 1}</span> : null}
+              {id === 'gente' ? <span className="radio-pestana-n"> · {total}</span> : null}
             </button>
           ))}
         </div>

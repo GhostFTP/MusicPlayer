@@ -221,7 +221,7 @@ export default function RadioAnfitrion({
                     </li>
                   ))}
                 </ol>
-              ) : <p className="radio-nota radio-cola-vacia">Nadie pidió nada todavía. Quienes moderan pueden poner una canción «a continuación».</p>}
+              ) : <p className="radio-nota radio-cola-vacia">Todavía nadie pidió canciones. Cuando alguien que modera pida una, aparece aquí.</p>}
               <p className="radio-cola-luego">Luego, tu música.</p>
             </section>
           )}

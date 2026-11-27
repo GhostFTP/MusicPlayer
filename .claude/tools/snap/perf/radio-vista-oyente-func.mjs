@@ -22,6 +22,11 @@
 //   VO_moderador_siguiente_manda_la_orden   quien modera: «Modera» en la cabecera y en «Tú», «Siguiente» (nombre
 //        «Siguiente canción de la radio») y «Pausar la radio»; «Siguiente» manda la orden 'siguiente'.
 //   VO_chip_anfitrion_tu_radio        con tu radio abierta: «Tu radio» en la barra (1440 y 390) y tocarlo abre /radio.
+//   VO_sin_unirse_mientras_escuchas   (1.46.1, V1) sin la tarjeta «Unirse con código» ni su campo: escuchando a
+//        1440 y a 390, y moderando.
+//   VO_390_gente_y_cabecera_cuentan_lo_mismo_con_1   (1.46.1, V1) solo tú: «Solo tú escuchando» y «Gente · 1».
+//   VO_390_gente_y_cabecera_cuentan_lo_mismo_con_6   con 6: «6 escuchando, contigo» y «Gente · 6» (antes · 7: sumaba
+//        a quien transmite). Los dos cuentan sin quien transmite, como «N oyentes» en su vista.
 //   VO_sin_errores_de_pagina
 //
 // CONTROL NEGATIVO (a mano): sin pasar quién modera al oyente (RadioContext) cae VO_quien_escucha (Sonia sin «Modera»);
@@ -69,6 +74,7 @@ const leer = () => p.evaluate(() => {
     chipBarra: vis(chipB) ? chipB.textContent : null, chipMini: vis(chipM) ? chipM.textContent : null,
     cajaChip: caja(chipM), cajaBotones: caja(document.querySelector('.player-mini-controls')), cajaBarra: caja(document.querySelector('.player-bar')),
     anfitrionTu: !!document.querySelector('.radio-transmite:not(.radio-escucha) .radio-codigo'),
+    unirse: !!document.querySelector('.radio-unirse') || !!document.getElementById('radio-codigo-campo'),
     foco: document.activeElement?.textContent?.trim().slice(0, 40) ?? null, focoRol: document.activeElement?.getAttribute('role') ?? null,
   };
 });
@@ -173,6 +179,25 @@ try {
   await p.setViewportSize({ width: 1440, height: 900 }); await sleep(500);
   await salirFk();
 
+  // ── 390 (1.46.1, V1): la pestaña Gente y la cabecera cuentan lo mismo, con 1 y con 6 ──
+  const cuenta = async (listeners) => {
+    const c = salaFalsa({ listeners, mod: { moderators: [], events: [], until: 0, lost: false } });
+    estadoFk(c, { trackId: A.id, positionMs: 40_000, playing: true, nextTrackId: B.id });
+    await escuchar(c);
+    if (!(await sonandoEn(A.id)).v) throw new Error('la radio falsa de la cuenta no sonó');
+    await p.setViewportSize({ width: 390, height: 844 }); await irA('/radio');
+    const x = await esperar(async () => { const y = await leer(); return y.cuantos && y.pestanas.length === 2 ? y : null; }, 6000, 150);
+    const y = x.v ?? await leer();
+    await p.setViewportSize({ width: 1440, height: 900 }); await sleep(300);
+    await salirFk();
+    return { cuantos: y.cuantos, gente: y.pestanas[1]?.texto ?? null };
+  };
+  const OTROS = [SONIA, BETO, { id: 990103, name: 'Caro', avatar: null }, { id: 990104, name: 'Dani', avatar: null }, { id: 990105, name: 'Eli', avatar: null }];
+  const c1 = await cuenta([HOST_FK, YO_FK]);
+  ok('VO_390_gente_y_cabecera_cuentan_lo_mismo_con_1', c1.cuantos === 'Solo tú escuchando' && c1.gente === 'Gente · 1', c1);
+  const c6 = await cuenta([HOST_FK, YO_FK, ...OTROS]);
+  ok('VO_390_gente_y_cabecera_cuentan_lo_mismo_con_6', c6.cuantos === '6 escuchando, contigo' && c6.gente === 'Gente · 6', c6);
+
   // ── 1440: quien modera ──
   const codeM = salaFalsa({ listeners: [HOST_FK, YO_FK, SONIA, BETO], mod: { moderators: [YO_FK, SONIA], events: [], until: 0, lost: false } });
   const sM = FK[codeM];
@@ -189,6 +214,8 @@ try {
     && JSON.stringify(m.controles.map((x) => x.texto)) === JSON.stringify(['Pausar para mí', 'Siguiente', 'Pausar la radio'])
     && m.controles[1].label === 'Siguiente canción de la radio' && !!orden.v,
     { insignia: m.insigniaCab, controles: m.controles, orden: orden.v ?? null });
+  ok('VO_sin_unirse_mientras_escuchas', v.hay && !v.unirse && t0.hay && !t0.unirse && m.hay && !m.unirse,
+    { escuchando1440: v.unirse, escuchando390: t0.unirse, moderando: m.unirse });
   await salirFk();
 
   // ── Tu radio: una radio REAL de esta cuenta, para el chip de quien transmite ──

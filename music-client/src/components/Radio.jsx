@@ -293,10 +293,11 @@ export default function Radio({ target, clearTarget, setDetailOpen, navigate }) 
   const tuRadio = !esAnfitrion && !codigo && fase !== 'oyente' ? <RadioInicio antes={limpiarFin} /> : null;
 
   // «Unirse con código» (R4): seis casillas; en la ficha, «¿Otro código?». No se muestra mientras transmites, ni en la
-  // ficha si ya estás en otra radio. Mientras escuchas (en /radio) queda bloqueada con su nota, como antes.
+  // ficha si ya estás en otra radio. Mientras escuchas tampoco (1.46.1, V1): antes quedaba apagada con su nota y
+  // estorbaba debajo de la radio; para cambiar de radio, primero «Salir de la radio».
   const uniendoTarjeta = fase === 'uniendose' && desdeTarjeta;
   const avisoTarjeta = aviso ? AVISOS[aviso] : falloEnTarjeta ? textoFallo : '';
-  const tarjetaUnirse = !esAnfitrion && (!codigo || fase === 'sin-radio' || uniendoTarjeta) ? (
+  const tarjetaUnirse = !esAnfitrion && fase !== 'oyente' && (!codigo || fase === 'sin-radio' || uniendoTarjeta) ? (
     <section className="radio-card radio-unirse">
       <form onSubmit={onSubmit} noValidate>
         <label htmlFor="radio-codigo-campo" className="radio-card-title">{codigo ? '¿Otro código?' : 'Unirse con código'}</label>
