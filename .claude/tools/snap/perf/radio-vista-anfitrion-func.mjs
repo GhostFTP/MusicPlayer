@@ -13,6 +13,10 @@
 //   VA_terminar_en_el_encabezado     (V2) «Terminar radio» arriba a la derecha del encabezado (no al pie), con «Tu radio»,
 //        «En vivo» y cuántos escuchan; sin el subtítulo «Tu radio está en vivo» bajo «Radio» (C12).
 //   VA_suena_ahora                   título y artista de lo que suena, la portada, el avance que corre y sin «la pidió».
+//   VA_suena_ahora_grande            (1.46.1, V3) la portada de ≥210 px y el título de ≥26 px a 1440; a 390, portada de
+//        ≥230 px, título de ≥22 px y «Suena ahora» es lo primero de la pestaña Radio.
+//   VA_390_botones_en_una_linea      (V3) a 390, «Pausar para todos» / «Reanudar para todos» y «Siguiente», cada uno
+//        en UNA línea (sin desbordar) y de ≥44 px; si no entran con ícono, el ícono se esconde.
 //   VA_sin_oyentes_no_te_cuenta      «Nadie escuchando todavía» y ninguna fila (ni «Tú»).
 //   VA_pausar_y_reanudar_para_todos  pausa el reproductor, el botón dice «Reanudar para todos» y se publica pausado; y vuelve.
 //   VA_siguiente                     pasa a la siguiente de la cola.
@@ -168,6 +172,21 @@ const leer = (p) => p.evaluate(() => {
     tarjetaCodigo: !!document.querySelector('.radio-card--codigo'),
     subtitulo: document.querySelector('.radio-subtitle')?.textContent ?? null,
     focoNombre: document.activeElement?.getAttribute('aria-label') ?? null,
+    ahora: (() => {
+      const s = document.querySelector('.radio-ahora'); if (!s) return null;
+      const por = s.querySelector('.radio-portada'); const tit = s.querySelector('.radio-ahora-cancion');
+      const lineas = (b) => { const tops = new Set(); for (const n of b.childNodes) { if (n.nodeType !== 3 || !n.textContent.trim()) continue;
+        const r = document.createRange(); r.selectNodeContents(n); for (const q of r.getClientRects()) tops.add(Math.round(q.top)); } return tops.size; };
+      const panel = s.closest('.radio-panel');
+      return {
+        portada: por ? Math.round(por.getBoundingClientRect().width) : 0, portadaAlto: por ? Math.round(por.getBoundingClientRect().height) : 0,
+        titulo: tit ? parseFloat(getComputedStyle(tit).fontSize) : 0,
+        primero: panel ? panel.firstElementChild === s : null,
+        pidioPildora: (() => { const x = s.querySelector('.radio-ahora-pidio'); return x ? parseFloat(getComputedStyle(x).borderRadius) >= 99 : null; })(),
+        controles: [...s.querySelectorAll('.radio-ahora-controles .radio-btn')].map((b) => ({ texto: b.textContent.trim(), alto: Math.round(b.getBoundingClientRect().height),
+          desborda: b.scrollWidth > b.clientWidth + 1, lineas: lineas(b), icono: (() => { const i = b.querySelector('.radio-icono'); return !!i && getComputedStyle(i).display !== 'none'; })() })),
+      };
+    })(),
     upNext: (() => { const v = window.__player(); if (!v) return []; const i = v.queueIndex; return v.queue.filter((t, k) => k > i && v.upNext.has(t._qid)).map((t) => t.title ?? 'Sin título'); })(),
   };
 });
@@ -206,6 +225,7 @@ try {
 
   // ── 1440 sin oyentes ──
   let v = await leer(p);
+  const ahora1440 = v.ahora;
   ok('VA_1440_dos_columnas_que_usan_el_ancho', v.columnas === 2 && v.anchoVista > 900 && v.pestanas.length === 0 && v.paneles === 0 && v.verFila === null && v.ancho <= v.vw,
     { columnas: v.columnas, anchoVista: v.anchoVista, pestanas: v.pestanas.length, verFila: v.verFila, ancho: v.ancho, vw: v.vw });
 
@@ -328,6 +348,20 @@ try {
     && v.personas.length === 0 && v.luego === null && v.cancion != null && !!conFila.v && v.ancho <= 390 && !v.chat,
     { pestanas: v.pestanas, paneles: v.paneles, verFila: v.verFila, personas: v.personas.length, ancho: v.ancho });
   await foto(p, '5-telefono-pestana-radio', [390]);
+  // V3: «Suena ahora» grande (1440 y 390) y los botones en una línea; también con «Reanudar para todos», el más largo.
+  const ahora390 = v.ahora;
+  await p.getByRole('button', { name: 'Pausar para todos' }).click();
+  const enPausa = await esperar(async () => { const x = await leer(p); return x.ahora?.controles[0]?.texto === 'Reanudar para todos' ? x : null; }, 5000, 100);
+  await p.getByRole('button', { name: 'Reanudar para todos' }).click();
+  await esperar(async () => ((await leer(p)).sonando ? true : null), 5000, 100);
+  ok('VA_suena_ahora_grande', !!ahora1440 && ahora1440.portada >= 210 && ahora1440.portadaAlto >= 210 && ahora1440.titulo >= 26
+    && !!ahora390 && ahora390.portada >= 230 && ahora390.portadaAlto >= 230 && ahora390.titulo >= 22 && ahora390.primero === true,
+    { a1440: ahora1440 && { portada: ahora1440.portada, titulo: ahora1440.titulo }, a390: ahora390 && { portada: ahora390.portada, titulo: ahora390.titulo, primero: ahora390.primero } });
+  const enUna = (c) => Array.isArray(c) && c.length === 2 && c.every((b) => b.lineas === 1 && !b.desborda && b.alto >= 44);
+  const cP = enPausa.v?.ahora?.controles ?? null;
+  ok('VA_390_botones_en_una_linea', enUna(ahora390?.controles) && ahora390.controles.map((b) => b.texto).join('|') === 'Pausar para todos|Siguiente'
+    && enUna(cP) && cP[0].texto === 'Reanudar para todos',
+    { sonando: ahora390?.controles ?? null, enPausa: cP });
 
   await p.locator('.radio-ver-fila').click(); await sleep(400);
   const enFila = await leer(p);

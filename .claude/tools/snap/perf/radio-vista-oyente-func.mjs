@@ -17,6 +17,9 @@
 //   VO_chip_oyente_en_la_barra_abre_radio   «Radio de Anfitriona» en la barra (R4: el texto corto; el largo lo cubre
 //        radio-unirse-func); desde Álbumes, tocarlo abre /radio.
 //   VO_390_pestanas_radio_y_gente     pestañas Radio / Gente (sin Fila ni Chat), una a la vez, teclado ← →, sin scroll.
+//   VO_suena_ahora_grande             (1.46.1, V3) portada de ≥210 px y título de ≥26 px a 1440; a 390, portada de ≥230 px,
+//        título de ≥22 px, «Suena ahora» lo primero de la pestaña Radio, «La pidió Sonia» como píldora y los botones en
+//        una línea.
 //   VO_390_aviso_en_cualquier_pestana   (FIX-146) en la pestaña Gente, «En pausa para ti…» se ve y está en su región viva.
 //   VO_390_chip_en_la_barra_pequena_sin_tapar   el chip va en la barra pequeña, dentro de ella y sin pisar sus botones.
 //   VO_moderador_siguiente_manda_la_orden   quien modera: «Modera» en la cabecera y en «Tú», «Siguiente» (nombre
@@ -74,6 +77,21 @@ const leer = () => p.evaluate(() => {
     chipBarra: vis(chipB) ? chipB.textContent : null, chipMini: vis(chipM) ? chipM.textContent : null,
     cajaChip: caja(chipM), cajaBotones: caja(document.querySelector('.player-mini-controls')), cajaBarra: caja(document.querySelector('.player-bar')),
     anfitrionTu: !!document.querySelector('.radio-transmite:not(.radio-escucha) .radio-codigo'),
+    ahora: (() => {
+      const s = document.querySelector('.radio-ahora'); if (!s) return null;
+      const por = s.querySelector('.radio-portada'); const tit = s.querySelector('.radio-ahora-cancion');
+      const lineas = (b) => { const tops = new Set(); for (const n of b.childNodes) { if (n.nodeType !== 3 || !n.textContent.trim()) continue;
+        const r = document.createRange(); r.selectNodeContents(n); for (const q of r.getClientRects()) tops.add(Math.round(q.top)); } return tops.size; };
+      const panel = s.closest('.radio-panel');
+      return {
+        portada: por ? Math.round(por.getBoundingClientRect().width) : 0, portadaAlto: por ? Math.round(por.getBoundingClientRect().height) : 0,
+        titulo: tit ? parseFloat(getComputedStyle(tit).fontSize) : 0,
+        primero: panel ? panel.firstElementChild === s : null,
+        pidioPildora: (() => { const x = s.querySelector('.radio-ahora-pidio'); return x ? parseFloat(getComputedStyle(x).borderRadius) >= 99 : null; })(),
+        controles: [...s.querySelectorAll('.radio-ahora-controles .radio-btn')].map((b) => ({ texto: b.textContent.trim(), alto: Math.round(b.getBoundingClientRect().height),
+          desborda: b.scrollWidth > b.clientWidth + 1, lineas: lineas(b), icono: (() => { const i = b.querySelector('.radio-icono'); return !!i && getComputedStyle(i).display !== 'none'; })() })),
+      };
+    })(),
     unirse: !!document.querySelector('.radio-unirse') || !!document.getElementById('radio-codigo-campo'),
     foco: document.activeElement?.textContent?.trim().slice(0, 40) ?? null, focoRol: document.activeElement?.getAttribute('role') ?? null,
   };
@@ -172,6 +190,11 @@ try {
     && t0.cancion != null && t0.personas.length === 0 && t1.pestanas[1].sel === 'true' && t1.cancion === null && t1.personas.length === 4 && t1.eventos.length > 0
     && t2.pestanas[0].sel === 'true' && t2.focoRol === 'tab' && t2.cancion != null && [t0, t1, t2].every((x) => x.ancho <= 390 && !x.chat && !x.fila),
     { pestanas: t0.pestanas, paneles: t0.paneles, gente: t1.personas.length, foco: t2.focoRol, anchos: [t0.ancho, t1.ancho, t2.ancho] });
+  const a14 = v.ahora; const a39 = t0.ahora;
+  ok('VO_suena_ahora_grande', !!a14 && a14.portada >= 210 && a14.portadaAlto >= 210 && a14.titulo >= 26 && a14.pidioPildora === true
+    && !!a39 && a39.portada >= 230 && a39.portadaAlto >= 230 && a39.titulo >= 22 && a39.primero === true
+    && a39.controles.length >= 1 && a39.controles.every((b) => b.lineas === 1 && !b.desborda && b.alto >= 44),
+    { a1440: a14 && { portada: a14.portada, titulo: a14.titulo, pildora: a14.pidioPildora }, a390: a39 && { portada: a39.portada, titulo: a39.titulo, primero: a39.primero, controles: a39.controles } });
   const solapa = (a, b) => !!a && !!b && a.x < b.r && b.x < a.r && a.y < b.b && b.y < a.b;
   ok('VO_390_chip_en_la_barra_pequena_sin_tapar', t0.chipMini === 'Radio de Anfitriona' && t0.chipBarra === null && !!t0.cajaChip && !solapa(t0.cajaChip, t0.cajaBotones)
     && t0.cajaChip.y >= t0.cajaBarra.y && t0.cajaChip.b <= t0.cajaBarra.b,

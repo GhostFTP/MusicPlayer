@@ -23,7 +23,7 @@ import { useId, useRef, useState } from 'react';
 import { usePlayer } from '../context/PlayerContext.jsx';
 import { useRadio } from '../context/RadioContext.jsx';
 import { textoDeEvento, INSIGNIA, TEXTOS_ORDEN } from '../utils/radioSync.js';
-import { CON_PISTA, EVENTOS_A_LA_VISTA, useTelefono, Avance, Portada } from './RadioAnfitrion.jsx';
+import { CON_PISTA, EVENTOS_A_LA_VISTA, useTelefono, Avance, Portada, ICONO_PAUSA, ICONO_SONAR, ICONO_SIGUIENTE } from './RadioAnfitrion.jsx';
 
 const PESTANAS = [['radio', 'Radio'], ['gente', 'Gente']];
 /** La insignia de quien transmite, en la lista del oyente. */
@@ -166,21 +166,21 @@ export default function RadioOyente({ Avatar, oyenteRef, yo, textoAviso, tono, t
                   <div className="radio-fila radio-ahora-controles">
                     {!tocar && (
                       <button type="button" className="radio-btn" disabled={!actual} onClick={togglePlay}>
-                        {isPlaying ? 'Pausar para mí' : 'Volver al vivo'}
+                        {isPlaying ? ICONO_PAUSA : ICONO_SONAR}{isPlaying ? 'Pausar para mí' : 'Volver al vivo'}
                       </button>
                     )}
                     {modera && vistaMod.admite && vistaMod.conBase && (
                       <button type="button" className="radio-btn radio-btn--orden" aria-label="Siguiente canción de la radio"
                         aria-busy={ordenando.siguiente || undefined} aria-disabled={enEspera || undefined}
                         onClick={() => { if (!ordenando.siguiente && !enEspera) ordenar('siguiente'); }}>
-                        Siguiente
+                        {ICONO_SIGUIENTE}Siguiente
                       </button>
                     )}
                     {modera && vistaMod.admite && (
                       <button type="button" className="radio-btn radio-btn--orden" aria-label={textoPausa}
                         aria-busy={ocupadoPausa || undefined} aria-disabled={enEspera || undefined}
                         onClick={() => { if (!ocupadoPausa && !enEspera) ordenar(tipoPausa); }}>
-                        {textoPausa}
+                        {pausada ? ICONO_SONAR : ICONO_PAUSA}{textoPausa}
                       </button>
                     )}
                   </div>

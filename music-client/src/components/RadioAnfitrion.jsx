@@ -47,6 +47,11 @@ const Icono = ({ children }) => (
 const ICONO_COPIAR = <Icono><rect x="9" y="9" width="13" height="13" rx="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" /></Icono>;
 const ICONO_ENLACE = <Icono><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" /><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" /></Icono>;
 const ICONO_TERMINAR = <Icono><path d="M18.36 6.64a9 9 0 1 1-12.73 0" /><line x1="12" y1="2" x2="12" y2="12" /></Icono>;
+// 1.46.1 (V3): los de los controles de «Suena ahora», en las DOS caras (RadioOyente.jsx los importa). En el teléfono
+// angosto se esconden antes que partir el texto del botón (main.css).
+export const ICONO_PAUSA = <Icono><rect x="6" y="4" width="4" height="16" rx="1" /><rect x="14" y="4" width="4" height="16" rx="1" /></Icono>;
+export const ICONO_SONAR = <Icono><polygon points="6 4 20 12 6 20 6 4" /></Icono>;
+export const ICONO_SIGUIENTE = <Icono><polygon points="5 4 15 12 5 20 5 4" /><line x1="19" y1="5" x2="19" y2="19" /></Icono>;
 
 /** ¿Pantalla de teléfono? Reactivo: al cruzar los 700 px cambia de pestañas a columnas sin recargar. */
 export function useTelefono() {
@@ -242,9 +247,9 @@ export default function RadioAnfitrion({
                   ) : <p className="radio-ahora-artista">Nada por ahora.</p>}
                   <div className="radio-fila radio-ahora-controles">
                     <button type="button" className="radio-btn" disabled={terminando || !currentTrack} onClick={togglePlay}>
-                      {isPlaying ? 'Pausar para todos' : 'Reanudar para todos'}
+                      {isPlaying ? ICONO_PAUSA : ICONO_SONAR}{isPlaying ? 'Pausar para todos' : 'Reanudar para todos'}
                     </button>
-                    <button type="button" className="radio-btn" disabled={terminando || !currentTrack} onClick={next}>Siguiente</button>
+                    <button type="button" className="radio-btn" disabled={terminando || !currentTrack} onClick={next}>{ICONO_SIGUIENTE}Siguiente</button>
                   </div>
                 </div>
               </section>
