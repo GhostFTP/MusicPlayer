@@ -240,7 +240,9 @@ export default function Radio({ target, clearTarget, setDetailOpen, navigate }) 
   const falloEnTarjeta = desdeTarjeta && intento && fase === 'sin-radio' && !!textoFallo;
   const estado = falloEnTarjeta ? '' : textoFallo;
   const estadoAmbar = !!error || (!!fin && intento);
-  const subtitulo = esAnfitrion ? 'Tu radio está en vivo' : esOyente ? 'Escuchando en vivo'
+  // C12 (1.46.1, V2): quien transmite no lleva subtítulo (repetía lo que dice el encabezado vivo de su cara). Escuchando,
+  // en la ficha y sin radio, se queda.
+  const subtitulo = esAnfitrion ? null : esOyente ? 'Escuchando en vivo'
     : codigo && fase === 'uniendose' && !desdeTarjeta ? 'Uniéndose…' : codigo ? 'Te invitaron a escuchar' : 'Escucha en vivo con otros';
 
   let cara;
@@ -329,7 +331,7 @@ export default function Radio({ target, clearTarget, setDetailOpen, navigate }) 
           <span className="lib-accent" aria-hidden="true"></span>
           <div className="lib-headtext">
             <h1 className="section-title" ref={h1Ref} tabIndex={-1}>Radio</h1>
-            <p className="radio-subtitle">{subtitulo}</p>
+            {subtitulo ? <p className="radio-subtitle">{subtitulo}</p> : null}
           </div>
         </div>
       </div>
