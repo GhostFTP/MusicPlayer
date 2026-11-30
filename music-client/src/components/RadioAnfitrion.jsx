@@ -52,6 +52,8 @@ const ICONO_TERMINAR = <Icono><path d="M18.36 6.64a9 9 0 1 1-12.73 0" /><line x1
 export const ICONO_PAUSA = <Icono><rect x="6" y="4" width="4" height="16" rx="1" /><rect x="14" y="4" width="4" height="16" rx="1" /></Icono>;
 export const ICONO_SONAR = <Icono><polygon points="6 4 20 12 6 20 6 4" /></Icono>;
 export const ICONO_SIGUIENTE = <Icono><polygon points="5 4 15 12 5 20 5 4" /><line x1="19" y1="5" x2="19" y2="19" /></Icono>;
+// 1.46.1 (V4): el de «Salir» en la cabecera de quien escucha.
+export const ICONO_SALIR = <Icono><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" /><polyline points="16 17 21 12 16 7" /><line x1="21" y1="12" x2="9" y2="12" /></Icono>;
 
 /** ¿Pantalla de teléfono? Reactivo: al cruzar los 700 px cambia de pestañas a columnas sin recargar. */
 export function useTelefono() {

@@ -694,10 +694,16 @@ path.srv-linea-max { stroke-width: 4; }
 /* 1.46.0 (R3) · La vista de quien ESCUCHA (RadioOyente.jsx): usa las mismas columnas, pestañas y tarjetas que la de
    quien transmite (.radio-transmite) y suma su cabecera «La radio de <nombre>» con «En vivo», cuántos escuchan y «Salir
    de la radio», y «Después suena». Lila para lo vivo y las insignias; nada de verde ni rojo. */
-.radio-escucha-cabecera { display: flex; align-items: center; gap: 14px; }
+/* 1.46.1 (V4) · C7: la cabecera en UNA fila (avatar · quién y cuántos · «Salir»), con el tinte lila de lo vivo como el
+   encabezado de quien transmite. «Salir» es chico y con ícono, pero toca en 44 px y nunca baja de fila. */
+.radio-escucha-cabecera {
+  display: flex; align-items: center; gap: 14px; padding: 16px 20px;
+  background: linear-gradient(120deg, rgba(167, 139, 250, .14), rgba(167, 139, 250, .03) 60%), var(--surface);
+}
 .radio-escucha-quien { flex: 1 1 auto; min-width: 0; }
-.radio-escucha .radio-anfitrion-nombre { font-size: 20px; }
-.radio-escucha-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 6px; font-size: 13px; color: var(--text-muted); }
+.radio-escucha .radio-anfitrion-nombre { font-size: 26px; line-height: 1.15; }
+.radio-escucha-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 8px; font-size: 13.5px; color: var(--text-time); }
+.radio-escucha-cabecera .radio-terminar .radio-btn { min-height: 44px; }
 .radio-en-vivo {
   display: inline-flex; align-items: center; gap: 7px; padding: 2px 10px; border-radius: 999px;
   font-size: 12px; font-weight: 600; color: var(--accent); background: var(--accent-dim);
@@ -709,9 +715,28 @@ path.srv-linea-max { stroke-width: 4; }
 .radio-escucha-avisos { margin: 0 0 4px; }   /* sin :has (el Chrome viejo del HiBy no lo tiene) */
 .radio-escucha-avisos .radio-aviso-vivo, .radio-escucha-avisos .radio-orden-estado { margin-top: 0; }
 .radio-escucha-avisos .radio-btn--toca { margin: 0 0 8px; }
+/* 1.46.1 (V4) · C9: lo tuyo y lo de todos, separado. «Pausar para mí» va solo; quien modera suma, debajo, el grupo
+   rotulado «Para todos» con «Siguiente» y «Pausar la radio» lado a lado. Va en su PROPIA fila también en escritorio:
+   con la portada de 220 la columna de datos mide ~375 px y el grupo al lado de «Pausar para mí» (como en la maqueta, que
+   usaba botones de 36 px) no entra con botones de 44. Si un botón no entra al lado del otro, baja: el texto no se parte. */
+.radio-para-todos {
+  display: flex; flex: 1 1 100%; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px 10px;
+  border: 1px solid var(--border); border-radius: 10px;
+}
+.radio-para-todos-rotulo { flex: 1 1 100%; font-size: 12px; font-weight: 600; color: var(--text-muted); }
+.radio-para-todos .radio-btn { flex: 1 1 auto; padding: 0 14px; }
 @media (max-width: 700px) {
-  .radio-escucha-cabecera { flex-wrap: wrap; }
-  .radio-escucha-cabecera .radio-terminar { flex: 1 1 100%; }
+  /* En el teléfono la fila sigue siendo una: lo que se parte es el nombre, no «Salir». */
+  .radio-escucha-cabecera { align-items: flex-start; gap: 10px; padding: 12px 14px; }
+  .radio-escucha .radio-anfitrion-nombre { font-size: 18px; line-height: 1.25; }
+  .radio-escucha .radio-anfitrion-texto { white-space: normal; overflow-wrap: anywhere; }
+  .radio-escucha-sub { gap: 6px 8px; margin-top: 6px; font-size: 12.5px; }
+  .radio-escucha-cabecera .radio-terminar .radio-btn { width: auto; gap: 6px; padding: 0 10px; font-size: 13px; }
+  .radio-escucha-cabecera .radio-terminar .radio-icono { width: 16px; height: 16px; }
+  /* «Pausar para mí» a lo ancho y, debajo, «Para todos». */
+  .radio-escucha .radio-ahora-controles > .radio-btn { flex: 1 1 100%; }
+  .radio-para-todos { padding: 8px; }
+  .radio-para-todos .radio-btn { padding: 0 10px; }
 }
 
 /* 1.46.0 (R3) · El chip de la radio en la barra (RadioChip.jsx): «Tu radio» / «En la radio de <nombre>»; tocarlo abre
@@ -833,7 +858,6 @@ path.srv-linea-max { stroke-width: 4; }
 }
 @media (max-width: 700px) {
   .radio-acciones .radio-btn { flex: 1 1 140px; }
-  .radio-card--oyente .radio-terminar .radio-btn { width: 100%; }
 }
 @media (prefers-reduced-motion: reduce) {
   .radio-btn { transition: none; }

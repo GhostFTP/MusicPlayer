@@ -30,6 +30,13 @@
 //   VO_390_gente_y_cabecera_cuentan_lo_mismo_con_1   (1.46.1, V1) solo tú: «Solo tú escuchando» y «Gente · 1».
 //   VO_390_gente_y_cabecera_cuentan_lo_mismo_con_6   con 6: «6 escuchando, contigo» y «Gente · 6» (antes · 7: sumaba
 //        a quien transmite). Los dos cuentan sin quien transmite, como «N oyentes» en su vista.
+//   VO_cabecera_en_una_fila           (1.46.1, V4) escuchando y moderando, a 1440 y a 390: «Salir» en la MISMA fila que
+//        «La radio de …» (a su derecha y dentro de la cabecera), de ≥44 px, con ícono, que dice «Salir» y se llama
+//        «Salir de la radio»; a 390 sin scroll horizontal y con «Modera» en la cabecera de quien modera.
+//   VO_moderador_grupo_para_todos     (V4) quien modera: el grupo «Para todos» (role=group con ese rótulo) dentro de los
+//        controles, con «Siguiente» y «Pausar la radio» adentro y «Pausar para mí» afuera; todos en una línea y de ≥44 px
+//        (1440 y 390), también con la radio pausada («Reanudar la radio», a 390).
+//   VO_oyente_sin_grupo               (V4) quien solo escucha ve únicamente «Pausar para mí», sin grupo (1440 y 390).
 //   VO_sin_errores_de_pagina
 //
 // CONTROL NEGATIVO (a mano): sin pasar quién modera al oyente (RadioContext) cae VO_quien_escucha (Sonia sin «Modera»);
@@ -93,6 +100,21 @@ const leer = () => p.evaluate(() => {
       };
     })(),
     unirse: !!document.querySelector('.radio-unirse') || !!document.getElementById('radio-codigo-campo'),
+    // V4: la cabecera en una fila y el grupo «Para todos».
+    cabecera: (() => {
+      const c = w?.querySelector('.radio-escucha-cabecera'); if (!c) return null;
+      const s = c.querySelector('.radio-terminar .radio-btn');
+      return { caja: caja(c), titulo: caja(c.querySelector('.radio-anfitrion-nombre')), salir: caja(s), salirAlto: s ? Math.round(s.getBoundingClientRect().height) : 0,
+        salirVisible: s ? [...s.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('').trim() : null,
+        salirTexto: s?.textContent.trim() ?? null, salirIcono: !!s?.querySelector('svg') };
+    })(),
+    grupo: (() => {
+      const g = w?.querySelector('.radio-ahora-controles .radio-para-todos'); if (!g) return null;
+      const id = g.getAttribute('aria-labelledby');
+      return { rol: g.getAttribute('role'), rotulo: id ? document.getElementById(id)?.textContent ?? null : null,
+        botones: [...g.querySelectorAll('.radio-btn')].map((b) => b.textContent.trim()),
+        fuera: [...w.querySelectorAll('.radio-ahora-controles .radio-btn')].filter((b) => !g.contains(b)).map((b) => b.textContent.trim()) };
+    })(),
     foco: document.activeElement?.textContent?.trim().slice(0, 40) ?? null, focoRol: document.activeElement?.getAttribute('role') ?? null,
   };
 });
@@ -139,6 +161,7 @@ try {
   s.mod.events.push(ev('a-continuacion', SONIA.id, 'Sonia', { trackId: A.id, title: A.title ?? null })); s.mod.until = idEv;
   const conTodo = await esperar(async () => { const x = await leer(); return x.pidio && x.personas.some((y) => y.nombre === 'Sonia' && y.insignia === 'Modera') ? x : null; }, 9000, 150);
   let v = conTodo.v ?? await leer();
+  const nombreSalir = await p.getByRole('button', { name: 'Salir de la radio', exact: true }).count();
   ok('VO_1440_cabecera_y_dos_columnas', v.titulo === 'La radio de Anfitriona' && v.enVivo === 'En vivo' && v.cuantos === '3 escuchando, contigo' && v.salir
     && v.columnas === 2 && v.anchoVista > 900 && v.pestanas.length === 0 && v.ancho <= v.vw && v.insigniaCab === null,
     { titulo: v.titulo, enVivo: v.enVivo, cuantos: v.cuantos, salir: v.salir, columnas: v.columnas, anchoVista: v.anchoVista, ancho: v.ancho });
@@ -195,6 +218,9 @@ try {
     && !!a39 && a39.portada >= 230 && a39.portadaAlto >= 230 && a39.titulo >= 22 && a39.primero === true
     && a39.controles.length >= 1 && a39.controles.every((b) => b.lineas === 1 && !b.desborda && b.alto >= 44),
     { a1440: a14 && { portada: a14.portada, titulo: a14.titulo, pildora: a14.pidioPildora }, a390: a39 && { portada: a39.portada, titulo: a39.titulo, primero: a39.primero, controles: a39.controles } });
+  ok('VO_oyente_sin_grupo', v.grupo === null && t0.grupo === null && v.controles.map((x) => x.texto).join('|') === 'Pausar para mí'
+    && t0.controles.map((x) => x.texto).join('|') === 'Pausar para mí',
+    { g1440: v.grupo, g390: t0.grupo, c1440: v.controles, c390: t0.controles });
   const solapa = (a, b) => !!a && !!b && a.x < b.r && b.x < a.r && a.y < b.b && b.y < a.b;
   ok('VO_390_chip_en_la_barra_pequena_sin_tapar', t0.chipMini === 'Radio de Anfitriona' && t0.chipBarra === null && !!t0.cajaChip && !solapa(t0.cajaChip, t0.cajaBotones)
     && t0.cajaChip.y >= t0.cajaBarra.y && t0.cajaChip.b <= t0.cajaBarra.b,
@@ -231,6 +257,10 @@ try {
   const conBotones = await esperar(async () => { const x = await leer(); return x.controles.length === 3 ? x : null; }, 9000, 150);
   const m = conBotones.v ?? await leer();
   await sacar('2-moderador', [1440, 390]);
+  // V4: quien modera a 390 (la cabecera con «Modera» y el grupo «Para todos»).
+  await p.setViewportSize({ width: 390, height: 844 }); await sleep(700);
+  const m390 = await leer();
+  await p.setViewportSize({ width: 1440, height: 900 }); await sleep(400);
   await p.getByRole('button', { name: 'Siguiente canción de la radio' }).click();
   const orden = await esperar(async () => (sM.ordenes ?? []).find((o) => o.type === 'siguiente') ?? null, 5000, 100);
   ok('VO_moderador_siguiente_manda_la_orden', m.insigniaCab === 'Modera' && m.personas.find((x) => x.nombre === 'Tú')?.insignia === 'Modera'
@@ -239,6 +269,22 @@ try {
     { insignia: m.insigniaCab, controles: m.controles, orden: orden.v ?? null });
   ok('VO_sin_unirse_mientras_escuchas', v.hay && !v.unirse && t0.hay && !t0.unirse && m.hay && !m.unirse,
     { escuchando1440: v.unirse, escuchando390: t0.unirse, moderando: m.unirse });
+  // V4: con la radio pausada: «Reanudar la radio», también en una línea a 390.
+  estadoFk(codeM, { trackId: A.id, positionMs: 60_000, playing: false, nextTrackId: B.id });
+  await p.setViewportSize({ width: 390, height: 844 });
+  const enPausa = await esperar(async () => { const x = await leer(); return x.grupo?.botones[1] === 'Reanudar la radio' ? x : null; }, 8000, 150);
+  await p.setViewportSize({ width: 1440, height: 900 }); await sleep(300);
+  const unaFila = (x) => { const c = x?.cabecera; return !!c && !!c.titulo && !!c.salir && c.salir.y < c.titulo.b && c.titulo.y < c.salir.b
+    && c.salir.x >= c.titulo.r - 1 && c.salir.r <= c.caja.r && c.salirAlto >= 44 && c.salirVisible === 'Salir' && c.salirIcono && c.salirTexto === 'Salir de la radio'; };
+  ok('VO_cabecera_en_una_fila', [v, t0, m, m390].every(unaFila) && t0.cabecera.salir.r <= 390 && m390.cabecera.salir.r <= 390
+    && t0.ancho <= 390 && m390.ancho <= 390 && m390.insigniaCab === 'Modera' && nombreSalir === 1,
+    { oyente1440: v.cabecera, oyente390: t0.cabecera, mod1440: m.cabecera, mod390: m390.cabecera, anchos: [t0.ancho, m390.ancho], nombreSalir });
+  const enUna = (cs) => Array.isArray(cs) && cs.length > 0 && cs.every((b) => b.lineas === 1 && !b.desborda && b.alto >= 44);
+  const grupoOk = (x, pausa) => x?.grupo?.rol === 'group' && x.grupo.rotulo === 'Para todos' && x.grupo.botones.join('|') === `Siguiente|${pausa}`;
+  ok('VO_moderador_grupo_para_todos', grupoOk(m, 'Pausar la radio') && grupoOk(m390, 'Pausar la radio')
+    && [m, m390].every((x) => x.grupo.fuera.join('|') === 'Pausar para mí') && enUna(m.ahora?.controles) && enUna(m390.ahora?.controles)
+    && !!enPausa.v && grupoOk(enPausa.v, 'Reanudar la radio') && enUna(enPausa.v.ahora?.controles),
+    { g1440: m.grupo, g390: m390.grupo, c1440: m.ahora?.controles, c390: m390.ahora?.controles, enPausa: enPausa.v ? { grupo: enPausa.v.grupo, controles: enPausa.v.ahora?.controles } : null });
   await salirFk();
 
   // ── Tu radio: una radio REAL de esta cuenta, para el chip de quien transmite ──

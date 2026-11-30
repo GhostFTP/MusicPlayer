@@ -19,11 +19,17 @@
 // Para las suites: el contenedor conserva la clase .radio-card--oyente; adentro siguen .radio-aviso-vivo,
 // .radio-evento (el anuncio), .radio-orden-estado, .radio-btn--orden con sus aria-label de siempre, .radio-ordenes-nota,
 // .radio-btn--toca y «Salir de la radio» dentro de .radio-terminar.
+//
+// 1.46.1 (V4): la cabecera va en UNA fila (avatar · «La radio de X» con «En vivo», «Modera» y cuántos · «Salir»): «Salir»
+// es chico, con ícono, y su nombre sigue siendo «Salir de la radio» (el resto lo oye el lector). En el teléfono se parte
+// el nombre, no «Salir». Los controles separan lo tuyo de lo de todos: «Pausar para mí» solo y, si moderas, el grupo
+// rotulado «Para todos» con «Siguiente» y «Pausar la radio»; el grupo vive DENTRO de .radio-ahora-controles, así que el
+// orden de los botones que leen las suites no cambia.
 import { useId, useRef, useState } from 'react';
 import { usePlayer } from '../context/PlayerContext.jsx';
 import { useRadio } from '../context/RadioContext.jsx';
 import { textoDeEvento, INSIGNIA, TEXTOS_ORDEN } from '../utils/radioSync.js';
-import { CON_PISTA, EVENTOS_A_LA_VISTA, useTelefono, Avance, Portada, ICONO_PAUSA, ICONO_SONAR, ICONO_SIGUIENTE } from './RadioAnfitrion.jsx';
+import { CON_PISTA, EVENTOS_A_LA_VISTA, useTelefono, Avance, Portada, ICONO_PAUSA, ICONO_SONAR, ICONO_SIGUIENTE, ICONO_SALIR } from './RadioAnfitrion.jsx';
 
 const PESTANAS = [['radio', 'Radio'], ['gente', 'Gente']];
 /** La insignia de quien transmite, en la lista del oyente. */
@@ -115,7 +121,9 @@ export default function RadioOyente({ Avatar, oyenteRef, yo, textoAviso, tono, t
           </p>
         </div>
         <div className="radio-terminar">
-          <button type="button" className="radio-btn" onClick={() => { limpiarFin(); salir(); }}>Salir de la radio</button>
+          <button type="button" className="radio-btn radio-btn--discreto" onClick={() => { limpiarFin(); salir(); }}>
+            {ICONO_SALIR}Salir<span className="radio-solo-lector"> de la radio</span>
+          </button>
         </div>
       </section>
 
@@ -169,19 +177,22 @@ export default function RadioOyente({ Avatar, oyenteRef, yo, textoAviso, tono, t
                         {isPlaying ? ICONO_PAUSA : ICONO_SONAR}{isPlaying ? 'Pausar para mí' : 'Volver al vivo'}
                       </button>
                     )}
-                    {modera && vistaMod.admite && vistaMod.conBase && (
-                      <button type="button" className="radio-btn radio-btn--orden" aria-label="Siguiente canción de la radio"
-                        aria-busy={ordenando.siguiente || undefined} aria-disabled={enEspera || undefined}
-                        onClick={() => { if (!ordenando.siguiente && !enEspera) ordenar('siguiente'); }}>
-                        {ICONO_SIGUIENTE}Siguiente
-                      </button>
-                    )}
                     {modera && vistaMod.admite && (
-                      <button type="button" className="radio-btn radio-btn--orden" aria-label={textoPausa}
-                        aria-busy={ocupadoPausa || undefined} aria-disabled={enEspera || undefined}
-                        onClick={() => { if (!ocupadoPausa && !enEspera) ordenar(tipoPausa); }}>
-                        {pausada ? ICONO_SONAR : ICONO_PAUSA}{textoPausa}
-                      </button>
+                      <div className="radio-para-todos" role="group" aria-labelledby={`${base}-todos`}>
+                        <span id={`${base}-todos`} className="radio-para-todos-rotulo">Para todos</span>
+                        {vistaMod.conBase && (
+                          <button type="button" className="radio-btn radio-btn--orden" aria-label="Siguiente canción de la radio"
+                            aria-busy={ordenando.siguiente || undefined} aria-disabled={enEspera || undefined}
+                            onClick={() => { if (!ordenando.siguiente && !enEspera) ordenar('siguiente'); }}>
+                            {ICONO_SIGUIENTE}Siguiente
+                          </button>
+                        )}
+                        <button type="button" className="radio-btn radio-btn--orden" aria-label={textoPausa}
+                          aria-busy={ocupadoPausa || undefined} aria-disabled={enEspera || undefined}
+                          onClick={() => { if (!ocupadoPausa && !enEspera) ordenar(tipoPausa); }}>
+                          {pausada ? ICONO_SONAR : ICONO_PAUSA}{textoPausa}
+                        </button>
+                      </div>
                     )}
                   </div>
                   {modera && !vistaMod.admite && <p className="radio-nota radio-ordenes-nota">{TEXTOS_ORDEN.sinOrdenes}</p>}

@@ -240,9 +240,9 @@ export default function Radio({ target, clearTarget, setDetailOpen, navigate }) 
   const falloEnTarjeta = desdeTarjeta && intento && fase === 'sin-radio' && !!textoFallo;
   const estado = falloEnTarjeta ? '' : textoFallo;
   const estadoAmbar = !!error || (!!fin && intento);
-  // C12 (1.46.1, V2): quien transmite no lleva subtítulo (repetía lo que dice el encabezado vivo de su cara). Escuchando,
-  // en la ficha y sin radio, se queda.
-  const subtitulo = esAnfitrion ? null : esOyente ? 'Escuchando en vivo'
+  // C12 (1.46.1, V2 y V4): ni quien transmite ni quien escucha (o modera) llevan subtítulo: repetía lo que dicen el
+  // encabezado vivo y la cabecera de cada cara. En la ficha del enlace y sin radio, se queda.
+  const subtitulo = esAnfitrion || esOyente ? null
     : codigo && fase === 'uniendose' && !desdeTarjeta ? 'Uniéndose…' : codigo ? 'Te invitaron a escuchar' : 'Escucha en vivo con otros';
 
   let cara;

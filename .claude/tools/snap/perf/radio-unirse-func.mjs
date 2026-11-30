@@ -12,7 +12,7 @@
 //   VU_no_existe / VU_ya_termino / VU_esta_llena / VU_termino_el_anfitrion   el error EN la tarjeta, en ámbar, una
 //        sola vez (arriba no se repite), el foco vuelve al campo y la cola queda como estaba.
 //   VU_unirse_entra_directo                «Unirse» entra sin pasar por la ficha: suena la radio y se ve la cara del
-//        oyente en /radio.
+//        oyente en /radio, sin el subtítulo «Escuchando en vivo» bajo «Radio» (1.46.1, V4: lo dice su cabecera).
 //   VU_ficha_del_enlace                    /radio/CÓDIGO: «Te invitaron a escuchar», el código en seis casillas, «Escuchar»,
 //        «Tu cola se guarda y vuelve al salir.», «Al entrar verás quién transmite y qué suena.», «¿Otro código?»; no se
 //        lee la radio antes del clic y no se menciona la Fiesta.
@@ -157,8 +157,8 @@ try {
   const dentro = await sonandoEn(A.id);
   await sleep(600);
   v = await leer();
-  ok('VU_unirse_entra_directo', !!dentro.v && v.path === '/radio' && v.oyente && v.subtitulo === 'Escuchando en vivo' && v.focoEnOyente,
-    { sono: !!dentro.v, path: v.path, oyente: v.oyente, focoEnOyente: v.focoEnOyente, foco: v.foco });
+  ok('VU_unirse_entra_directo', !!dentro.v && v.path === '/radio' && v.oyente && v.subtitulo === null && v.focoEnOyente,
+    { sono: !!dentro.v, path: v.path, oyente: v.oyente, subtitulo: v.subtitulo, focoEnOyente: v.focoEnOyente, foco: v.foco });
 
   // El chip corto (1440 con «Oscar»; 390 también)
   const c1440 = v.chipB;
