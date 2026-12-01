@@ -544,8 +544,6 @@ path.srv-linea-max { stroke-width: 4; }
 .radio-persona-nota:focus { outline: none; }
 .radio-persona-nota:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
 .radio-tope { margin-top: 10px; }
-.radio-evento { margin-top: 12px; font-size: 13px; line-height: 1.5; color: var(--text-muted); }
-.radio-evento:empty { margin-top: 0; }
 /* W5b-1: quien modera, en su tarjeta de oyente: la insignia junto al título, sus botones (44 px) y la
    línea de cómo va su orden (siempre montada, vacía sin texto). */
 .radio-insignia--titulo { display: inline-block; margin-left: 8px; vertical-align: 1px; text-transform: none; letter-spacing: normal; }
@@ -643,15 +641,24 @@ path.srv-linea-max { stroke-width: 4; }
 .radio-btn--cola { flex: none; min-width: 44px; padding: 0 12px; font-size: 13px; }
 .radio-cola-vacia { margin-top: 0; }
 .radio-cola-luego { margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--border); font-size: 12.5px; color: var(--text-muted); }
-.radio-eventos { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-.radio-eventos li { font-size: 13px; line-height: 1.45; color: var(--text); }
-.radio-eventos li + li { color: var(--text-muted); }
+/* 1.46.1 (V6) · «Lo que pasó» agrupado (RadioEventos.jsx): el texto, «N veces» si se repitió seguido y cuándo, a la derecha. */
+.radio-eventos { list-style: none; margin: 0; padding: 0; }
+.radio-eventos li { display: flex; align-items: baseline; gap: 8px; padding: 6px 0; font-size: 13px; line-height: 1.45; color: var(--text); }
+.radio-eventos li:first-child { padding-top: 0; }
+.radio-eventos li + li { border-top: 1px solid var(--border); color: var(--text-muted); }
+.radio-suceso { min-width: 0; overflow-wrap: anywhere; }
+.radio-veces {
+  flex: none; padding: 0 7px; border-radius: 999px; background: var(--surface-2);
+  font-size: 11px; font-weight: 700; color: var(--text-time); white-space: nowrap;
+}
+.radio-cuando { flex: none; margin-left: auto; font-size: 11.5px; color: var(--text-muted); white-space: nowrap; }
+/* En el teléfono, lo último en UNA línea (la pestaña Gente puede no estar a la vista); si no cabe, puntos suspensivos. */
+.radio-linea { display: flex; align-items: baseline; gap: 8px; margin: 0 2px 12px; font-size: 13px; line-height: 1.5; color: var(--text-time); }
+.radio-linea-texto { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .radio-transmite .radio-terminar { margin: 0 0 20px; padding-top: 0; border-top: 0; }
-/* Lo último que pasó: en escritorio ya está arriba de «Lo que pasó», así que la región viva queda sólo para el lector
-   (sigue montada y anunciando); en el teléfono se ve, porque la pestaña Gente puede no estar a la vista. */
-.radio-transmite > .radio-evento { margin: 0 0 12px; }
-.radio-transmite > .radio-evento:empty { margin: 0; }
-.radio-transmite:not(.radio-transmite--pestanas) > .radio-evento {
+/* La región viva de lo último que pasó es sólo para el lector (siempre montada y anunciando): a la vista está «Lo que
+   pasó» y, en el teléfono, la línea .radio-linea (1.46.1, V6). */
+.radio-transmite > .radio-evento {
   position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0;
   overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
 }

@@ -36,6 +36,11 @@
 //   VO_moderador_grupo_para_todos     (V4) quien modera: el grupo «Para todos» (role=group con ese rótulo) dentro de los
 //        controles, con «Siguiente» y «Pausar la radio» adentro y «Pausar para mí» afuera; todos en una línea y de ≥44 px
 //        (1440 y 390), también con la radio pausada («Reanudar la radio», a 390).
+//   VO_lo_que_paso_agrupado           (1.46.1, V6) con 3 peticiones y 5 × «Sonia pasó…»: una línea con «5 veces» (píldora
+//        gris) y «hace 2 min» a la derecha, y las peticiones aparte, cada una con su cuándo.
+//   VO_390_una_linea_de_avisos        (V6) a 390, con esos 8 eventos, la línea muestra solo lo último («5 veces») en un renglón,
+//        en Radio y en Gente; la región viva sigue con las 8 frases, para el lector. El aviso de rol («Puedes moderar…»)
+//        también sale en la línea.
 //   VO_oyente_sin_grupo               (V4) quien solo escucha ve únicamente «Pausar para mí», sin grupo (1440 y 390).
 //   VO_sin_errores_de_pagina
 //
@@ -76,7 +81,21 @@ const leer = () => p.evaluate(() => {
     controles: [...(w?.querySelectorAll('.radio-ahora-controles .radio-btn') ?? [])].map((b) => ({ texto: b.textContent.trim(), label: b.getAttribute('aria-label') })),
     despues: txt('.radio-despues .radio-cola-titulo', w), despuesSub: txt('.radio-despues .radio-cola-pidio', w),
     personas: [...(w?.querySelectorAll('.radio-escucha-personas .radio-persona') ?? [])].map((li) => ({ nombre: txt('.radio-persona-nombre', li), insignia: txt('.radio-insignia', li) })),
-    eventos: [...(w?.querySelectorAll('.radio-eventos li') ?? [])].map((li) => li.textContent),
+    eventos: [...(w?.querySelectorAll('.radio-eventos .radio-suceso') ?? [])].map((x) => x.textContent),
+    // V6: «Lo que pasó» agrupado, la línea del teléfono y la región (que sigue montada, solo para el lector).
+    sucesos: [...document.querySelectorAll('.radio-eventos li')].map((li) => {
+      const c = li.querySelector('.radio-cuando'); const b = li.querySelector('.radio-veces');
+      return { texto: li.querySelector('.radio-suceso')?.textContent ?? null, veces: b?.textContent ?? null, cuando: c?.textContent ?? null,
+        derecha: c ? Math.round(li.getBoundingClientRect().right - c.getBoundingClientRect().right) : null,
+        pildoraGris: b ? getComputedStyle(b).color === 'rgb(168, 168, 168)' : null };
+    }),
+    linea: (() => {
+      const l = document.querySelector('.radio-linea'); if (!l) return null; const t = l.querySelector('.radio-linea-texto');
+      return { texto: t.textContent, veces: l.querySelector('.radio-veces')?.textContent ?? null, alto: Math.round(l.getBoundingClientRect().height * 10) / 10,
+        renglon: parseFloat(getComputedStyle(l).lineHeight), oculta: l.getAttribute('aria-hidden'), cortada: t.scrollWidth > t.clientWidth, puntos: getComputedStyle(t).textOverflow, r: Math.round(l.getBoundingClientRect().right) };
+    })(),
+    regionViva: (() => { const r = document.querySelector('.radio-evento'); if (!r) return null; const q = r.getBoundingClientRect();
+      return { texto: r.textContent, rol: r.getAttribute('role'), w: Math.round(q.width), h: Math.round(q.height), display: getComputedStyle(r).display, oculta: r.closest('[aria-hidden="true"]') !== null }; })(),
     aviso: txt('.radio-aviso-vivo', w),
     iniciar: [...document.querySelectorAll('.main-content button')].some((b) => /Iniciar radio/.test(b.textContent)),
     tuRadio: titulos.includes('Tu radio'), fila: titulos.some((t) => /fila/i.test(t)),
@@ -246,6 +265,39 @@ try {
   ok('VO_390_gente_y_cabecera_cuentan_lo_mismo_con_1', c1.cuantos === 'Solo tú escuchando' && c1.gente === 'Gente · 1', c1);
   const c6 = await cuenta([HOST_FK, YO_FK, ...OTROS]);
   ok('VO_390_gente_y_cabecera_cuentan_lo_mismo_con_6', c6.cuantos === '6 escuchando, contigo' && c6.gente === 'Gente · 6', c6);
+
+  // ── V6: «Lo que pasó» agrupado (1440) y la línea del teléfono (390): 3 peticiones y 5 × siguiente en la MISMA lectura ──
+  const codeA = salaFalsa({ listeners: [HOST_FK, YO_FK, ...OTROS], mod: { moderators: [SONIA], events: [], until: 0, lost: false }, queries: [] });
+  const sA = FK[codeA];
+  estadoFk(codeA, { trackId: A.id, positionMs: 40_000, playing: true, nextTrackId: B.id });
+  await escuchar(codeA);
+  if (!(await sonandoEn(A.id)).v) throw new Error('la radio falsa de los eventos no sonó');
+  await irA('/radio');
+  await esperar(async () => (sA.queries.length >= 2 ? true : null), 8000, 100);
+  for (const [x, k] of [[SONIA, 360_000], [BETO, 300_000], [OTROS[2], 240_000]]) sA.mod.events.push(ev('a-continuacion', x.id, x.name, { trackId: B.id, title: 'Una canción', at: Date.now() - k - 5000 }));
+  for (let i = 0; i < 5; i++) sA.mod.events.push(ev('siguiente', SONIA.id, 'Sonia', { at: Date.now() - 125_000 + i }));
+  sA.mod.until = idEv;
+  const agr = await esperar(async () => { const x = await leer(); return x.sucesos[0]?.veces === '5 veces' ? x : null; }, 8000, 100);
+  const S6 = agr.v?.sucesos ?? (await leer()).sucesos;
+  ok('VO_lo_que_paso_agrupado', JSON.stringify(S6.map((x) => [x.texto, x.veces, x.cuando])) === JSON.stringify([
+    ['Sonia pasó a la siguiente canción', '5 veces', 'hace 2 min'], ['Caro puso «Una canción» a continuación', null, 'hace 4 min'],
+    ['Beto puso «Una canción» a continuación', null, 'hace 5 min'], ['Sonia puso «Una canción» a continuación', null, 'hace 6 min']])
+    && S6[0].pildoraGris && S6.every((x) => x.derecha >= 0 && x.derecha <= 1), { sucesos: S6 });
+  await p.setViewportSize({ width: 390, height: 844 }); await sleep(700);
+  const l1 = await leer();
+  await sacar('7-telefono-una-linea', [390]);
+  await p.getByRole('tab', { name: /^Gente/ }).click(); await sleep(300);
+  const l2 = await leer();
+  sA.mod.moderators = [SONIA, YO_FK]; sA.mod.events.push(ev('moderador', HOST_FK.id, 'Anfitriona', { target: YO_FK.id, targetName: 'Yo' })); sA.mod.until = idEv;
+  const l3 = await esperar(async () => { const x = await leer(); return x.linea?.texto === 'Puedes moderar esta radio' ? x : null; }, 8000, 100);
+  const unRenglon = (l) => !!l && l.alto <= l.renglon + 1 && l.oculta === 'true' && l.r <= 390;
+  const lector = (r) => !!r && r.rol === 'status' && r.w <= 1 && r.h <= 1 && r.display !== 'none' && !r.oculta;
+  ok('VO_390_una_linea_de_avisos', [l1, l2].every((x) => unRenglon(x.linea) && x.linea.texto === 'Sonia pasó a la siguiente canción' && x.linea.veces === '5 veces'
+      && lector(x.regionViva) && x.regionViva.texto.split('. ').length === 8 && x.regionViva.texto.startsWith('Sonia puso «Una canción» a continuación. Beto puso') && x.ancho <= 390)
+    && unRenglon(l3.v?.linea) && l3.v.linea.veces === null && lector(l3.v.regionViva),
+    { radio: { linea: l1.linea, region: l1.regionViva }, gente: l2.linea, rol: l3.v && { linea: l3.v.linea, region: l3.v.regionViva } });
+  await p.setViewportSize({ width: 1440, height: 900 }); await sleep(400);
+  await salirFk();
 
   // ── 1440: quien modera ──
   const codeM = salaFalsa({ listeners: [HOST_FK, YO_FK, SONIA, BETO], mod: { moderators: [YO_FK, SONIA], events: [], until: 0, lost: false } });

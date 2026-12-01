@@ -106,7 +106,8 @@ export function RadioProvider({ children }) {
   const [eventos, setEventos] = useState([]);                   // los últimos EVENTOS_MAX, sin repetidos
   const [sinSoporte, setSinSoporte] = useState(() => new Set());   // ids con 409 sin-soporte (esta sala)
   const eventosVistosRef = useRef(new Set());   // ids ya vistos: un evento avisa una sola vez
-  // Del oyente (W5a): lo último que se anunció de la radio (eventos y aviso de rol) → { texto, n } | null.
+  // Del oyente (W5a): lo último que se anunció de la radio (eventos y aviso de rol) → { texto, ultimo, n } | null
+  // (texto: todo lo de esa lectura, para la región viva; ultimo: solo lo último, para la línea del teléfono).
   const [anuncio, setAnuncio] = useState(null);
   // Del oyente que modera (W5b-1): lo que ve de la radio, sus órdenes en vuelo, la línea de estado y la
   // cuenta de un 429. Las órdenes viven en un ref (con sus temporizadores); el estado es lo que pinta.
@@ -325,7 +326,8 @@ export function RadioProvider({ children }) {
     if (nuevos.length) setEventos((prev) => juntarEventos(prev, nuevos));
     if (!anuncios.length) return;
     const texto = anuncios.map((a) => a.texto).join('. ');
-    setAnuncio((a) => ({ texto, n: (a?.n ?? 0) + 1 }));
+    const ultimo = anuncios[anuncios.length - 1].texto;
+    setAnuncio((a) => ({ texto, ultimo, n: (a?.n ?? 0) + 1 }));
     const conToast = anuncios.filter((a) => a.toast);
     if (conToast.length) toast(conToast[conToast.length - 1].texto, { duration: AVISO_EVENTO_MS });
   }, [toast]);

@@ -28,8 +28,9 @@
 import { useId, useRef, useState } from 'react';
 import { usePlayer } from '../context/PlayerContext.jsx';
 import { useRadio } from '../context/RadioContext.jsx';
-import { textoDeEvento, INSIGNIA, TEXTOS_ORDEN } from '../utils/radioSync.js';
-import { CON_PISTA, EVENTOS_A_LA_VISTA, useTelefono, Avance, Portada, ICONO_PAUSA, ICONO_SONAR, ICONO_SIGUIENTE, ICONO_SALIR } from './RadioAnfitrion.jsx';
+import { INSIGNIA, TEXTOS_ORDEN } from '../utils/radioSync.js';
+import { LoQuePaso, LineaDeEvento } from './RadioEventos.jsx';
+import { CON_PISTA, useTelefono, Avance, Portada, ICONO_PAUSA, ICONO_SONAR, ICONO_SIGUIENTE, ICONO_SALIR } from './RadioAnfitrion.jsx';
 
 const PESTANAS = [['radio', 'Radio'], ['gente', 'Gente']];
 /** La insignia de quien transmite, en la lista del oyente. */
@@ -79,7 +80,6 @@ export default function RadioOyente({ Avatar, oyenteRef, yo, textoAviso, tono, t
   // mismo número que ve quien transmite («N oyentes» y su «Gente · N»), y lo usan la cabecera y la pestaña Gente
   // (1.46.1, V1: antes la pestaña sumaba a quien transmite y decía uno más que la cabecera).
   const total = otros.length + 1;
-  const recientes = eventos.slice(-EVENTOS_A_LA_VISTA).reverse();
 
   // Lo de quien modera (W5b-1, igual que antes): aria-disabled durante la espera de un 429 (conserva el foco).
   const modera = vistaMod.modera;
@@ -151,9 +151,11 @@ export default function RadioOyente({ Avatar, oyenteRef, yo, textoAviso, tono, t
         </div>
       )}
 
-      {/* W5a: lo que pasó en la radio (eventos y aviso de rol), en su PROPIA región, siempre montada y a la vista en
-          cualquier pestaña. Cada anuncio es un hijo con key: un texto repetido monta un nodo nuevo. */}
+      {/* W5a: lo que pasó en la radio (eventos y aviso de rol), en su PROPIA región, siempre montada y solo para el lector
+          (1.46.1, V6: en el teléfono se ve la línea de abajo, con lo último). Cada anuncio es un hijo con key: un texto
+          repetido monta un nodo nuevo. */}
       <p className="radio-evento" role="status" aria-live="polite">{anuncio ? <span key={anuncio.n}>{anuncio.texto}</span> : null}</p>
+      {telefono && <LineaDeEvento eventos={eventos} yo={yo} ultimo={anuncio?.ultimo ?? null} />}
 
       <div className="radio-transmite-cols">
         <div className="radio-transmite-col">
@@ -249,11 +251,7 @@ export default function RadioOyente({ Avatar, oyenteRef, yo, textoAviso, tono, t
 
               <section className="radio-card" aria-labelledby={`${base}-paso`}>
                 <h2 id={`${base}-paso`} className="radio-card-title">Lo que pasó</h2>
-                {recientes.length ? (
-                  <ul className="radio-eventos">
-                    {recientes.map((e) => { const tx = textoDeEvento(e, yo); return tx ? <li key={e.id}>{tx}</li> : null; })}
-                  </ul>
-                ) : <p className="radio-nota">Todavía no pasó nada.</p>}
+                <LoQuePaso eventos={eventos} yo={yo} />
               </section>
             </div>
           )}

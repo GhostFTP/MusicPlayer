@@ -32,6 +32,11 @@
 //   VA_quitar_de_la_fila             «Quitar» la saca de la cola (removeFromQueue) y de la fila.
 //   VA_suena_ahora_la_pidio          al pasar a la pedida, «Suena ahora» dice «La pidió Sonia».
 //   VA_lo_que_paso                   los eventos, el más nuevo primero.
+//   VA_lo_que_paso_agrupado          (1.46.1, V6) 5 × «Kister pasó…» seguidos = una línea con «5 veces» (píldora gris) y
+//        su cuándo a la derecha («hace 3 min»); lo no seguido, aparte. El reloj es UNO, de 60 s: al latir solo se
+//        re-renderiza la lista (la vista, 0) y «ahora» pasa a «hace 1 min».
+//   VA_390_una_linea_de_avisos       (V6) a 390, con 8 eventos, la línea muestra solo lo último («5 veces»), en un renglón;
+//        con un título larguísimo se corta con puntos suspensivos. La región viva sigue montada, con su texto, para el lector.
 //   VA_terminar_dice_a_cuantas_y_es_neutro   la confirmación dice «Se les cierra a 3 personas.», el foco va a «No», «No»
 //        vuelve; el botón no es ámbar (mismo color que los neutros).
 //   VA_sin_chat                      ni tarjeta ni pestaña de chat («próximamente» tampoco).
@@ -114,6 +119,27 @@ const INIT_VA = () => {
   };
   window.__player = () => valor((v) => typeof v.play === 'function' && typeof v.addToQueue === 'function');
   window.__sesion = () => valor((v) => typeof v.signOut === 'function');
+  // V6: el latido del reloj de «Lo que pasó» (60 s) a mano, y qué componentes se renderizan en cada commit. Un componente
+  // rindió si, bajando solo por lo que cambió, su fibra lleva la marca PerformedWork (1), como hace DevTools.
+  const si = window.setInterval;
+  window.setInterval = (fn, ms, ...a) => { if (ms === 60000) window.__tic60 = fn; return si(fn, ms, ...a); };
+  const fibra = (el) => { const k = el && Object.keys(el).find((x) => x.startsWith('__reactFiber$')); return k ? el[k] : null; };
+  const duena = (sel) => { let x = fibra(document.querySelector(sel)); while (x && typeof x.type !== 'function') x = x.return; return x; };
+  window.__rinde = { lista: 0, vista: 0, avance: 0 };
+  const gancho = window.__REACT_DEVTOOLS_GLOBAL_HOOK__; const antes = gancho.onCommitFiberRoot;
+  gancho.onCommitFiberRoot = (id, raiz, ...a) => {
+    antes?.call(gancho, id, raiz, ...a);
+    try {
+      const rindieron = new Set();
+      const bajar = (f, p) => {
+        if (f === p) return;
+        if (typeof f.type === 'function' && p && (f.flags & 1)) { rindieron.add(f); if (f.alternate) rindieron.add(f.alternate); }
+        if (!p || f.child !== p.child) for (let c = f.child; c; c = c.sibling) if (c.alternate) bajar(c, c.alternate);
+      };
+      if (raiz.current.alternate) bajar(raiz.current, raiz.current.alternate);
+      for (const [n, sel] of [['lista', '.radio-eventos'], ['vista', '.radio-transmite'], ['avance', '.radio-avance']]) if (rindieron.has(duena(sel))) window.__rinde[n]++;
+    } catch { /* sin vista todavía */ }
+  };
   window.__toasts = [];
   new MutationObserver(() => {
     for (const n of document.querySelectorAll('.toast-text')) if (!n.dataset.visto) { n.dataset.visto = '1'; window.__toasts.push(n.textContent); }
@@ -147,8 +173,22 @@ const leer = (p) => p.evaluate(() => {
     }),
     fila: [...document.querySelectorAll('.radio-cola-item')].map((li) => ({ titulo: txt('.radio-cola-titulo', li), pidio: txt('.radio-cola-pidio', li), quitar: li.querySelector('.radio-btn--cola')?.getAttribute('aria-label') ?? null })),
     luego: txt('.radio-cola-luego'), colaVacia: !!document.querySelector('.radio-cola-vacia'),
-    eventos: [...document.querySelectorAll('.radio-eventos li')].map((li) => li.textContent),
+    eventos: [...document.querySelectorAll('.radio-eventos .radio-suceso')].map((x) => x.textContent),
     region: txt('.radio-evento'),
+    // V6: «Lo que pasó» agrupado, la línea del teléfono y la región (que sigue montada, solo para el lector).
+    sucesos: [...document.querySelectorAll('.radio-eventos li')].map((li) => {
+      const c = li.querySelector('.radio-cuando'); const b = li.querySelector('.radio-veces');
+      return { texto: li.querySelector('.radio-suceso')?.textContent ?? null, veces: b?.textContent ?? null, cuando: c?.textContent ?? null,
+        derecha: c ? Math.round(li.getBoundingClientRect().right - c.getBoundingClientRect().right) : null,
+        pildoraGris: b ? getComputedStyle(b).color === 'rgb(168, 168, 168)' : null };
+    }),
+    linea: (() => {
+      const l = document.querySelector('.radio-linea'); if (!l) return null; const t = l.querySelector('.radio-linea-texto');
+      return { texto: t.textContent, veces: l.querySelector('.radio-veces')?.textContent ?? null, alto: Math.round(l.getBoundingClientRect().height * 10) / 10,
+        renglon: parseFloat(getComputedStyle(l).lineHeight), oculta: l.getAttribute('aria-hidden'), cortada: t.scrollWidth > t.clientWidth, puntos: getComputedStyle(t).textOverflow, r: Math.round(l.getBoundingClientRect().right) };
+    })(),
+    regionViva: (() => { const r = document.querySelector('.radio-evento'); if (!r) return null; const q = r.getBoundingClientRect();
+      return { texto: r.textContent, rol: r.getAttribute('role'), w: Math.round(q.width), h: Math.round(q.height), display: getComputedStyle(r).display, oculta: r.closest('[aria-hidden="true"]') !== null }; })(),
     pregunta: txt('.radio-confirmar-pregunta'),
     foco: document.activeElement?.textContent?.trim().slice(0, 40) ?? null,
     focoRol: document.activeElement?.getAttribute('role') ?? null,
@@ -352,6 +392,33 @@ try {
   ok('VA_lo_que_paso', v.eventos[0] === `Sonia puso «${tX}» a continuación` && v.eventos.includes('Tú nombraste a Sonia para moderar')
     && v.eventos.includes('Tú le quitaste el control a Beto') && v.eventos.length <= 8, { eventos: v.eventos });
 
+  // V6: 5 × siguiente de Beto hace 3 min, y antes una pausa suya y un siguiente suelto (A B A: no se juntan).
+  evento('siguiente', 9003, 'Beto', { at: Date.now() - 400_000 }); evento('pausa', 9003, 'Beto', { at: Date.now() - 300_000 });
+  for (let i = 0; i < 5; i++) evento('siguiente', 9003, 'Beto', { at: Date.now() - 190_000 + i });
+  const agr = await esperar(async () => { const x = await leer(p); return x.sucesos[0]?.veces === '5 veces' ? x : null; }, 8000, 100);
+  const S6 = agr.v?.sucesos ?? (await leer(p)).sucesos;
+  // El reloj: uno de 60 s. En pausa (sin el avance corriendo), su latido rinde la lista y nada más.
+  await p.getByRole('button', { name: 'Pausar para todos' }).click(); await sleep(600);
+  evento('reanudar', 9003, 'Beto', { at: Date.now() - 55_000 });
+  const nuevo = await esperar(async () => { const x = await leer(p); return x.sucesos[0]?.texto === 'Beto reanudó' ? x : null; }, 8000, 50);
+  const cuandoAntes = nuevo.v?.sucesos[0]?.cuando ?? null;
+  await sleep(6000);
+  const latido = await p.evaluate(async () => {
+    const relojes = [...window.__intervalos.values()].filter((m) => m === 60000).length;
+    window.__rinde = { lista: 0, vista: 0, avance: 0 }; window.__tic60(); await new Promise((r) => setTimeout(r, 60));
+    return { relojes, ...window.__rinde, cuando: document.querySelector('.radio-cuando')?.textContent ?? null };
+  });
+  // Control del contador: al reanudar, la vista SÍ se re-renderiza y se cuenta.
+  await p.evaluate(() => { window.__rinde = { lista: 0, vista: 0, avance: 0 }; });
+  await p.getByRole('button', { name: 'Reanudar para todos' }).click();
+  await esperar(async () => ((await leer(p)).sonando ? true : null), 5000, 100);
+  const control = await p.evaluate(() => ({ ...window.__rinde }));
+  ok('VA_lo_que_paso_agrupado', S6[0]?.texto === 'Beto pasó a la siguiente canción' && S6[0].veces === '5 veces' && S6[0].cuando === 'hace 3 min' && S6[0].pildoraGris
+    && S6[1]?.texto === 'Beto pausó' && S6[1].veces === null && S6[1].cuando === 'hace 5 min' && S6[2]?.texto === 'Beto pasó a la siguiente canción' && S6[2].veces === null && S6[2].cuando === 'hace 6 min'
+    && S6.length <= 8 && S6.every((x) => x.derecha != null && x.derecha >= 0 && x.derecha <= 1) && cuandoAntes === 'ahora' && latido.relojes === 1
+    && latido.lista === 1 && latido.vista === 0 && latido.avance === 0 && latido.cuando === 'hace 1 min'
+    && control.vista >= 1, { sucesos: S6, cuandoAntes, latido, control });
+
   // ── Terminar: la confirmación ──
   await p.getByRole('button', { name: 'Terminar radio' }).click(); await sleep(300);
   const conf = await leer(p);
@@ -432,6 +499,19 @@ try {
     && !!gT && gT.titulo === 'Quién escucha · 7 oyentes' && gT.tope === 'Ya hay 3 personas moderando. Quita a alguien primero.' && gT.topeGris
     && gT.botones.length === 3 && gT.botones.every((b) => b.texto === 'Quitar rol' && b.sinCaja && b.h >= 44 && b.w >= 44) && !gT.sePisan && conTope.v.ancho <= 390,
     { a1440: g1440, a390: g390, conTope: gT });
+
+  // V6: 8 eventos (3 peticiones y 5 × siguiente) y la línea del teléfono; después, un título que no cabe.
+  for (const [id, n] of [[9002, 'Sonia'], [9003, 'Beto'], [9006, 'Eva']]) evento('a-continuacion', id, n, { trackId: X.id, title: 'Una canción' });
+  for (let i = 0; i < 5; i++) evento('siguiente', 9007, 'Kister');
+  const cL = await esperar(async () => { const x = await leer(p); return x.linea?.veces === '5 veces' ? x : null; }, 8000, 100);
+  await foto(p, '9-telefono-una-linea', [390]);
+  evento('a-continuacion', 9002, 'Sonia', { trackId: X.id, title: 'Un título larguísimo que de ninguna manera entra en una sola línea de un teléfono' });
+  const cT = await esperar(async () => { const x = await leer(p); return x.linea?.texto.startsWith('Sonia puso') ? x : null; }, 8000, 100);
+  const unRenglon = (l) => !!l && l.alto <= l.renglon + 1 && l.oculta === 'true' && l.r <= 390;
+  const lector = (r) => !!r && r.rol === 'status' && r.w <= 1 && r.h <= 1 && r.display !== 'none' && !r.oculta;
+  ok('VA_390_una_linea_de_avisos', unRenglon(cL.v?.linea) && cL.v.linea.texto === 'Kister pasó a la siguiente canción' && lector(cL.v.regionViva) && cL.v.regionViva.texto === 'Kister pasó a la siguiente canción'
+    && unRenglon(cT.v?.linea) && cT.v.linea.cortada && cT.v.linea.puntos === 'ellipsis' && cT.v.linea.veces === null && cT.v.regionViva.texto === cT.v.linea.texto && cT.v.ancho <= 390,
+    { conOcho: cL.v && { linea: cL.v.linea, region: cL.v.regionViva }, largo: cT.v && { linea: cT.v.linea, region: cT.v.regionViva, ancho: cT.v.ancho } });
 
   const fin = await terminarUI(p);
   const del = F.log.some((r) => r.m === 'DELETE');

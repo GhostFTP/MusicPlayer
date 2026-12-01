@@ -21,13 +21,13 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { coverUrl } from '../api/client.js';
 import { usePlayer, usePlayerTime } from '../context/PlayerContext.jsx';
-import { cuentaDeOyentes, filaDeOyente, lineaDelTope, textoDeEvento, personasDeLaLista } from '../utils/radioSync.js';
+import { cuentaDeOyentes, filaDeOyente, lineaDelTope, personasDeLaLista } from '../utils/radioSync.js';
+import { LoQuePaso, LineaDeEvento } from './RadioEventos.jsx';
 
 const PESTANAS = [['radio', 'Radio'], ['fila', 'Fila'], ['gente', 'Gente']];
-// Exportadas (CON_PISTA, EVENTOS_A_LA_VISTA, useTelefono, Avance, Portada): la vista del oyente (RadioOyente.jsx, R3)
+// Exportadas (CON_PISTA, useTelefono, Avance, Portada): la vista del oyente (RadioOyente.jsx, R3)
 // usa las mismas, así las dos caras se ven y se comportan igual.
 export const CON_PISTA = new Set(['a-continuacion', 'ahora']);
-export const EVENTOS_A_LA_VISTA = 8;
 /** La nota de quien no puede moderar (su versión no lo admite, p. ej. desde el iPhone). */
 export const TEXTO_SOLO_ESCUCHA = 'Solo escucha: su versión todavía no permite moderar.';
 
@@ -135,7 +135,6 @@ export default function RadioAnfitrion({
   const gente = personasDeLaLista({ oyentes, moderadores });
   const sinSop = new Set([...(sinSoporte instanceof Set ? sinSoporte : Array.isArray(sinSoporte) ? sinSoporte : [])]
     .map((x) => (x && typeof x === 'object' ? x.id : x)));
-  const recientes = eventos.slice(-EVENTOS_A_LA_VISTA).reverse();
   const n = oyentes.length;
   const tope = lineaDelTope(moderadores);
   // Las caras del encabezado: quienes están ahora (oyentes), en su orden; las que no caben, «+N».
@@ -227,9 +226,11 @@ export default function RadioAnfitrion({
         </div>
       )}
 
-      {/* Lo último que pasó, siempre montado y a la vista en cualquier pestaña (una región viva escondida no se
-          anuncia). Cada evento es un hijo con key: dos eventos con el mismo texto montan dos nodos. */}
+      {/* Lo último que pasó, siempre montado (una región viva que aparece de golpe no siempre se anuncia) y solo para el
+          lector: en el teléfono se ve la línea de abajo. Cada evento es un hijo con key: dos eventos con el mismo texto
+          montan dos nodos. */}
       <p className="radio-evento" role="status">{ultimoEvento && textoUltimo ? <span key={ultimoEvento.id}>{textoUltimo}</span> : null}</p>
+      {telefono && <LineaDeEvento eventos={eventos} yo={yo} />}
 
       <div className="radio-transmite-cols">
         <div className="radio-transmite-col">
@@ -325,11 +326,7 @@ export default function RadioAnfitrion({
 
               <section className="radio-card" aria-labelledby={`${base}-paso`}>
                 <h2 id={`${base}-paso`} className="radio-card-title">Lo que pasó</h2>
-                {recientes.length ? (
-                  <ul className="radio-eventos">
-                    {recientes.map((e) => { const tx = textoDeEvento(e, yo); return tx ? <li key={e.id}>{tx}</li> : null; })}
-                  </ul>
-                ) : <p className="radio-nota">Todavía no pasó nada.</p>}
+                <LoQuePaso eventos={eventos} yo={yo} />
               </section>
             </div>
           )}

@@ -1540,6 +1540,32 @@ const colgado = () => (_u, o) => new Promise((_, rej) => o.signal.addEventListen
   W([[...S.ORDENES_DEL_MENU], S.TEXTOS_ORDEN.anterior, S.TEXTOS_ORDEN.yaSuena], [['a-continuacion', 'ahora'], 'Espera a que se aplique la anterior', 'Ya suena en la radio'], 'los tipos y los textos');
 }
 
+// ============================ (s) v6.* «Lo que pasó» agrupado (1.46.1, V6): agruparEventos y cuandoPaso ============================
+{
+  const W = (a, b, nombre) => igual('v6', a, b, nombre);
+  const G = S.agruparEventos;
+  const ev = (id, type = 'siguiente', by = 2, extra = {}) => ({ id, type, by, byName: by === 2 ? 'Kister' : 'Sonia', target: null, targetName: null, trackId: null, title: null, at: 1000 * id, ...extra });
+  const PASO = 'Kister pasó a la siguiente canción';
+  W([G([], 9), G(null, 9), G(undefined, 9)], [[], [], []], 'vacío, o sin lista: ningún grupo');
+  W(G([ev(1)], 9), [{ clave: 1, texto: PASO, veces: 1, at: 1000 }], 'uno: un grupo de 1');
+  W(G([1, 2, 3, 4, 5].map((i) => ev(i)), 9), [{ clave: 1, texto: PASO, veces: 5, at: 5000 }], '5 seguidos: un grupo de 5, con la hora del más reciente');
+  W(G([ev(1), ev(2), ev(3, 'pausa'), ev(4)], 9).map((g) => [g.texto, g.veces, g.at]), [[PASO, 2, 2000], ['Kister pausó', 1, 3000], [PASO, 1, 4000]],
+    'A A B A: 3 grupos (lo no seguido no se junta)');
+  W(G([ev(1), ev(2, 'siguiente', 3), ev(3)], 9).length, 3, 'otra persona en medio: no se junta');
+  W(G([ev(1), ev(2, 'siguiente', 3, { byName: 'Kister' })], 9).map((g) => g.veces), [1, 1], 'el mismo nombre pero otra persona: no se junta');
+  W(G([ev(1, 'a-continuacion', 2, { title: 'X' }), ev(2, 'a-continuacion', 2, { title: 'Y' }), ev(3, 'a-continuacion', 2, { title: 'Y' })], 9).map((g) => g.veces), [1, 2],
+    'otro texto (otra canción): no se junta; el mismo, sí');
+  W(G([ev(1), { id: 2, type: 'algo-de-1.47', by: 2, at: 2000 }, null, ev(3)], 9).map((g) => [g.clave, g.veces]), [[1, 2]], 'lo que no tiene texto no sale ni corta lo seguido');
+  W(G([ev(1, 'siguiente', 9), ev(2, 'siguiente', 9)], 9), [{ clave: 1, texto: 'Tú pasaste a la siguiente canción', veces: 2, at: 2000 }], 'lo propio también se junta («Tú»)');
+  const entrada = [ev(1), ev(2), ev(3, 'pausa')]; const copia = JSON.stringify(entrada);
+  entrada.forEach(Object.freeze); Object.freeze(entrada);
+  W([G(entrada, 9).length, JSON.stringify(entrada) === copia], [2, true], 'no muta la entrada (congelada)');
+  const Q = (ms) => S.cuandoPaso(1_000_000, 1_000_000 + ms);
+  W([Q(0), Q(59_999), Q(60_000), Q(119_999), Q(120_000), Q(59 * 60_000 + 59_999), Q(60 * 60_000), Q(25 * 60 * 60_000)],
+    ['ahora', 'ahora', 'hace 1 min', 'hace 1 min', 'hace 2 min', 'hace 59 min', 'hace 1 h', 'hace 25 h'], 'cuandoPaso: ahora / N min / N h');
+  W([Q(-5000), S.cuandoPaso(null, 1), S.cuandoPaso(NaN, 1), S.cuandoPaso(1, undefined)], ['ahora', '', '', ''], 'cuandoPaso: un reloj atrasado es «ahora»; sin hora, nada');
+}
+
 const fails = Object.entries(R).filter(([, v]) => v !== true);
 console.log(JSON.stringify(R, null, 1));
 for (const [k, v] of fails) console.log('FALLA', k, JSON.stringify(v));

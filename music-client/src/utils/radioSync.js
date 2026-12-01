@@ -567,6 +567,34 @@ export function textoDeEvento(e, yo) {
   }
 }
 
+/**
+ * «Lo que pasó», agrupado (1.46.1, V6): junta SOLO los eventos SEGUIDOS con el mismo texto (mismo tipo y misma
+ * persona); lo que no va seguido no se junta, para que el orden siga siendo verdad. Los que no tienen texto no salen.
+ * eventos: del más viejo al más nuevo. → [{ clave, texto, veces, at }] en el mismo orden; `at` es la del más reciente
+ * y `clave` el id del primero (el grupo crece sin cambiar de clave). Pura: no toca lo que recibe.
+ */
+export function agruparEventos(eventos, yo) {
+  const grupos = [];
+  let previo = null;   // { type, by } del último evento juntado
+  for (const e of Array.isArray(eventos) ? eventos : []) {
+    const texto = textoDeEvento(e, yo);
+    if (!texto) continue;
+    const g = grupos[grupos.length - 1];
+    if (g && previo.type === e.type && previo.by === e.by && g.texto === texto) { g.veces += 1; g.at = e.at; }
+    else grupos.push({ clave: e.id, texto, veces: 1, at: e.at });
+    previo = e;
+  }
+  return grupos;
+}
+
+/** Cuándo pasó, en corto: «ahora» (menos de 1 min, o un reloj apenas atrasado), «hace N min», «hace N h». */
+export function cuandoPaso(at, ahoraMs) {
+  if (!finito(at) || !finito(ahoraMs)) return '';
+  const min = Math.floor((ahoraMs - at) / 60_000);
+  if (min < 1) return 'ahora';
+  return min < 60 ? `hace ${min} min` : `hace ${Math.floor(min / 60)} h`;
+}
+
 /** ¿`miId` modera esta radio? (el anfitrión no: la radio es suya). Sin lo de la moderación, no. */
 export function esModerador(radio, miId) {
   const r = objeto(radio);
