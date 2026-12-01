@@ -1,7 +1,9 @@
-// La cara de QUIEN TRANSMITE en la vista Radio (1.46.0, R2). En escritorio, dos columnas que usan el ancho: a la
-// izquierda el código, lo que suena (pausar / siguiente para todos) y la fila; a la derecha quién escucha, lo que pasó
-// y «Terminar radio». En el teléfono (≤700 px), pestañas de verdad Radio / Fila / Gente, UNA a la vez, con el avance
-// «Siguen N · ver fila» en Radio. Sin tarjeta de chat: la app no promete lo que todavía no tiene.
+// La cara de QUIEN TRANSMITE en la vista Radio (1.46.0, R2). Arriba, el ENCABEZADO VIVO (1.46.1, V2): «Tu radio» con
+// «En vivo», las caras de quienes escuchan (hasta 5 y «+N»), cuántos son, el código chico con copiar código / copiar
+// enlace (botones de ícono) y «Terminar radio» a la derecha, discreto. En escritorio, debajo, dos columnas que usan el
+// ancho: a la izquierda lo que suena (pausar / siguiente para todos) y la fila; a la derecha quién escucha y lo que pasó.
+// En el teléfono (≤700 px) el encabezado va ARRIBA de las pestañas de verdad Radio / Fila / Gente (UNA a la vez), con
+// el avance «Siguen N · ver fila» en Radio. Sin tarjeta de chat: la app no promete lo que todavía no tiene.
 //
 // SOLO con lo que ya existe (ni servidor ni motor nuevos):
 //   · lo que suena, pausar y siguiente → currentTrack, isPlaying, togglePlay y next del reproductor (los de siempre:
@@ -15,25 +17,43 @@
 // El AVANCE vive en un hijo propio (usePlayerTime, ~4 Hz): el resto de la vista no se re-renderiza con el reloj.
 //
 // Colores (Oscar, todo 1.46.0): nada de verde ni rojo; insignias y lo activo en el lila de la app; «Terminar radio»
-// en gris neutro (terminar no es un error). Textos sencillos.
+// en gris neutro (terminar no es un error). Textos sencillos. Íconos monocromos (currentColor).
 import { useEffect, useId, useRef, useState } from 'react';
 import { coverUrl } from '../api/client.js';
 import { usePlayer, usePlayerTime } from '../context/PlayerContext.jsx';
-import { cuentaDeOyentes, filaDeOyente, lineaDelTope, textoDeEvento, personasDeLaLista } from '../utils/radioSync.js';
+import { cuentaDeOyentes, filaDeOyente, lineaDelTope, personasDeLaLista } from '../utils/radioSync.js';
+import { LoQuePaso, LineaDeEvento } from './RadioEventos.jsx';
 
 const PESTANAS = [['radio', 'Radio'], ['fila', 'Fila'], ['gente', 'Gente']];
-// Exportadas (CON_PISTA, EVENTOS_A_LA_VISTA, useTelefono, Avance, Portada): la vista del oyente (RadioOyente.jsx, R3)
+// Exportadas (CON_PISTA, useTelefono, Avance, Portada): la vista del oyente (RadioOyente.jsx, R3)
 // usa las mismas, así las dos caras se ven y se comportan igual.
 export const CON_PISTA = new Set(['a-continuacion', 'ahora']);
-export const EVENTOS_A_LA_VISTA = 8;
-/** La nota de quien no puede moderar (su versión no lo admite, p. ej. desde el iPhone). */
-export const TEXTO_SOLO_ESCUCHA = 'Solo escucha: su versión todavía no permite moderar.';
+/** La nota de quien no puede moderar: su última lectura no declaró ?cap=mod (la app de iPhone/Android nunca lo hace). */
+export const TEXTO_SOLO_ESCUCHA = 'Solo escucha: desde la app todavía no se puede moderar.';
 
 const mmss = (s) => {
   if (!Number.isFinite(s) || s < 0) return '0:00';
   return `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 };
 const personas = (n) => `${n} ${n === 1 ? 'persona' : 'personas'}`;
+/** Cuántas caras se ven en el encabezado; las demás van como «+N». */
+const CARAS_A_LA_VISTA = 5;
+
+/** Un ícono de línea, monocromo (toma el color del botón). Decorativo: el nombre lo pone el botón. */
+const Icono = ({ children }) => (
+  <svg className="radio-icono" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">{children}</svg>
+);
+const ICONO_COPIAR = <Icono><rect x="9" y="9" width="13" height="13" rx="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" /></Icono>;
+const ICONO_ENLACE = <Icono><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" /><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" /></Icono>;
+const ICONO_TERMINAR = <Icono><path d="M18.36 6.64a9 9 0 1 1-12.73 0" /><line x1="12" y1="2" x2="12" y2="12" /></Icono>;
+// 1.46.1 (V3): los de los controles de «Suena ahora», en las DOS caras (RadioOyente.jsx los importa). En el teléfono
+// angosto se esconden antes que partir el texto del botón (main.css).
+export const ICONO_PAUSA = <Icono><rect x="6" y="4" width="4" height="16" rx="1" /><rect x="14" y="4" width="4" height="16" rx="1" /></Icono>;
+export const ICONO_SONAR = <Icono><polygon points="6 4 20 12 6 20 6 4" /></Icono>;
+export const ICONO_SIGUIENTE = <Icono><polygon points="5 4 15 12 5 20 5 4" /><line x1="19" y1="5" x2="19" y2="19" /></Icono>;
+// 1.46.1 (V4): el de «Salir» en la cabecera de quien escucha.
+export const ICONO_SALIR = <Icono><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" /><polyline points="16 17 21 12 16 7" /><line x1="21" y1="12" x2="9" y2="12" /></Icono>;
 
 /** ¿Pantalla de teléfono? Reactivo: al cruzar los 700 px cambia de pestañas a columnas sin recargar. */
 export function useTelefono() {
@@ -115,9 +135,11 @@ export default function RadioAnfitrion({
   const gente = personasDeLaLista({ oyentes, moderadores });
   const sinSop = new Set([...(sinSoporte instanceof Set ? sinSoporte : Array.isArray(sinSoporte) ? sinSoporte : [])]
     .map((x) => (x && typeof x === 'object' ? x.id : x)));
-  const recientes = eventos.slice(-EVENTOS_A_LA_VISTA).reverse();
   const n = oyentes.length;
   const tope = lineaDelTope(moderadores);
+  // Las caras del encabezado: quienes están ahora (oyentes), en su orden; las que no caben, «+N».
+  const caras = oyentes.slice(0, CARAS_A_LA_VISTA);
+  const masCaras = n - caras.length;
 
   const irA = (id) => { setPestana(id); requestAnimationFrame(() => tabRefs.current[id]?.focus()); };
   const onTabsKey = (e) => {
@@ -139,6 +161,57 @@ export default function RadioAnfitrion({
 
   return (
     <div className={`radio-transmite${telefono ? ' radio-transmite--pestanas' : ''}`}>
+      {/* 1.46.1 (V2): el encabezado vivo. Siempre a la vista (también en el teléfono, arriba de las pestañas). */}
+      <section className="radio-card radio-hero" aria-labelledby={`${base}-hero`}>
+        <div className="radio-hero-cabeza">
+          <h2 id={`${base}-hero`} className="radio-hero-titulo">
+            Tu radio <span className="radio-en-vivo"><span className="radio-vivo" aria-hidden="true"></span>En vivo</span>
+          </h2>
+          {/* Terminar: arriba a la derecha, discreto (gris, no rojo), con la misma confirmación de antes. */}
+          <div className={`radio-terminar${confirmando ? ' radio-terminar--confirmando' : ''}`}>
+            {confirmando ? (
+              <div className="radio-confirmar" role="group" aria-labelledby="radio-confirmar-pregunta" onKeyDown={onConfirmarKey}>
+                <span id="radio-confirmar-pregunta" className="radio-confirmar-pregunta">
+                  ¿Terminar la radio? {n ? `Se ${n === 1 ? 'le' : 'les'} cierra a ${personas(n)}.` : 'No hay nadie escuchando.'}
+                </span>
+                <button type="button" className="radio-btn radio-btn--terminar" disabled={terminando} onClick={terminar}>
+                  {terminando ? 'Terminando…' : 'Sí, terminar'}
+                </button>
+                <button type="button" ref={noRef} className="radio-btn" disabled={terminando} onClick={() => setConfirmando(false)}>No</button>
+              </div>
+            ) : (
+              <button type="button" ref={terminarRef} className="radio-btn radio-btn--terminar radio-btn--discreto" disabled={terminando}
+                onClick={() => { limpiarFin(); setConfirmando(true); }}>{ICONO_TERMINAR}Terminar radio</button>
+            )}
+          </div>
+        </div>
+        <div className="radio-hero-sub">
+          {n > 0 && (
+            <span className="radio-oyentes-caras radio-hero-caras" aria-hidden="true">
+              {caras.map((o) => <Avatar key={o.id} persona={o} />)}
+              {masCaras > 0 && <span className="radio-avatar radio-avatar--mas">+{masCaras}</span>}
+            </span>
+          )}
+          <span className="radio-hero-cuantos">{n ? `${n} escuchando` : 'Nadie escuchando todavía'}</span>
+          {/* El código chico, en dos bloques. El lector oye «Código K 7 M 2 Q X» (letra por letra); lo visible queda
+              en .radio-codigo, que es lo que leen las pruebas y la app de radio de otras suites. */}
+          <span className="radio-hero-codigo">
+            <span className="radio-hero-rotulo" aria-hidden="true">Código</span>
+            <span className="radio-solo-lector">{`Código ${miCodigo.split('').join(' ')}`}</span>
+            <span className="radio-hero-caja">
+              <span className="radio-codigo radio-codigo--chico" aria-hidden="true">
+                <span>{miCodigo.slice(0, 3)}</span><span>{miCodigo.slice(3)}</span>
+              </span>
+              <button type="button" ref={copiarRef} className="radio-btn radio-btn--icono" disabled={terminando}
+                aria-label="Copiar código" title="Copiar código" onClick={() => copiar(miCodigo, 'Código copiado')}>{ICONO_COPIAR}</button>
+              <button type="button" className="radio-btn radio-btn--icono" disabled={terminando}
+                aria-label="Copiar enlace" title="Copiar enlace"
+                onClick={() => copiar(`${window.location.origin}/radio/${miCodigo}`, 'Enlace copiado')}>{ICONO_ENLACE}</button>
+            </span>
+          </span>
+        </div>
+      </section>
+
       {telefono && (
         <div className="radio-pestanas" role="tablist" aria-label="Partes de tu radio" onKeyDown={onTabsKey}>
           {PESTANAS.map(([id, nombre]) => (
@@ -153,27 +226,16 @@ export default function RadioAnfitrion({
         </div>
       )}
 
-      {/* Lo último que pasó, siempre montado y a la vista en cualquier pestaña (una región viva escondida no se
-          anuncia). Cada evento es un hijo con key: dos eventos con el mismo texto montan dos nodos. */}
+      {/* Lo último que pasó, siempre montado (una región viva que aparece de golpe no siempre se anuncia) y solo para el
+          lector: en el teléfono se ve la línea de abajo. Cada evento es un hijo con key: dos eventos con el mismo texto
+          montan dos nodos. */}
       <p className="radio-evento" role="status">{ultimoEvento && textoUltimo ? <span key={ultimoEvento.id}>{textoUltimo}</span> : null}</p>
+      {telefono && <LineaDeEvento eventos={eventos} yo={yo} />}
 
       <div className="radio-transmite-cols">
         <div className="radio-transmite-col">
           {ver('radio') && (
             <div className="radio-panel" {...panel('radio')}>
-              <section className="radio-card radio-card--codigo">
-                <h2 className="radio-card-title">Código de tu radio</h2>
-                <p className="radio-codigo radio-codigo--grande" aria-label={`Código ${miCodigo.split('').join(' ')}`}>
-                  <span>{miCodigo.slice(0, 3)}</span><span>{miCodigo.slice(3)}</span>
-                </p>
-                <div className="radio-fila radio-acciones">
-                  <button type="button" ref={copiarRef} className="radio-btn" disabled={terminando}
-                    onClick={() => copiar(miCodigo, 'Código copiado')}>Copiar código</button>
-                  <button type="button" className="radio-btn" disabled={terminando}
-                    onClick={() => copiar(`${window.location.origin}/radio/${miCodigo}`, 'Enlace copiado')}>Copiar enlace</button>
-                </div>
-              </section>
-
               <section className="radio-card radio-ahora" aria-labelledby={`${base}-ahora`}>
                 <Portada track={currentTrack} />
                 <div className="radio-ahora-datos">
@@ -188,9 +250,9 @@ export default function RadioAnfitrion({
                   ) : <p className="radio-ahora-artista">Nada por ahora.</p>}
                   <div className="radio-fila radio-ahora-controles">
                     <button type="button" className="radio-btn" disabled={terminando || !currentTrack} onClick={togglePlay}>
-                      {isPlaying ? 'Pausar para todos' : 'Reanudar para todos'}
+                      {isPlaying ? ICONO_PAUSA : ICONO_SONAR}{isPlaying ? 'Pausar para todos' : 'Reanudar para todos'}
                     </button>
-                    <button type="button" className="radio-btn" disabled={terminando || !currentTrack} onClick={next}>Siguiente</button>
+                    <button type="button" className="radio-btn" disabled={terminando || !currentTrack} onClick={next}>{ICONO_SIGUIENTE}Siguiente</button>
                   </div>
                 </div>
               </section>
@@ -221,7 +283,7 @@ export default function RadioAnfitrion({
                     </li>
                   ))}
                 </ol>
-              ) : <p className="radio-nota radio-cola-vacia">Nadie pidió nada todavía. Quienes moderan pueden poner una canción «a continuación».</p>}
+              ) : <p className="radio-nota radio-cola-vacia">Todavía nadie pidió canciones. Cuando alguien que modera pida una, aparece aquí.</p>}
               <p className="radio-cola-luego">Luego, tu música.</p>
             </section>
           )}
@@ -231,8 +293,11 @@ export default function RadioAnfitrion({
           {ver('gente') && (
             <div className="radio-panel" {...panel('gente')}>
               <section className="radio-card" aria-labelledby={`${base}-gente`}>
-                <h2 id={`${base}-gente`} className="radio-card-title">Quién escucha</h2>
-                <p className="radio-oyentes" aria-live="polite">{cuentaDeOyentes(n)}</p>
+                {/* 1.46.1 (V5): cuántos, en el título. Las suites leen «N oyentes» en .radio-oyentes (siempre montada). */}
+                <h2 id={`${base}-gente`} className="radio-card-title">
+                  Quién escucha{n ? ' · ' : ' '}
+                  <span className={`radio-oyentes${n ? '' : ' radio-oyentes--nadie'}`} aria-live="polite">{cuentaDeOyentes(n)}</span>
+                </h2>
                 <ul className="radio-personas" aria-label="Quién escucha tu radio" ref={listaRef} tabIndex={-1}>
                   {gente.map((o) => {
                     const f = filaDeOyente({ id: o.id, moderadores, sinSoporte, ausente: o.ausente });
@@ -261,34 +326,11 @@ export default function RadioAnfitrion({
 
               <section className="radio-card" aria-labelledby={`${base}-paso`}>
                 <h2 id={`${base}-paso`} className="radio-card-title">Lo que pasó</h2>
-                {recientes.length ? (
-                  <ul className="radio-eventos">
-                    {recientes.map((e) => { const tx = textoDeEvento(e, yo); return tx ? <li key={e.id}>{tx}</li> : null; })}
-                  </ul>
-                ) : <p className="radio-nota">Todavía no pasó nada.</p>}
+                <LoQuePaso eventos={eventos} yo={yo} />
               </section>
             </div>
           )}
 
-          {/* Terminar: en escritorio al pie de la derecha; en el teléfono, en la pestaña Radio. */}
-          {ver('radio') && (
-            <div className="radio-terminar">
-              {confirmando ? (
-                <div className="radio-confirmar" role="group" aria-labelledby="radio-confirmar-pregunta" onKeyDown={onConfirmarKey}>
-                  <span id="radio-confirmar-pregunta" className="radio-confirmar-pregunta">
-                    ¿Terminar la radio? {n ? `Se ${n === 1 ? 'le' : 'les'} cierra a ${personas(n)}.` : 'No hay nadie escuchando.'}
-                  </span>
-                  <button type="button" className="radio-btn radio-btn--terminar" disabled={terminando} onClick={terminar}>
-                    {terminando ? 'Terminando…' : 'Sí, terminar'}
-                  </button>
-                  <button type="button" ref={noRef} className="radio-btn" disabled={terminando} onClick={() => setConfirmando(false)}>No</button>
-                </div>
-              ) : (
-                <button type="button" ref={terminarRef} className="radio-btn radio-btn--terminar" disabled={terminando}
-                  onClick={() => { limpiarFin(); setConfirmando(true); }}>Terminar radio</button>
-              )}
-            </div>
-          )}
         </div>
       </div>
     </div>

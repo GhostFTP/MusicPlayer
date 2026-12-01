@@ -6,12 +6,25 @@
 // Casos (primero a 1440 px, después a 390 px en la MISMA radio):
 //   VA_1440_dos_columnas_que_usan_el_ancho   dos columnas, más ancha que los 640 px de antes, sin pestañas ni «ver fila»
 //        y sin scroll horizontal.
-//   VA_codigo_grande_y_copiar        el código en dos bloques de ≥40 px, «Copiar código» y «Copiar enlace» copian.
+//   VA_codigo_grande_y_copiar        (1.46.1, V2: el nombre se conserva) el código va CHICO en el encabezado vivo: dos
+//        bloques monoespaciados de 17 a 20 px, que el lector oye letra por letra; ya no hay tarjeta del código. «Copiar
+//        código» y «Copiar enlace» son botones de ícono (sin texto, con ese nombre) y copian; al crear la radio, el foco
+//        queda en «Copiar código».
+//   VA_terminar_en_el_encabezado     (V2) «Terminar radio» arriba a la derecha del encabezado (no al pie), con «Tu radio»,
+//        «En vivo» y cuántos escuchan; sin el subtítulo «Tu radio está en vivo» bajo «Radio» (C12).
 //   VA_suena_ahora                   título y artista de lo que suena, la portada, el avance que corre y sin «la pidió».
+//   VA_suena_ahora_grande            (1.46.1, V3) la portada de ≥210 px y el título de ≥26 px a 1440; a 390, portada de
+//        ≥230 px, título de ≥22 px y «Suena ahora» es lo primero de la pestaña Radio.
+//   VA_390_botones_en_una_linea      (V3) a 390, «Pausar para todos» / «Reanudar para todos» y «Siguiente», cada uno
+//        en UNA línea (sin desbordar) y de ≥44 px; si no entran con ícono, el ícono se esconde.
 //   VA_sin_oyentes_no_te_cuenta      «Nadie escuchando todavía» y ninguna fila (ni «Tú»).
 //   VA_pausar_y_reanudar_para_todos  pausa el reproductor, el botón dice «Reanudar para todos» y se publica pausado; y vuelve.
 //   VA_siguiente                     pasa a la siguiente de la cola.
 //   VA_con_oyentes_sin_contarte      con 3 oyentes: «3 oyentes» y 3 filas, sin «Tú».
+//   VA_quien_escucha_compacto        (1.46.1, V5) a 1440 y a 390: «Quién escucha · 3 oyentes» (el mismo número que el
+//        encabezado) sin línea aparte; «Hacer moderador» y «Quitar rol» como botones de texto (sin caja), con sus nombres,
+//        en una línea, de ≥44 × 44 px y sin pisarse; «Modera» en lila. Con 3 moderando (7 oyentes, 390), «Ya hay 3
+//        personas moderando…» en gris y ningún «Hacer moderador».
 //   VA_hacer_moderador_y_quitar_rol  nombrar marca «Modera» y el botón dice «Quitar rol»; quitar vuelve a «Hacer moderador».
 //   VA_solo_escucha                  quien no lo admite (409 sin-soporte) queda «Solo escucha…» y sin botón.
 //   VA_fila_en_orden_con_quien_la_pidio   la petición de quien modera (una orden real del motor) y una tuya: en el
@@ -19,6 +32,11 @@
 //   VA_quitar_de_la_fila             «Quitar» la saca de la cola (removeFromQueue) y de la fila.
 //   VA_suena_ahora_la_pidio          al pasar a la pedida, «Suena ahora» dice «La pidió Sonia».
 //   VA_lo_que_paso                   los eventos, el más nuevo primero.
+//   VA_lo_que_paso_agrupado          (1.46.1, V6) 5 × «Kister pasó…» seguidos = una línea con «5 veces» (píldora gris) y
+//        su cuándo a la derecha («hace 3 min»); lo no seguido, aparte. El reloj es UNO, de 60 s: al latir solo se
+//        re-renderiza la lista (la vista, 0) y «ahora» pasa a «hace 1 min».
+//   VA_390_una_linea_de_avisos       (V6) a 390, con 8 eventos, la línea muestra solo lo último («5 veces»), en un renglón;
+//        con un título larguísimo se corta con puntos suspensivos. La región viva sigue montada, con su texto, para el lector.
 //   VA_terminar_dice_a_cuantas_y_es_neutro   la confirmación dice «Se les cierra a 3 personas.», el foco va a «No», «No»
 //        vuelve; el botón no es ámbar (mismo color que los neutros).
 //   VA_sin_chat                      ni tarjeta ni pestaña de chat («próximamente» tampoco).
@@ -26,6 +44,9 @@
 //        ver fila» y sin scroll horizontal.
 //   VA_390_ver_fila_y_teclado        «ver fila» abre Fila con el foco en su pestaña; ← / → mueven entre pestañas; Gente
 //        muestra quién escucha y lo que pasó; cada pestaña, una a la vez y sin scroll horizontal.
+//   VA_390_encabezado_arriba_de_las_pestanas   (V2) el encabezado va ARRIBA de las pestañas y se ve en las tres, con
+//        «Terminar radio» adentro y arriba a la derecha (en la fila del título), botones de ícono de ≥44 px, el código de 17 a 20 px y sin scroll horizontal; las caras
+//        son hasta 5 y «+N» (con 7: cinco caras y «+2», «7 escuchando»).
 //   VA_390_terminar                  desde la pestaña Radio, terminar cierra la radio (DELETE) y vuelve a «Inicia tu radio».
 //   VA_sin_errores_de_pagina
 //
@@ -41,7 +62,7 @@ const T0 = Date.now();
 const CAPTURAS = process.env.VISTA_CAPTURAS || null;
 
 // ── El servidor de radio falso ──
-const PERS = { 9002: 'Sonia', 9003: 'Beto', 9005: 'Dani' };
+const PERS = { 9002: 'Sonia', 9003: 'Beto', 9005: 'Dani', 9006: 'Eva', 9007: 'Kister', 9008: 'Lu', 9009: 'Memo' };
 const persona = (id) => ({ id, name: PERS[id], avatar: null });
 const F = { host: null, oyentes: [], mods: [], sinSoporte: new Set([9005]), eventos: [], evId: 0, ordenes: [], ordId: 0, log: [], ultimoPut: null };
 const evento = (type, by, byName, extra = {}) => {
@@ -98,6 +119,27 @@ const INIT_VA = () => {
   };
   window.__player = () => valor((v) => typeof v.play === 'function' && typeof v.addToQueue === 'function');
   window.__sesion = () => valor((v) => typeof v.signOut === 'function');
+  // V6: el latido del reloj de «Lo que pasó» (60 s) a mano, y qué componentes se renderizan en cada commit. Un componente
+  // rindió si, bajando solo por lo que cambió, su fibra lleva la marca PerformedWork (1), como hace DevTools.
+  const si = window.setInterval;
+  window.setInterval = (fn, ms, ...a) => { if (ms === 60000) window.__tic60 = fn; return si(fn, ms, ...a); };
+  const fibra = (el) => { const k = el && Object.keys(el).find((x) => x.startsWith('__reactFiber$')); return k ? el[k] : null; };
+  const duena = (sel) => { let x = fibra(document.querySelector(sel)); while (x && typeof x.type !== 'function') x = x.return; return x; };
+  window.__rinde = { lista: 0, vista: 0, avance: 0 };
+  const gancho = window.__REACT_DEVTOOLS_GLOBAL_HOOK__; const antes = gancho.onCommitFiberRoot;
+  gancho.onCommitFiberRoot = (id, raiz, ...a) => {
+    antes?.call(gancho, id, raiz, ...a);
+    try {
+      const rindieron = new Set();
+      const bajar = (f, p) => {
+        if (f === p) return;
+        if (typeof f.type === 'function' && p && (f.flags & 1)) { rindieron.add(f); if (f.alternate) rindieron.add(f.alternate); }
+        if (!p || f.child !== p.child) for (let c = f.child; c; c = c.sibling) if (c.alternate) bajar(c, c.alternate);
+      };
+      if (raiz.current.alternate) bajar(raiz.current, raiz.current.alternate);
+      for (const [n, sel] of [['lista', '.radio-eventos'], ['vista', '.radio-transmite'], ['avance', '.radio-avance']]) if (rindieron.has(duena(sel))) window.__rinde[n]++;
+    } catch { /* sin vista todavía */ }
+  };
   window.__toasts = [];
   new MutationObserver(() => {
     for (const n of document.querySelectorAll('.toast-text')) if (!n.dataset.visto) { n.dataset.visto = '1'; window.__toasts.push(n.textContent); }
@@ -131,14 +173,83 @@ const leer = (p) => p.evaluate(() => {
     }),
     fila: [...document.querySelectorAll('.radio-cola-item')].map((li) => ({ titulo: txt('.radio-cola-titulo', li), pidio: txt('.radio-cola-pidio', li), quitar: li.querySelector('.radio-btn--cola')?.getAttribute('aria-label') ?? null })),
     luego: txt('.radio-cola-luego'), colaVacia: !!document.querySelector('.radio-cola-vacia'),
-    eventos: [...document.querySelectorAll('.radio-eventos li')].map((li) => li.textContent),
+    eventos: [...document.querySelectorAll('.radio-eventos .radio-suceso')].map((x) => x.textContent),
     region: txt('.radio-evento'),
+    // V6: «Lo que pasó» agrupado, la línea del teléfono y la región (que sigue montada, solo para el lector).
+    sucesos: [...document.querySelectorAll('.radio-eventos li')].map((li) => {
+      const c = li.querySelector('.radio-cuando'); const b = li.querySelector('.radio-veces');
+      return { texto: li.querySelector('.radio-suceso')?.textContent ?? null, veces: b?.textContent ?? null, cuando: c?.textContent ?? null,
+        derecha: c ? Math.round(li.getBoundingClientRect().right - c.getBoundingClientRect().right) : null,
+        pildoraGris: b ? getComputedStyle(b).color === 'rgb(168, 168, 168)' : null };
+    }),
+    linea: (() => {
+      const l = document.querySelector('.radio-linea'); if (!l) return null; const t = l.querySelector('.radio-linea-texto');
+      return { texto: t.textContent, veces: l.querySelector('.radio-veces')?.textContent ?? null, alto: Math.round(l.getBoundingClientRect().height * 10) / 10,
+        renglon: parseFloat(getComputedStyle(l).lineHeight), oculta: l.getAttribute('aria-hidden'), cortada: t.scrollWidth > t.clientWidth, puntos: getComputedStyle(t).textOverflow, r: Math.round(l.getBoundingClientRect().right) };
+    })(),
+    regionViva: (() => { const r = document.querySelector('.radio-evento'); if (!r) return null; const q = r.getBoundingClientRect();
+      return { texto: r.textContent, rol: r.getAttribute('role'), w: Math.round(q.width), h: Math.round(q.height), display: getComputedStyle(r).display, oculta: r.closest('[aria-hidden="true"]') !== null }; })(),
     pregunta: txt('.radio-confirmar-pregunta'),
     foco: document.activeElement?.textContent?.trim().slice(0, 40) ?? null,
     focoRol: document.activeElement?.getAttribute('role') ?? null,
     chat: /chat|próximamente/i.test(document.querySelector('.radio-transmite')?.textContent ?? ''),
     terminarColor: (() => { const b = document.querySelector('.radio-terminar .radio-btn--terminar'); return b ? getComputedStyle(b).color : null; })(),
-    neutroColor: (() => { const b = [...document.querySelectorAll('.radio-card--codigo .radio-btn')][0]; return b ? getComputedStyle(b).color : null; })(),
+    // V2: ya no hay tarjeta del código; el neutro de referencia es «Pausar para todos».
+    neutroColor: (() => { const b = document.querySelector('.radio-ahora-controles .radio-btn'); return b ? getComputedStyle(b).color : null; })(),
+    // V2: el encabezado vivo.
+    hero: (() => {
+      const h = document.querySelector('.radio-hero'); if (!h) return null;
+      const caja = (el) => { if (!el) return null; const b = el.getBoundingClientRect(); return { x: Math.round(b.left), y: Math.round(b.top), r: Math.round(b.right), b: Math.round(b.bottom) }; };
+      const term = h.querySelector('.radio-terminar .radio-btn--terminar'); const cod = h.querySelector('.radio-codigo');
+      return {
+        caja: caja(h), titulo: h.querySelector('.radio-hero-titulo')?.textContent ?? null, vivo: h.querySelector('.radio-en-vivo')?.textContent ?? null,
+        cuantos: h.querySelector('.radio-hero-cuantos')?.textContent ?? null,
+        caras: [...h.querySelectorAll('.radio-hero-caras .radio-avatar')].map((a) => a.textContent),
+        codigo: cod?.textContent ?? null, mono: cod ? /mono/i.test(getComputedStyle(cod).fontFamily) : false,
+        lector: h.querySelector('.radio-solo-lector')?.textContent ?? null,
+        terminar: term ? { texto: term.textContent.trim(), caja: caja(term) } : null, sub: caja(h.querySelector('.radio-hero-sub')),
+        iconos: [...h.querySelectorAll('.radio-btn--icono')].map((b) => { const r = b.getBoundingClientRect(); return { nombre: b.getAttribute('aria-label'), texto: b.textContent.trim(), svg: !!b.querySelector('svg'), w: Math.round(r.width), alto: Math.round(r.height) }; }),
+      };
+    })(),
+    tablist: (() => { const t = document.querySelector('[role="tablist"]'); return t ? Math.round(t.getBoundingClientRect().top) : null; })(),
+    terminarEnPie: !!document.querySelector('.radio-transmite-cols .radio-terminar'),
+    tarjetaCodigo: !!document.querySelector('.radio-card--codigo'),
+    subtitulo: document.querySelector('.radio-subtitle')?.textContent ?? null,
+    // V5: «Quién escucha» compacto.
+    gente: (() => {
+      const ul = document.querySelector('.radio-personas'); const s = ul?.closest('section'); if (!s) return null;
+      const invisible = (c) => c === 'transparent' || /, 0\)$/.test(c);
+      const color = (nombre) => { const d = document.createElement('i'); d.style.color = `var(${nombre})`; s.appendChild(d); const c = getComputedStyle(d).color; d.remove(); return c; };
+      const cajas = [...s.querySelectorAll('.radio-btn--persona')].map((b) => b.getBoundingClientRect());
+      const tope = s.querySelector('.radio-tope');
+      return {
+        titulo: s.querySelector('h2')?.textContent ?? null, contadorEnTitulo: !!s.querySelector('h2 .radio-oyentes'),
+        contadores: document.querySelectorAll('.radio-oyentes').length, altoLista: Math.round(ul.getBoundingClientRect().height),
+        botones: [...s.querySelectorAll('.radio-btn--persona')].map((b) => { const r = b.getBoundingClientRect(); const e = getComputedStyle(b);
+          const g = document.createRange(); g.selectNodeContents(b);
+          return { texto: b.textContent, label: b.getAttribute('aria-label'), w: Math.round(r.width), h: Math.round(r.height), r: Math.round(r.right),
+            sinCaja: invisible(e.backgroundColor) && invisible(e.borderTopColor), lineas: new Set([...g.getClientRects()].map((q) => Math.round(q.top))).size }; }),
+        sePisan: cajas.some((a, i) => cajas.some((b, j) => j > i && a.left < b.right - .5 && b.left < a.right - .5 && a.top < b.bottom - .5 && b.top < a.bottom - .5)),
+        insigniasLila: [...s.querySelectorAll('.radio-insignia')].every((i) => getComputedStyle(i).color === color('--accent')),
+        tope: tope?.textContent ?? null, topeGris: tope ? getComputedStyle(tope).color === color('--text-muted') : null,
+      };
+    })(),
+    focoNombre: document.activeElement?.getAttribute('aria-label') ?? null,
+    ahora: (() => {
+      const s = document.querySelector('.radio-ahora'); if (!s) return null;
+      const por = s.querySelector('.radio-portada'); const tit = s.querySelector('.radio-ahora-cancion');
+      const lineas = (b) => { const tops = new Set(); for (const n of b.childNodes) { if (n.nodeType !== 3 || !n.textContent.trim()) continue;
+        const r = document.createRange(); r.selectNodeContents(n); for (const q of r.getClientRects()) tops.add(Math.round(q.top)); } return tops.size; };
+      const panel = s.closest('.radio-panel');
+      return {
+        portada: por ? Math.round(por.getBoundingClientRect().width) : 0, portadaAlto: por ? Math.round(por.getBoundingClientRect().height) : 0,
+        titulo: tit ? parseFloat(getComputedStyle(tit).fontSize) : 0,
+        primero: panel ? panel.firstElementChild === s : null,
+        pidioPildora: (() => { const x = s.querySelector('.radio-ahora-pidio'); return x ? parseFloat(getComputedStyle(x).borderRadius) >= 99 : null; })(),
+        controles: [...s.querySelectorAll('.radio-ahora-controles .radio-btn')].map((b) => ({ texto: b.textContent.trim(), alto: Math.round(b.getBoundingClientRect().height),
+          desborda: b.scrollWidth > b.clientWidth + 1, lineas: lineas(b), icono: (() => { const i = b.querySelector('.radio-icono'); return !!i && getComputedStyle(i).display !== 'none'; })() })),
+      };
+    })(),
     upNext: (() => { const v = window.__player(); if (!v) return []; const i = v.queueIndex; return v.queue.filter((t, k) => k > i && v.upNext.has(t._qid)).map((t) => t.title ?? 'Sin título'); })(),
   };
 });
@@ -177,6 +288,7 @@ try {
 
   // ── 1440 sin oyentes ──
   let v = await leer(p);
+  const ahora1440 = v.ahora;
   ok('VA_1440_dos_columnas_que_usan_el_ancho', v.columnas === 2 && v.anchoVista > 900 && v.pestanas.length === 0 && v.paneles === 0 && v.verFila === null && v.ancho <= v.vw,
     { columnas: v.columnas, anchoVista: v.anchoVista, pestanas: v.pestanas.length, verFila: v.verFila, ancho: v.ancho, vw: v.vw });
 
@@ -185,9 +297,20 @@ try {
   await p.getByRole('button', { name: 'Copiar enlace' }).click(); await sleep(300);
   const portaEnlace = await p.evaluate(() => navigator.clipboard.readText());
   const toasts = await p.evaluate(() => window.__toasts.slice());
-  ok('VA_codigo_grande_y_copiar', v.codigo === CODIGO && v.bloques.join('|') === 'K7M|2QX' && v.tamCodigo >= 40 && portaCodigo === CODIGO
+  const iconosOk = (h) => !!h && h.iconos.map((b) => b.nombre).join('|') === 'Copiar código|Copiar enlace' && h.iconos.every((b) => b.svg && b.texto === '');
+  ok('VA_codigo_grande_y_copiar', !!v.hero && v.hero.codigo === CODIGO && v.codigo === CODIGO && v.bloques.join('|') === 'K7M|2QX'
+    && v.tamCodigo >= 17 && v.tamCodigo <= 20 && v.hero.mono && v.hero.lector === 'Código K 7 M 2 Q X' && !v.tarjetaCodigo
+    && iconosOk(v.hero) && v.focoNombre === 'Copiar código' && portaCodigo === CODIGO
     && portaEnlace === `${new URL(BASE).origin}/radio/${CODIGO}` && toasts.includes('Código copiado') && toasts.includes('Enlace copiado'),
-    { codigo: v.codigo, bloques: v.bloques, tam: v.tamCodigo, portaCodigo, portaEnlace, toasts });
+    { codigo: v.hero?.codigo ?? null, bloques: v.bloques, tam: v.tamCodigo, mono: v.hero?.mono ?? null, lector: v.hero?.lector ?? null,
+      tarjeta: v.tarjetaCodigo, iconos: v.hero?.iconos ?? null, focoAlCrear: v.focoNombre, portaCodigo, portaEnlace, toasts });
+  // Terminar arriba a la derecha: su borde derecho cerca del del encabezado y por encima de la línea de abajo.
+  const hT = v.hero?.terminar;
+  ok('VA_terminar_en_el_encabezado', !!hT && hT.texto === 'Terminar radio' && hT.caja.r >= v.hero.caja.r - 40 && hT.caja.b <= v.hero.sub.y + 2
+    && !v.terminarEnPie && v.hero.titulo?.startsWith('Tu radio') && v.hero.vivo === 'En vivo' && v.hero.cuantos === 'Nadie escuchando todavía'
+    && v.subtitulo === null,
+    { terminar: hT ?? null, hero: v.hero?.caja ?? null, sub: v.hero?.sub ?? null, enElPie: v.terminarEnPie, titulo: v.hero?.titulo ?? null,
+      vivo: v.hero?.vivo ?? null, cuantos: v.hero?.cuantos ?? null, subtitulo: v.subtitulo });
 
   const a0 = v.avance; await sleep(1600); const v1 = await leer(p);
   ok('VA_suena_ahora', !!v.pista && v.cancion === (v.pista.title ?? 'Sin título') && (v.pista.artist ? v.artista === v.pista.artist : true) && v.portada
@@ -228,7 +351,9 @@ try {
 
   await p.getByRole('button', { name: 'Hacer moderador a Dani' }).click();
   const dani = await esperar(async () => { const x = (await leer(p)).personas.find((y) => y.nombre === 'Dani'); return x?.nota ? x : null; }, 5000, 100);
-  ok('VA_solo_escucha', dani.v?.nota === 'Solo escucha: su versión todavía no permite moderar.' && dani.v.boton === null, { dani: dani.v });
+  ok('VA_solo_escucha', dani.v?.nota === 'Solo escucha: desde la app todavía no se puede moderar.' && dani.v.boton === null, { dani: dani.v });
+  await p.mouse.move(5, 5); await sleep(400);   // sin el ratón encima: el hover pinta el fondo
+  const g1440 = { ...(await leer(p)).gente, cuantos: (await leer(p)).hero?.cuantos };
   await foto(p, '2-con-oyentes-y-moderador');
 
   // ── La fila: una petición de Sonia (orden REAL del motor, como el servidor) y una tuya (el menú local) ──
@@ -264,8 +389,35 @@ try {
     { pista: pedida.v?.pista ?? null, pidio: pedida.v?.pidio ?? null, fila: pedida.v?.fila ?? null });
 
   v = await leer(p);
-  ok('VA_lo_que_paso', v.eventos[0] === `Sonia puso «${tX}» a continuación` && v.eventos.includes('Tú nombraste a Sonia para moderar')
+  ok('VA_lo_que_paso', v.eventos[0] === `Sonia pidió «${tX}»` && v.eventos.includes('Tú nombraste a Sonia para moderar')
     && v.eventos.includes('Tú le quitaste el control a Beto') && v.eventos.length <= 8, { eventos: v.eventos });
+
+  // V6: 5 × siguiente de Beto hace 3 min, y antes una pausa suya y un siguiente suelto (A B A: no se juntan).
+  evento('siguiente', 9003, 'Beto', { at: Date.now() - 400_000 }); evento('pausa', 9003, 'Beto', { at: Date.now() - 300_000 });
+  for (let i = 0; i < 5; i++) evento('siguiente', 9003, 'Beto', { at: Date.now() - 190_000 + i });
+  const agr = await esperar(async () => { const x = await leer(p); return x.sucesos[0]?.veces === '5 veces' ? x : null; }, 8000, 100);
+  const S6 = agr.v?.sucesos ?? (await leer(p)).sucesos;
+  // El reloj: uno de 60 s. En pausa (sin el avance corriendo), su latido rinde la lista y nada más.
+  await p.getByRole('button', { name: 'Pausar para todos' }).click(); await sleep(600);
+  evento('reanudar', 9003, 'Beto', { at: Date.now() - 55_000 });
+  const nuevo = await esperar(async () => { const x = await leer(p); return x.sucesos[0]?.texto === 'Beto reanudó' ? x : null; }, 8000, 50);
+  const cuandoAntes = nuevo.v?.sucesos[0]?.cuando ?? null;
+  await sleep(6000);
+  const latido = await p.evaluate(async () => {
+    const relojes = [...window.__intervalos.values()].filter((m) => m === 60000).length;
+    window.__rinde = { lista: 0, vista: 0, avance: 0 }; window.__tic60(); await new Promise((r) => setTimeout(r, 60));
+    return { relojes, ...window.__rinde, cuando: document.querySelector('.radio-cuando')?.textContent ?? null };
+  });
+  // Control del contador: al reanudar, la vista SÍ se re-renderiza y se cuenta.
+  await p.evaluate(() => { window.__rinde = { lista: 0, vista: 0, avance: 0 }; });
+  await p.getByRole('button', { name: 'Reanudar para todos' }).click();
+  await esperar(async () => ((await leer(p)).sonando ? true : null), 5000, 100);
+  const control = await p.evaluate(() => ({ ...window.__rinde }));
+  ok('VA_lo_que_paso_agrupado', S6[0]?.texto === 'Beto pasó a la siguiente canción' && S6[0].veces === '5 veces' && S6[0].cuando === 'hace 3 min' && S6[0].pildoraGris
+    && S6[1]?.texto === 'Beto pausó' && S6[1].veces === null && S6[1].cuando === 'hace 5 min' && S6[2]?.texto === 'Beto pasó a la siguiente canción' && S6[2].veces === null && S6[2].cuando === 'hace 6 min'
+    && S6.length <= 8 && S6.every((x) => x.derecha != null && x.derecha >= 0 && x.derecha <= 1) && cuandoAntes === 'ahora' && latido.relojes === 1
+    && latido.lista === 1 && latido.vista === 0 && latido.avance === 0 && latido.cuando === 'hace 1 min'
+    && control.vista >= 1, { sucesos: S6, cuandoAntes, latido, control });
 
   // ── Terminar: la confirmación ──
   await p.getByRole('button', { name: 'Terminar radio' }).click(); await sleep(300);
@@ -288,6 +440,20 @@ try {
     && v.personas.length === 0 && v.luego === null && v.cancion != null && !!conFila.v && v.ancho <= 390 && !v.chat,
     { pestanas: v.pestanas, paneles: v.paneles, verFila: v.verFila, personas: v.personas.length, ancho: v.ancho });
   await foto(p, '5-telefono-pestana-radio', [390]);
+  // V3: «Suena ahora» grande (1440 y 390) y los botones en una línea; también con «Reanudar para todos», el más largo.
+  const ahora390 = v.ahora;
+  await p.getByRole('button', { name: 'Pausar para todos' }).click();
+  const enPausa = await esperar(async () => { const x = await leer(p); return x.ahora?.controles[0]?.texto === 'Reanudar para todos' ? x : null; }, 5000, 100);
+  await p.getByRole('button', { name: 'Reanudar para todos' }).click();
+  await esperar(async () => ((await leer(p)).sonando ? true : null), 5000, 100);
+  ok('VA_suena_ahora_grande', !!ahora1440 && ahora1440.portada >= 210 && ahora1440.portadaAlto >= 210 && ahora1440.titulo >= 26
+    && !!ahora390 && ahora390.portada >= 230 && ahora390.portadaAlto >= 230 && ahora390.titulo >= 22 && ahora390.primero === true,
+    { a1440: ahora1440 && { portada: ahora1440.portada, titulo: ahora1440.titulo }, a390: ahora390 && { portada: ahora390.portada, titulo: ahora390.titulo, primero: ahora390.primero } });
+  const enUna = (c) => Array.isArray(c) && c.length === 2 && c.every((b) => b.lineas === 1 && !b.desborda && b.alto >= 44);
+  const cP = enPausa.v?.ahora?.controles ?? null;
+  ok('VA_390_botones_en_una_linea', enUna(ahora390?.controles) && ahora390.controles.map((b) => b.texto).join('|') === 'Pausar para todos|Siguiente'
+    && enUna(cP) && cP[0].texto === 'Reanudar para todos',
+    { sonando: ahora390?.controles ?? null, enPausa: cP });
 
   await p.locator('.radio-ver-fila').click(); await sleep(400);
   const enFila = await leer(p);
@@ -304,6 +470,48 @@ try {
     && [enFila, enGente, enRadio].every((x) => x.ancho <= 390 && x.paneles === 1),
     { fila: { pest: enFila.pestanas, foco: enFila.foco, rol: enFila.focoRol, fila: enFila.fila }, gente: { pest: enGente.pestanas, personas: enGente.personas.length, eventos: enGente.eventos.length },
       radio: enRadio.pestanas, anchos: [enFila.ancho, enGente.ancho, enRadio.ancho] });
+
+  // V2: el encabezado arriba de las pestañas (se ve en las tres) y las caras: hasta 5 y «+N».
+  F.oyentes = [9002, 9003, 9005, 9006, 9007, 9008, 9009];
+  const siete = await esperar(async () => { const x = await leer(p); return x.hero?.cuantos === '7 escuchando' ? x : null; }, 8000, 100);
+  const h7 = siete.v?.hero ?? null;
+  await foto(p, '8-telefono-encabezado-con-7', [390]);
+  const hR = v.hero;
+  ok('VA_390_encabezado_arriba_de_las_pestanas', !!hR && v.tablist != null && hR.caja.b <= v.tablist && hR.caja.r <= 390 && !!hR.terminar
+    && hR.terminar.caja.r <= hR.caja.r && hR.terminar.caja.r >= hR.caja.r - 30 && hR.terminar.caja.b <= hR.sub.y + 2 && hR.iconos.length === 2 && hR.iconos.every((b) => b.alto >= 44 && b.w >= 44) && iconosOk(hR)
+    && v.tamCodigo >= 17 && v.tamCodigo <= 20 && !v.terminarEnPie && hR.cuantos === '3 escuchando' && hR.caras.length === 3
+    && !!enFila.hero && !!enGente.hero && enFila.hero.caja.b <= enFila.tablist && [v, enFila, enGente].every((x) => x.ancho <= 390)
+    && !!h7 && h7.caras.length === 6 && h7.caras.slice(0, 5).every((c) => c && !c.startsWith('+')) && h7.caras[5] === '+2',
+    { hero: hR?.caja ?? null, pestanas: v.tablist, terminar: hR?.terminar ?? null, iconos: hR?.iconos ?? null, tam: v.tamCodigo,
+      cuantos: hR?.cuantos ?? null, caras3: hR?.caras ?? null, enFila: !!enFila.hero, enGente: !!enGente.hero,
+      anchos: [v.ancho, enFila.ancho, enGente.ancho], con7: h7 ? { cuantos: h7.cuantos, caras: h7.caras } : null });
+
+  // V5: «Quién escucha» compacto, a 1440 y 390 (3 oyentes, Sonia modera, Dani solo escucha), y el tope con 3 moderando.
+  const g390 = { ...enGente.gente, cuantos: enGente.hero?.cuantos };
+  F.mods = [9002, 9003, 9006];
+  await p.getByRole('tab', { name: /^Gente/ }).click();
+  const conTope = await esperar(async () => { const x = await leer(p); return x.gente?.tope ? x : null; }, 8000, 100);
+  const gT = conTope.v?.gente ?? null;
+  const compacto = (g) => !!g && g.titulo === 'Quién escucha · 3 oyentes' && g.contadorEnTitulo && g.contadores === 1 && g.cuantos === '3 escuchando'
+    && g.botones.map((b) => b.label).join('|') === 'Quitar a Sonia de moderar|Hacer moderador a Beto' && g.botones.map((b) => b.texto).join('|') === 'Quitar rol|Hacer moderador'
+    && g.botones.every((b) => b.sinCaja && b.w >= 44 && b.h >= 44 && b.lineas === 1) && !g.sePisan && g.insigniasLila && g.tope === null;
+  ok('VA_quien_escucha_compacto', compacto(g1440) && compacto(g390) && g390.botones.every((b) => b.r <= 390)
+    && !!gT && gT.titulo === 'Quién escucha · 7 oyentes' && gT.tope === 'Ya hay 3 personas moderando. Quita a alguien primero.' && gT.topeGris
+    && gT.botones.length === 3 && gT.botones.every((b) => b.texto === 'Quitar rol' && b.sinCaja && b.h >= 44 && b.w >= 44) && !gT.sePisan && conTope.v.ancho <= 390,
+    { a1440: g1440, a390: g390, conTope: gT });
+
+  // V6: 8 eventos (3 peticiones y 5 × siguiente) y la línea del teléfono; después, un título que no cabe.
+  for (const [id, n] of [[9002, 'Sonia'], [9003, 'Beto'], [9006, 'Eva']]) evento('a-continuacion', id, n, { trackId: X.id, title: 'Una canción' });
+  for (let i = 0; i < 5; i++) evento('siguiente', 9007, 'Kister');
+  const cL = await esperar(async () => { const x = await leer(p); return x.linea?.veces === '5 veces' ? x : null; }, 8000, 100);
+  await foto(p, '9-telefono-una-linea', [390]);
+  evento('a-continuacion', 9002, 'Sonia', { trackId: X.id, title: 'Un título larguísimo que de ninguna manera entra en una sola línea de un teléfono' });
+  const cT = await esperar(async () => { const x = await leer(p); return x.linea?.texto.startsWith('Sonia pidió') ? x : null; }, 8000, 100);
+  const unRenglon = (l) => !!l && l.alto <= l.renglon + 1 && l.oculta === 'true' && l.r <= 390;
+  const lector = (r) => !!r && r.rol === 'status' && r.w <= 1 && r.h <= 1 && r.display !== 'none' && !r.oculta;
+  ok('VA_390_una_linea_de_avisos', unRenglon(cL.v?.linea) && cL.v.linea.texto === 'Kister pasó a la siguiente canción' && lector(cL.v.regionViva) && cL.v.regionViva.texto === 'Kister pasó a la siguiente canción'
+    && unRenglon(cT.v?.linea) && cT.v.linea.cortada && cT.v.linea.puntos === 'ellipsis' && cT.v.linea.veces === null && cT.v.regionViva.texto === cT.v.linea.texto && cT.v.ancho <= 390,
+    { conOcho: cL.v && { linea: cL.v.linea, region: cL.v.regionViva }, largo: cT.v && { linea: cT.v.linea, region: cT.v.regionViva, ancho: cT.v.ancho } });
 
   const fin = await terminarUI(p);
   const del = F.log.some((r) => r.m === 'DELETE');

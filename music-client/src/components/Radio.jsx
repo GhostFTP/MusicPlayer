@@ -240,7 +240,9 @@ export default function Radio({ target, clearTarget, setDetailOpen, navigate }) 
   const falloEnTarjeta = desdeTarjeta && intento && fase === 'sin-radio' && !!textoFallo;
   const estado = falloEnTarjeta ? '' : textoFallo;
   const estadoAmbar = !!error || (!!fin && intento);
-  const subtitulo = esAnfitrion ? 'Tu radio está en vivo' : esOyente ? 'Escuchando en vivo'
+  // C12 (1.46.1, V2 y V4): ni quien transmite ni quien escucha (o modera) llevan subtítulo: repetía lo que dicen el
+  // encabezado vivo y la cabecera de cada cara. En la ficha del enlace y sin radio, se queda.
+  const subtitulo = esAnfitrion || esOyente ? null
     : codigo && fase === 'uniendose' && !desdeTarjeta ? 'Uniéndose…' : codigo ? 'Te invitaron a escuchar' : 'Escucha en vivo con otros';
 
   let cara;
@@ -293,10 +295,11 @@ export default function Radio({ target, clearTarget, setDetailOpen, navigate }) 
   const tuRadio = !esAnfitrion && !codigo && fase !== 'oyente' ? <RadioInicio antes={limpiarFin} /> : null;
 
   // «Unirse con código» (R4): seis casillas; en la ficha, «¿Otro código?». No se muestra mientras transmites, ni en la
-  // ficha si ya estás en otra radio. Mientras escuchas (en /radio) queda bloqueada con su nota, como antes.
+  // ficha si ya estás en otra radio. Mientras escuchas tampoco (1.46.1, V1): antes quedaba apagada con su nota y
+  // estorbaba debajo de la radio; para cambiar de radio, primero «Salir de la radio».
   const uniendoTarjeta = fase === 'uniendose' && desdeTarjeta;
   const avisoTarjeta = aviso ? AVISOS[aviso] : falloEnTarjeta ? textoFallo : '';
-  const tarjetaUnirse = !esAnfitrion && (!codigo || fase === 'sin-radio' || uniendoTarjeta) ? (
+  const tarjetaUnirse = !esAnfitrion && fase !== 'oyente' && (!codigo || fase === 'sin-radio' || uniendoTarjeta) ? (
     <section className="radio-card radio-unirse">
       <form onSubmit={onSubmit} noValidate>
         <label htmlFor="radio-codigo-campo" className="radio-card-title">{codigo ? '¿Otro código?' : 'Unirse con código'}</label>
@@ -328,7 +331,7 @@ export default function Radio({ target, clearTarget, setDetailOpen, navigate }) 
           <span className="lib-accent" aria-hidden="true"></span>
           <div className="lib-headtext">
             <h1 className="section-title" ref={h1Ref} tabIndex={-1}>Radio</h1>
-            <p className="radio-subtitle">{subtitulo}</p>
+            {subtitulo ? <p className="radio-subtitle">{subtitulo}</p> : null}
           </div>
         </div>
       </div>

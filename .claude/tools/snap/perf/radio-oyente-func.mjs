@@ -48,8 +48,8 @@
 //   V_*  la vista: la ficha /radio/CÓDIGO no lee la sala antes del clic (0 lecturas en 3 s); "Uniéndose…"
 //        (ocupado, con Cancelar) mientras la primera lectura tarda, y Cancelar vuelve a la ficha con el
 //        foco en "Escuchar" sin que la respuesta tardía lo meta en la radio; los avisos en la región viva
-//        (el mismo nodo, role=status), el texto de silenciada, "Iniciar radio" y el campo de unirse
-//        bloqueados con sus notas siendo oyente, y "Salir de la radio" → cara "sin radio" con el foco en
+//        (el mismo nodo, role=status), el texto de silenciada, sin "Iniciar radio" ni la tarjeta de unirse
+//        siendo oyente (1.46.1: antes, bloqueados con sus notas), y "Salir de la radio" → cara "sin radio" con el foco en
 //        el h1.
 //   (F_* y G_*, las órdenes de quien modera de W5b-1, viven en radio-ordenes-func; el montaje, en radio-oyente-comun.)
 //   A    avatares: foto con ?v= → &token=, foto sin ?v= → ?token=, foto que falla → la inicial, emoji.
@@ -398,15 +398,17 @@ try {
       const nota = b && b.getAttribute('aria-describedby') ? document.getElementById(b.getAttribute('aria-describedby')) : null;
       const campo = document.getElementById('radio-codigo-campo');
       return { hay: !!b, disabled: b ? b.disabled : null, nota: nota?.textContent ?? null, campoDisabled: campo ? campo.disabled : null,
-        notaUnirse: document.getElementById('radio-unirse-nota')?.textContent ?? null, oyente: !!document.querySelector('.radio-card--oyente') };
+        notaUnirse: document.getElementById('radio-unirse-nota')?.textContent ?? null, oyente: !!document.querySelector('.radio-card--oyente'),
+        tarjetaUnirse: !!document.querySelector('.radio-unirse') };
     });
     await irA('/radio');
     await sleep(500);
     const ini = await iniciarRadio();
     // 1.46.0 (R3): mientras escuchas ya NO se muestra la tarjeta «Tu radio» apagada (problema 7 del ANTES): no hay
-    // «Iniciar radio» en la cara. «Unirse con código» sigue, bloqueado con su nota.
+    // «Iniciar radio» en la cara. 1.46.1 (V1): tampoco «Unirse con código» (antes quedaba bloqueado con su nota): ni
+    // la tarjeta, ni el campo, ni la nota. El nombre del caso se conserva para no romper la historia del baseline.
     ok('V_iniciar_bloqueado_con_su_nota_siendo_oyente', !ini.hay && ini.disabled === null && ini.nota === null
-      && ini.oyente && ini.campoDisabled === true && ini.notaUnirse === 'Sal de la radio para unirte a otra.', ini);
+      && ini.oyente && !ini.tarjetaUnirse && ini.campoDisabled === null && ini.notaUnirse === null, ini);
     await p.click('.radio-card--oyente .radio-terminar .radio-btn');
     await esperar(async () => ((await foto()).fase === 'sin-radio' ? true : null), 3000);
     await sleep(1200);

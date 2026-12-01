@@ -786,7 +786,7 @@ if (corre(20)) {
   await sleep(2500);
   const fG = await fila('Dani'); const focoG = await foco();
   const estadoG = await p.evaluate(() => document.querySelector('.radio-estado')?.textContent ?? null);
-  ok('20g_sin_soporte_deja_la_nota_y_no_reintenta', fG.nota === 'Solo escucha: su versión todavía no permite moderar.' && fG.boton === null && focoG.id === 'radio-persona-nota-9005'
+  ok('20g_sin_soporte_deja_la_nota_y_no_reintenta', fG.nota === 'Solo escucha: desde la app todavía no se puede moderar.' && fG.boton === null && focoG.id === 'radio-persona-nota-9005'
     && tras(tG, '/moderadores/9005').length === 1 && estadoG === '', { fila: fG, foco: focoG, pedidos: tras(tG, '/moderadores/9005').length, estado: estadoG });
 
   // f: tres moderando → a Eva se le OCULTA el botón (no está en el DOM) y aparece la línea del tope

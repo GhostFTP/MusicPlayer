@@ -3,6 +3,35 @@
 Novedades destacables de **SonoraRev**. El formato sigue
 [Keep a Changelog](https://keepachangelog.com/es/1.1.0/).
 
+## [1.46.1] - 2026-12-01
+
+### Mejorado
+- **El apartado Radio se ve más claro.** Es la misma radio, mejor acomodada: lo importante queda arriba y a la
+  vista, en la computadora y en el teléfono.
+- **Todo lo de tu radio, arriba.** Si transmites, el primer recuadro dice que estás en vivo y muestra las caras
+  de quienes te escuchan, cuántos son y tu código, ahora más chico, con un botón para copiarlo y otro para copiar
+  el enlace. Ahí mismo está «Terminar radio», que sigue preguntando antes de cerrarla.
+- **Lo que suena, en grande.** La portada y el título de la canción ahora se ven grandes, tanto si transmites
+  como si escuchas, con sus botones debajo.
+- **Si escuchas, una cabecera más corta.** «La radio de …», «En vivo», cuántos escuchan y «Salir» van juntos
+  en una sola línea, sin empujar lo demás hacia abajo.
+- **Si moderas, tus botones quedan claros.** «Pausar para mí» va aparte, y lo que cambia la radio de todos
+  («Siguiente» y «Pausar la radio») va junto, debajo de «Para todos».
+- **«Quién escucha», más compacto.** Si transmites, el título ya dice cuántos son y caben más personas a la
+  vista, con «Hacer moderador» y «Quitar rol» como botones discretos.
+- **«Lo que pasó» ya no se llena de lo mismo.** Si alguien hace lo mismo varias veces seguidas, sale una sola
+  línea con «5 veces», y cada línea dice hace cuánto pasó: «ahora», «hace 3 min», «hace 2 h».
+- **En el teléfono, los avisos ocupan una sola línea.** Debajo de las pestañas ves lo último que pasó en la
+  radio y hace cuánto, sin quitarle espacio a lo demás.
+- **Textos más claros.** Cuando alguien pide una canción, ahora dice «Sonia pidió …» en lugar de «Sonia puso … a
+  continuación»; si la pides tú, «Pediste …».
+
+### Corregido
+- **La pestaña Gente y la cabecera ya cuentan lo mismo.** En el teléfono, si escuchabas una radio, la pestaña
+  Gente decía una persona más que la cabecera. Ahora las dos dicen cuántos escuchan, contigo incluido.
+- **Ya no aparece «Unirse» mientras escuchas.** Si ya estabas en una radio, la tarjeta para unirse a otra seguía
+  ahí sin hacer falta.
+
 ## [1.46.0] - 2026-11-25
 
 ### Nuevo
