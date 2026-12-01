@@ -2,7 +2,7 @@ import { Router } from 'express';
 import db from '../db/database.js';
 import { authMiddleware } from '../auth/jwt.js';
 import { estadoIndice, obtenerIndice } from '../videos/index.js';
-import { contarBusy } from '../estado/contadores.js';
+import { contarBusy, esBusy } from '../estado/contadores.js';
 
 const router = Router();
 router.use(authMiddleware);
@@ -10,6 +10,38 @@ router.use(authMiddleware);
 // Tope defensivo del alta por lote: la biblioteca entera son ~1000 pistas, así que
 // 2000 no le queda corto a ninguna colección real y frena a un cliente descontrolado.
 const MAX_BULK = 2000;
+
+// BASE OCUPADA (1.46.2): otra conexión —el escáner— tiene el lock de escritura. NO es "la pista
+// no existe": hasta la 1.46.1 el catch del INSERT las confundía, el 404 hacía que el web dijera
+// «esta canción cambió en la biblioteca», y en un lote el 201 con `skipped` hacía que la app
+// diera por perdidas canciones que sí existen.
+//
+// Se reintenta SIN BLOQUEAR: node:sqlite es síncrono y un busy_timeout detendría el proceso
+// entero (música incluida) en cada espera, y las esperas de varias peticiones se suman (medido:
+// más de 1 s). Acá cada intento falla al instante y entre uno y otro corre lo demás. Las
+// escrituras del escáner duran milisegundos, así que lo normal es que el segundo intento entre.
+//
+// Si no, 500 y NO 503: la app de iOS toma el 503 por "no llegué al servidor" y se marca sin
+// conexión entera (lib/shared.ts, isUnreachableStatus). Con 500 guarda lo pendiente igual y lo
+// reintenta. Nada quedó escrito: se puede repetir.
+const OCUPADA_TOPE_MS = 250;
+const OCUPADA_PASO_MS = 15;
+
+async function reintentarSiOcupada(intento, res) {
+  const t0 = performance.now();
+  for (;;) {
+    try {
+      return intento();
+    } catch (e) {
+      if (!esBusy(e)) throw e;
+      if (performance.now() - t0 >= OCUPADA_TOPE_MS) {
+        contarBusy(e);
+        return res.status(500).set('Retry-After', '1').json({ error: 'Database busy' });
+      }
+    }
+    await new Promise((r) => setTimeout(r, OCUPADA_PASO_MS));
+  }
+}
 
 // GET /api/playlists
 router.get('/', (req, res) => {
@@ -70,7 +102,16 @@ router.get('/:id/tracks', (req, res) => {
 });
 
 // POST /api/playlists/:id/tracks
-router.post('/:id/tracks', (req, res) => {
+//
+// El `catch(next)` no sobra: Express 4 no mira la promesa de un handler async, y una excepción
+// sin atrapar tumbaría el proceso (antes, síncrona, Express la volvía un 500).
+router.post('/:id/tracks', (req, res, next) => {
+  reintentarSiOcupada(() => agregarPistas(req, res), res).catch(next);
+});
+
+// Un intento, entero: vuelve a mirar que la playlist exista y la posición, que pudieron cambiar
+// en la espera. Si la base está ocupada LANZA el SQLITE_BUSY con la transacción ya deshecha.
+function agregarPistas(req, res) {
   const body = req.body ?? {};
   // ADITIVO: acepta las DOS formas. Los clientes que mandan `track_id` —la app iOS
   // y este mismo web— siguen funcionando sin tocarse y su respuesta no cambia ni un
@@ -110,7 +151,10 @@ router.post('/:id/tracks', (req, res) => {
         // (changes === 0) → se cuenta como `already` en vez de fingir que se añadió.
         const r = insert.run(req.params.id, id, position);
         if (r.changes) { added++; position++; } else already++;
-      } catch {
+      } catch (e) {
+        // Base ocupada: no es de ESTE id, así que corta la tanda ENTERA (la deshace el catch
+        // de afuera).
+        if (esBusy(e)) throw e;
         // FK rota: ese id ya no existe en `tracks` (un rescan lo borró y el cliente
         // manda su caché viejo). ⚠️ `INSERT OR IGNORE` NO cubre esto: el ON CONFLICT
         // de SQLite aplica a UNIQUE, NOT NULL, CHECK y PRIMARY KEY — no a FOREIGN
@@ -119,8 +163,9 @@ router.post('/:id/tracks', (req, res) => {
       }
     }
     db.exec('COMMIT');
-  } catch {
+  } catch (e) {
     db.exec('ROLLBACK');
+    if (esBusy(e)) throw e;
     return res.status(500).json({ error: 'could not add tracks' });
   }
 
@@ -133,7 +178,7 @@ router.post('/:id/tracks', (req, res) => {
     return res.status(201).json({ position: position - 1 });
   }
   res.status(201).json({ added, already, skipped });
-});
+}
 
 // DELETE /api/playlists/:id/tracks/:trackId
 router.delete('/:id/tracks/:trackId', (req, res) => {
