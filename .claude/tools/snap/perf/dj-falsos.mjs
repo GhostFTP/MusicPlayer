@@ -2,8 +2,8 @@
 //
 // Copiados el 2026-11-19 del commit f7cc333, de .claude/tools/snap/perf/dj-func.mjs:
 //   · instalarAudio: AudioContext que cuenta construcciones y vivos, y el setSinkId FALSO para los ids del
-//     mediaDevices falso (dj-func.mjs:107–114 y :119–135). NO se copió la instrumentación de la mezcla
-//     (dj-func.mjs:115–118 y :136–174: aristas, escrituras de .value, rampas, tipos, grafo): la matriz no la usa.
+//     mediaDevices falso (dj-func.mjs:107–114 y :119–134). NO se copió la instrumentación de la mezcla
+//     (dj-func.mjs:115–118 y :135–173: aristas, escrituras de .value, rampas, tipos, grafo): la matriz no la usa.
 //   · instalarMidi: lo mínimo para que /dj monte como en Edge con el permiso sin dar («Conectar DDJ-400» visible):
 //     la config y el permiso (dj-func.mjs:183–187) y requestMIDIAccess + permissions.query (dj-func.mjs:227–239).
 //     ADAPTADO: el acceso no tiene entradas (dj-func arma dos puertos en :192–226); nadie hace clic en «Conectar».
@@ -19,7 +19,7 @@ import { preparar } from './tablet-util.mjs';
 // /stream/** son los de tablet-util.mjs (preparar/abrir, tablet-util.mjs:23–79): no se copian.
 export { preparar };
 
-// dj-func.mjs:107–114 y :119–135.
+// dj-func.mjs:107–114 y :119–134.
 export const instalarAudio = (ctx) => ctx.addInitScript(() => {
   const AC = window.AudioContext;
   if (!AC || window.__ac) return;
@@ -34,11 +34,11 @@ export const instalarAudio = (ctx) => ctx.addInitScript(() => {
   // 'none' }); el grafo y las lecturas de la mezcla son siempre del master.
   reg.sinks = [];
   const ss = AC.prototype.setSinkId;
-  // e3a: setSinkId FALSO sólo para los ids del mediaDevices falso (abajo): resuelve sin llamar al nativo (el
-  // contexto de cue, creado con sinkId { type: 'none' }, sigue 'running' y su destination real tiene
-  // maxChannelCount 6, medido en e2c), así que la etapa '3-4' se arma DE VERDAD en este Chromium. 'hp-0002'
-  // rechaza con NotFoundError (una salida que falla al abrirla). Cualquier otro id va al nativo, como antes
+  // e3a: setSinkId FALSO sólo para los ids del mediaDevices falso (abajo): resuelve sin llamar al nativo (el contexto de
+  // cue, creado con sinkId { type: 'none' }, sigue 'running'; los canales de su destination los finge instalarCanales).
+  // 'hp-0002' rechaza con NotFoundError (una salida que falla al abrirla). Cualquier otro id va al nativo, como antes
   // (cd3 y cc1 usan uno que no existe y esperan el NotFoundError real).
+  // Desde m0, en dj-func este comentario tiene una línea menos.
   const SINK_FALSO = { 'sb-0001': null, 'wave-0001': null, 'hp-0001': null, 'hp-0002': 'NotFoundError', 'ddj-0001': null };
   if (typeof ss === 'function') AC.prototype.setSinkId = function (id, ...r) {
     reg.sinks.push({ i: reg.lista.indexOf(this), id: typeof id === 'string' ? id : JSON.stringify(id) });
@@ -46,6 +46,37 @@ export const instalarAudio = (ctx) => ctx.addInitScript(() => {
     return ss.call(this, id, ...r);
   };
   reg.master = () => reg.lista.filter((c, i) => !(reg.opciones[i] && typeof reg.opciones[i] === 'object' && 'sinkId' in reg.opciones[i])).at(-1) ?? null;
+});
+
+// Canales de la salida FALSOS (m0): el maxChannelCount del destination real es el de la tarjeta de la PC (6 el 2026-11-14,
+// 2 el 2026-12-01), y con menos de 4 el motor rechaza '3-4': la suite dependía de qué salida tenía Windows. En el
+// destination de los contextos de CUE (los creados con sinkId), maxChannelCount da 4, o { canales: n } en '__fdCfg' (vale
+// desde la próxima navegación). channelCount acepta hasta ese número y, si no, lanza IndexSizeError (como el nativo); se
+// recuerda el pedido y al nativo le llega sólo lo que la tarjeta admite. El master no se toca: el suyo es el nativo.
+// COPIA de simularCanales de dj-func.mjs (al final de ese archivo): se cambian juntos.
+export const instalarCanales = (ctx) => ctx.addInitScript(() => {
+  if (window.__canales || typeof AudioDestinationNode !== 'function') return;
+  const POR_DEFECTO = 4;
+  let cfg = {};
+  try { cfg = JSON.parse(sessionStorage.getItem('__fdCfg') || '{}') || {}; } catch { cfg = {}; }
+  const can = { max: Number.isInteger(cfg.canales) ? cfg.canales : POR_DEFECTO };
+  window.__canales = can;
+  const pedidos = new WeakMap();   // destination → el channelCount pedido
+  const esCue = (d) => { const r = window.__ac, o = r?.opciones[r.lista.indexOf(d.context)]; return !!o && typeof o === 'object' && 'sinkId' in o; };
+  const DN = AudioDestinationNode.prototype;
+  const nMax = Object.getOwnPropertyDescriptor(DN, 'maxChannelCount');
+  const nCuenta = Object.getOwnPropertyDescriptor(AudioNode.prototype, 'channelCount');
+  Object.defineProperty(DN, 'maxChannelCount', { configurable: true, enumerable: nMax.enumerable, get() { return esCue(this) ? can.max : nMax.get.call(this); } });
+  Object.defineProperty(DN, 'channelCount', {
+    configurable: true, enumerable: nCuenta.enumerable,
+    get() { return pedidos.get(this) ?? nCuenta.get.call(this); },
+    set(v) {
+      if (!esCue(this)) { nCuenta.set.call(this, v); return; }
+      if (v > can.max) throw new DOMException('channelCount falso', 'IndexSizeError');
+      nCuenta.set.call(this, Math.min(v, nMax.get.call(this) || v));
+      pedidos.set(this, v);
+    },
+  });
 });
 
 // dj-func.mjs:183–187 y :227–239 (acceso ADAPTADO: sin entradas).
@@ -131,4 +162,4 @@ export const instalarMediaDevices = (ctx) => ctx.addInitScript(() => {
   }
 });
 
-export async function instalarFalsos(ctx) { await instalarAudio(ctx); await instalarMidi(ctx); await instalarMediaDevices(ctx); }
+export async function instalarFalsos(ctx) { await instalarAudio(ctx); await instalarCanales(ctx); await instalarMidi(ctx); await instalarMediaDevices(ctx); }

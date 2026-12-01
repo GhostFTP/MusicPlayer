@@ -39,19 +39,19 @@
 //         salida que no existe falla igual que cd3 y no toca el destination del master ni el del cue (cc1).
 //         En el Chromium del runner NINGUNA salida acepta setSinkId (medido el 2026-11-14: una sola salida,
 //         sin id; setSinkId('default') → NotFoundError), así que la etapa '3-4' (grafo, orden, adaptador y
-//         el fallo por maxChannelCount < 4) sólo se prueba en dj-unit.
+//         el fallo por maxChannelCount < 4) se prueba en dj-unit; ese fallo, desde m0, también en cs10b.
 //   · cs  (sub-paso e3a, «Audífonos (cue)», con un mediaDevices FALSO y un setSinkId FALSO sólo para sus ids)
 //         al montar no se pide el micrófono (cs0); el clic pide UNA vez y para la pista; la lista sin alias,
 //         con los repetidos desambiguados y la marca del master (cs1); «Usar» abre el contexto de cue y otra
 //         salida reusa el contexto (cs3); misma salida que el master: confirma con 1-2, no con 3-4 (cs4);
-//         la etapa '3-4' armada sobre el destination REAL y el cambio de canales en caliente sin setSinkId
+//         la etapa '3-4' armada con los canales FALSOS (m0) y el cambio de canales en caliente sin setSinkId
 //         (cs10); las teclas y el selector no aplican nada (cs6); quitar (cs5); el error del motor con el
 //         master intacto (cs9; cs9b, e4b: su aviso sólo se cierra y «Quitar salida» de la fila quita); devicechange sin la salida con contexto abierto → null + aviso (cs7) y
 //         en 'error' sin duplicar (cs7b); salir quita el oyente de devicechange (cs11); permiso ya dado al
 //         montar (cs8); denegado y sin micrófono (cs2). Con el setSinkId falso NO se prueba: que el audio
 //         salga por otro dispositivo, los sinkchange/error/'closed' reales al desenchufar, el maxChannelCount
-//         real de la DDJ-400 (acá es el del destination por defecto, 6), el aviso de permisos de Edge, los
-//         nombres y groupId reales.
+//         real de la DDJ-400 (acá es FALSO: 4, o el de '__fdCfg'; simularCanales), el aviso de permisos de Edge, los
+//         nombres y groupId reales. cs10b (al final, m0): con 2 canales, 3-4 falla controlado.
 //   · ce  (sub-paso e3b, botones «Cue», volumen y desfase) el Cue deshabilitado sin salida y en 'error' con su title
 //         (ce1); activo en pausa: nota y sin fuente de cue (ce2); play crea UNA con el buffer del master (ce3); los dos
 //         a la vez (ce4); cargar otra pista conserva el cue (ce5); volumen v al motor y doble clic (ce6); desfase: 5
@@ -121,10 +121,9 @@ await ctx.addInitScript(() => {
   // 'none' }); el grafo y las lecturas de la mezcla son siempre del master.
   reg.sinks = [];
   const ss = AC.prototype.setSinkId;
-  // e3a: setSinkId FALSO sólo para los ids del mediaDevices falso (abajo): resuelve sin llamar al nativo (el
-  // contexto de cue, creado con sinkId { type: 'none' }, sigue 'running' y su destination real tiene
-  // maxChannelCount 6, medido en e2c), así que la etapa '3-4' se arma DE VERDAD en este Chromium. 'hp-0002'
-  // rechaza con NotFoundError (una salida que falla al abrirla). Cualquier otro id va al nativo, como antes
+  // e3a: setSinkId FALSO sólo para los ids del mediaDevices falso (abajo): resuelve sin llamar al nativo (el contexto de
+  // cue, creado con sinkId { type: 'none' }, sigue 'running'; los canales de su destination los finge simularCanales).
+  // 'hp-0002' rechaza con NotFoundError (una salida que falla al abrirla). Cualquier otro id va al nativo, como antes
   // (cd3 y cc1 usan uno que no existe y esperan el NotFoundError real).
   const SINK_FALSO = { 'sb-0001': null, 'wave-0001': null, 'hp-0001': null, 'hp-0002': 'NotFoundError', 'ddj-0001': null };
   if (typeof ss === 'function') AC.prototype.setSinkId = function (id, ...r) {
@@ -173,6 +172,7 @@ await ctx.addInitScript(() => {
     };
   };
 });
+await simularCanales(ctx);   // m0: la función está al final del archivo
 // Web MIDI FALSO (sub-paso d): navigator.requestMIDIAccess y navigator.permissions.query({ name: 'midi' })
 // con dos entradas, «Teclado MIDI» y «DDJ-400»; el test dispara los mensajes del DDJ-400 con
 // window.__fm.enviar. Cuenta los oyentes REALES de cada entrada y del acceso (Set de funciones). Siempre
@@ -1137,7 +1137,7 @@ try {
     && u4c.confirmacion === null && u4c.canales === '3-4' && u4c.alertas === 0,
   { u4a: { confirmacion: u4a.confirmacion, salida: u4a.salida }, u4b: u4b.salida, ojo, u4c: { salida: u4c.salida, canales: u4c.canales, confirmacion: u4c.confirmacion } });
 
-  // cs10: la etapa '3-4' armada DE VERDAD (destination 4 canales 'discrete'); cambiar los canales en caliente
+  // cs10: la etapa '3-4' armada (destination 4 canales 'discrete', falsos desde m0); cambiar los canales en caliente
   // en la misma salida: 0 setSinkId nuevos y el mismo contexto, ida y vuelta.
   const q10 = await cueCtx();
   // La DDJ comparte el groupId de 'default' (es «la del master»): con 1-2 se confirma, como en cs4.
@@ -1885,6 +1885,30 @@ try {
     ok('cr9_localstorage_bloqueado_la_pagina_funciona', u9a.estado === 'sin-salida' && u9a.avisoUi === null && u9b.contexto === '1' && !!a9 && u9c.estado === 'sin-salida'
       && ls9.lecturas >= 1 && ls9.escrituras >= 3 && errores.length === e9, { u9a: [u9a.estado, u9a.avisoUi], u9b: [u9b.salida, u9b.contexto], ls9, errores: errores.slice(e9) });
 
+    // cs10b (m0): una salida de 2 canales. Con 1-2 y el Cue A sonando, elegir 3-4 y «Usar» → el fallo controlado
+    // 'sin-canales-3-4' (no el IndexSizeError del navegador): aviso exacto, 'error', el contexto de cue cerrado y el Cue
+    // apagado y deshabilitado; el master intacto ('running', A avanza, sin setSinkId, la mezcla igual) y nada se guarda.
+    await recargarCr(null, { permiso: 'granted', canales: 2 }, null);
+    await cargarEn('A', n1); await esperarDeck('A', (d) => d.estado === 'pausa');
+    await p.locator('.dj-buscar').fill('');
+    await esperarCue((u) => u.lista === 'lista');
+    await usar('hp-0001', '1-2');
+    const u10p = await esperarCue((u) => u.salida === 'hp-0001' && u.estado === 'lista' && u.contexto === '1') ?? await cueUi();
+    await p.locator(sel('A', '.dj-play')).click(); await esperarDeck('A', (d) => d.estado === 'sonando', 2000);
+    await p.locator(sel('A', '.dj-cue-btn')).click();
+    await esperar(async () => ((await fuentesCue()).n >= 1 ? true : null), 2000);
+    const b10p = await botones(), q10p = await cueCtx(), m10p = await valoresUi();
+    await usar('ddj-0001', '3-4');
+    const u10f = await esperarCue((u) => u.estado === 'error') ?? await cueUi();
+    const q10f = await cueCtx(), b10f = await botones(), a10f = await ajustes(), av10 = await avance('A'), d10 = await deck('A'), g10 = await leido();
+    ok('cs10b_con_2_canales_rechaza_34', u10p.contexto === '1' && b10p.A.pressed === 'true' && q10p.cue?.max === 2 && q10p.cue.state === 'running'
+      && u10f.estado === 'error' && u10f.avisoMotor === 'La salida «Línea (2- DDJ-400)» no tiene canales 3-4. Cue apagado; el master sigue igual.' && u10f.alertas === 1 && u10f.contexto === '0'
+      && q10f.cue?.state === 'closed' && q10f.cue.cuenta === 2 && q10f.cues === q10p.cues && a10f.activo === '' && ['A', 'B'].every((l) => b10f[l].pressed === 'false' && b10f[l].disabled)
+      && q10f.master === 'running' && q10f.sinksMaster === 0 && d10.estado === 'sonando' && av10.p1 - av10.p0 > 0.5 && Math.abs((av10.p1 - av10.p0) - av10.pared) <= TOL_S
+      && JSON.stringify(await valoresUi()) === JSON.stringify(m10p) && g10?.actual?.id === 'hp-0001',
+    { u10p: [u10p.salida, u10p.estado, u10p.contexto], q10p, u10f: [u10f.estado, u10f.avisoMotor, u10f.alertas, u10f.contexto], q10f, b10f: [b10f.A.pressed, b10f.A.disabled], activo: a10f.activo, av10, deckA: d10.estado, guardado: g10?.actual });
+    await p.locator(sel('A', '.dj-play')).click(); await esperarDeck('A', (d) => d.estado === 'pausa', 2000);
+
     await recargarCr(null, { permiso: 'granted' }, null);   // sin bloqueo y sin nada guardado
     await p.evaluate(() => sessionStorage.removeItem('__fdCfg'));
   }
@@ -1904,3 +1928,34 @@ console.log(`\ndj-func: ${Object.keys(R).length - fails.length}/${Object.keys(R)
 if (process.env.DJ_FUNC_SALIDA) writeFileSync(process.env.DJ_FUNC_SALIDA, JSON.stringify({ fallan: fails.map(([k]) => k), R, REG }, null, 1));
 await browser.close();
 process.exit(fails.length ? 1 : 0);
+
+// Canales de la salida FALSOS (m0): el maxChannelCount del destination real es el de la tarjeta de la PC (6 el 2026-11-14,
+// 2 el 2026-12-01), y con menos de 4 el motor rechaza '3-4': la suite dependía de qué salida tenía Windows. En el
+// destination de los contextos de CUE (los creados con sinkId), maxChannelCount da 4, o { canales: n } en '__fdCfg' (vale
+// desde la próxima navegación). channelCount acepta hasta ese número y, si no, lanza IndexSizeError (como el nativo); se
+// recuerda el pedido y al nativo le llega sólo lo que la tarjeta admite. El master no se toca: el suyo es el nativo.
+// Va al final (la declaración se eleva) para no mover las líneas que cita dj-lab. COPIADO en dj-falsos.mjs: se cambian juntos.
+function simularCanales(c) { return c.addInitScript(() => {
+  if (window.__canales || typeof AudioDestinationNode !== 'function') return;
+  const POR_DEFECTO = 4;
+  let cfg = {};
+  try { cfg = JSON.parse(sessionStorage.getItem('__fdCfg') || '{}') || {}; } catch { cfg = {}; }
+  const can = { max: Number.isInteger(cfg.canales) ? cfg.canales : POR_DEFECTO };
+  window.__canales = can;
+  const pedidos = new WeakMap();   // destination → el channelCount pedido
+  const esCue = (d) => { const r = window.__ac, o = r?.opciones[r.lista.indexOf(d.context)]; return !!o && typeof o === 'object' && 'sinkId' in o; };
+  const DN = AudioDestinationNode.prototype;
+  const nMax = Object.getOwnPropertyDescriptor(DN, 'maxChannelCount');
+  const nCuenta = Object.getOwnPropertyDescriptor(AudioNode.prototype, 'channelCount');
+  Object.defineProperty(DN, 'maxChannelCount', { configurable: true, enumerable: nMax.enumerable, get() { return esCue(this) ? can.max : nMax.get.call(this); } });
+  Object.defineProperty(DN, 'channelCount', {
+    configurable: true, enumerable: nCuenta.enumerable,
+    get() { return pedidos.get(this) ?? nCuenta.get.call(this); },
+    set(v) {
+      if (!esCue(this)) { nCuenta.set.call(this, v); return; }
+      if (v > can.max) throw new DOMException('channelCount falso', 'IndexSizeError');
+      nCuenta.set.call(this, Math.min(v, nMax.get.call(this) || v));
+      pedidos.set(this, v);
+    },
+  });
+}); }
