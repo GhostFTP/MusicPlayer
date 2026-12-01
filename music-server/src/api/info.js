@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { authMiddleware } from '../auth/jwt.js';
+import { handle } from './handle.js';
 
 const router = Router();
 router.use(authMiddleware);
@@ -63,7 +64,7 @@ async function fetchFromMB(name) {
 }
 
 // GET /api/info/artist/:name  → datos de MusicBrainz (o { found:false } si no hay match/falla).
-router.get('/artist/:name', async (req, res) => {
+router.get('/artist/:name', handle(async (req, res) => {
   const name = (req.params.name || '').trim();
   if (!name) return res.json({ found: false });
 
@@ -78,6 +79,6 @@ router.get('/artist/:name', async (req, res) => {
   } catch {
     res.json({ found: false });                  // fallo transitorio: sin error visible, sin cachear
   }
-});
+}));
 
 export default router;

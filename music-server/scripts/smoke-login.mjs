@@ -1,6 +1,6 @@
 // Smoke test del endurecimiento de POST /api/auth/login (1.37.1): el límite de FALLOS por IP
 // y por cuenta, y el bcrypt de relleno para que el tiempo no diga quién existe. Y de POST /cf
-// (1.46.2): un error de la base ahí da 500 y no tumba el proceso.
+// y los datos mal formados de /login (1.46.2): un error ahí da 400 o 500 y no tumba el proceso.
 //
 // CÓMO SE CORRE
 //   npm run smoke:login
@@ -17,6 +17,7 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import bcrypt from 'bcrypt';
 import { SignJWT, exportJWK, generateKeyPair } from 'jose';
 
 const RAIZ = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -314,6 +315,72 @@ try {
   await sigueVivo('I: y el servidor sigue vivo (dos a la vez)');
   const i10 = await cf('doble@example.com');
   check(i10.status === 200 && cuantas('doble@example.com') === 1, 'I: quedó UNA cuenta, y entra', `${i10.status}`);
+
+  // J) Datos mal formados en POST /login (1.46.2): 400 sin llegar a bcrypt, y el servidor en pie.
+  console.log('\n[4] /login: datos mal formados → 400 y el servidor sigue vivo');
+  const crudo = async (body, ip) => {
+    const t0 = performance.now();
+    try {
+      const res = await fetch(`${BASE}/api/auth/login`, {
+        method: 'POST', headers: { 'content-type': 'application/json', 'cf-connecting-ip': ip },
+        body: JSON.stringify(body), signal: AbortSignal.timeout(8000),
+      });
+      return { status: res.status, texto: await res.text(), ms: performance.now() - t0 };
+    } catch (err) {
+      return { status: 0, texto: `sin respuesta (${err.cause?.code ?? err.name})`, ms: performance.now() - t0 };
+    }
+  };
+  const MALO = '{"error":"Invalid credentials"}';
+  db.prepare('INSERT INTO users (username, password_hash) VALUES (?, ?)').run('mal-formado', await hashPassword(PASS));
+  // Sin `undefined`: JSON.stringify lo quita, y "falta" es un caso aparte.
+  const RAROS = [
+    ['número', 1], ['cero', 0], ['true', true], ['null', null], ['vacío', ''], ['objeto', {}], ['objeto con datos', { a: 1 }],
+    ['objeto que no se puede convertir', { toString: 1 }], ['arreglo', []], ['arreglo con texto', ['x']],
+    ['arreglo con un objeto que no se puede convertir', [{ toString: 1 }]], ['10 000 caracteres', 'x'.repeat(10_000)],
+  ];
+  // A cada uno se le exige lo mismo, y /api/health después de CADA petición.
+  const exigir = async (label, body) => {
+    const r = await crudo(body, '20.0.0.1');
+    let salud = srv.hijo.exitCode === null;
+    if (salud) salud = await fetch(`${BASE}/api/health`).then((x) => x.ok, () => false);
+    check(r.status === 400 && r.texto === MALO && salud, `J: ${label} → 400 y /api/health responde`, `${r.status} ${r.texto.slice(0, 60)} · salud ${salud}`);
+    if (!salud) { await apagar(); await levantar(ACCESS); }
+    return r;
+  };
+  const tiemposJ = [];
+  for (const [nombre, v] of RAROS) tiemposJ.push((await exigir(`password ${nombre}`, { username: 'mal-formado', password: v })).ms);
+  for (const [nombre, v] of RAROS) tiemposJ.push((await exigir(`username ${nombre}`, { username: v, password: PASS })).ms);
+  await exigir('username sólo espacios', { username: '   ', password: PASS });
+  await exigir('falta password', { username: 'mal-formado' });
+  await exigir('falta username', { password: PASS });
+  await exigir('faltan los dos', {});
+  await exigir('el cuerpo es un arreglo', []);
+  await exigir('username de 255', { username: 'x'.repeat(255), password: PASS });
+  await exigir('password de 1025', { username: 'mal-formado', password: 'x'.repeat(1025) });
+  check(Math.max(...tiemposJ) < 100, 'J: ninguno corre bcrypt', `el más lento ${Math.max(...tiemposJ).toFixed(0)} ms`);
+  const jOk = await crudo({ username: 'mal-formado', password: PASS }, '20.0.0.1');
+  check(jOk.status === 200, 'J: 31 mal formados no cuentan como fallos: la misma IP y cuenta entran', `${jOk.status} ${jOk.texto.slice(0, 60)}`);
+
+  // Los bordes que SÍ llegan a comparar, y lo de siempre.
+  const jb = [
+    await crudo({ username: 'x'.repeat(254), password: PASS }, '20.0.0.2'),
+    await crudo({ username: 'mal-formado', password: 'x'.repeat(1024) }, '20.0.0.2'),
+    await crudo({ username: 'mal-formado', password: ' ' }, '20.0.0.2'),
+    await crudo({ username: 'mal-formado', password: 'mala' }, '20.0.0.2'),
+  ];
+  check(jb.every((r) => r.status === 401 && r.texto === MALO), 'J: 254 y 1024 caracteres, un espacio o la contraseña mala → 401 de siempre', jb.map((r) => r.status).join(' '));
+  // Una contraseña vieja de más de 72 bytes (bcrypt la trunca) sigue entrando.
+  const LARGA = 'a'.repeat(100);
+  db.prepare('INSERT INTO users (username, password_hash) VALUES (?, ?)').run('larga', await bcrypt.hash(LARGA, 4));
+  const jl = await crudo({ username: '  larga ', password: LARGA }, '20.0.0.3');
+  check(jl.status === 200, 'J: una contraseña de 100 caracteres sigue entrando (y el nombre se recorta)', `${jl.status}`);
+
+  // Cualquier otro error de la ruta → 500, sin tumbar nada.
+  db.exec('ALTER TABLE users RENAME COLUMN password_hash TO password_hash_x');
+  const je = await crudo({ username: 'mal-formado', password: PASS }, '20.0.0.4');
+  db.exec('ALTER TABLE users RENAME COLUMN password_hash_x TO password_hash');
+  check(je.status === 500 && je.texto === ERROR500, 'J: falla forzada de la base en /login → 500', `${je.status} ${je.texto.slice(0, 60)}`);
+  await sigueVivo('J: y el servidor sigue vivo (falla forzada en /login)');
 
   console.log('\n[tiempos, ms]');
   for (const [k, v] of Object.entries(tiempos)) console.log(`  ${k.padEnd(12)} mediana ${v.mediana.toFixed(1)} · p90 ${v.p90.toFixed(1)}`);
