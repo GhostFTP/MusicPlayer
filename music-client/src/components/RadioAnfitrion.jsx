@@ -292,8 +292,11 @@ export default function RadioAnfitrion({
           {ver('gente') && (
             <div className="radio-panel" {...panel('gente')}>
               <section className="radio-card" aria-labelledby={`${base}-gente`}>
-                <h2 id={`${base}-gente`} className="radio-card-title">Quién escucha</h2>
-                <p className="radio-oyentes" aria-live="polite">{cuentaDeOyentes(n)}</p>
+                {/* 1.46.1 (V5): cuántos, en el título. Las suites leen «N oyentes» en .radio-oyentes (siempre montada). */}
+                <h2 id={`${base}-gente`} className="radio-card-title">
+                  Quién escucha{n ? ' · ' : ' '}
+                  <span className={`radio-oyentes${n ? '' : ' radio-oyentes--nadie'}`} aria-live="polite">{cuentaDeOyentes(n)}</span>
+                </h2>
                 <ul className="radio-personas" aria-label="Quién escucha tu radio" ref={listaRef} tabIndex={-1}>
                   {gente.map((o) => {
                     const f = filaDeOyente({ id: o.id, moderadores, sinSoporte, ausente: o.ausente });

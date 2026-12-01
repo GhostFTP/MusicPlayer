@@ -21,6 +21,10 @@
 //   VA_pausar_y_reanudar_para_todos  pausa el reproductor, el botón dice «Reanudar para todos» y se publica pausado; y vuelve.
 //   VA_siguiente                     pasa a la siguiente de la cola.
 //   VA_con_oyentes_sin_contarte      con 3 oyentes: «3 oyentes» y 3 filas, sin «Tú».
+//   VA_quien_escucha_compacto        (1.46.1, V5) a 1440 y a 390: «Quién escucha · 3 oyentes» (el mismo número que el
+//        encabezado) sin línea aparte; «Hacer moderador» y «Quitar rol» como botones de texto (sin caja), con sus nombres,
+//        en una línea, de ≥44 × 44 px y sin pisarse; «Modera» en lila. Con 3 moderando (7 oyentes, 390), «Ya hay 3
+//        personas moderando…» en gris y ningún «Hacer moderador».
 //   VA_hacer_moderador_y_quitar_rol  nombrar marca «Modera» y el botón dice «Quitar rol»; quitar vuelve a «Hacer moderador».
 //   VA_solo_escucha                  quien no lo admite (409 sin-soporte) queda «Solo escucha…» y sin botón.
 //   VA_fila_en_orden_con_quien_la_pidio   la petición de quien modera (una orden real del motor) y una tuya: en el
@@ -171,6 +175,25 @@ const leer = (p) => p.evaluate(() => {
     terminarEnPie: !!document.querySelector('.radio-transmite-cols .radio-terminar'),
     tarjetaCodigo: !!document.querySelector('.radio-card--codigo'),
     subtitulo: document.querySelector('.radio-subtitle')?.textContent ?? null,
+    // V5: «Quién escucha» compacto.
+    gente: (() => {
+      const ul = document.querySelector('.radio-personas'); const s = ul?.closest('section'); if (!s) return null;
+      const invisible = (c) => c === 'transparent' || /, 0\)$/.test(c);
+      const color = (nombre) => { const d = document.createElement('i'); d.style.color = `var(${nombre})`; s.appendChild(d); const c = getComputedStyle(d).color; d.remove(); return c; };
+      const cajas = [...s.querySelectorAll('.radio-btn--persona')].map((b) => b.getBoundingClientRect());
+      const tope = s.querySelector('.radio-tope');
+      return {
+        titulo: s.querySelector('h2')?.textContent ?? null, contadorEnTitulo: !!s.querySelector('h2 .radio-oyentes'),
+        contadores: document.querySelectorAll('.radio-oyentes').length, altoLista: Math.round(ul.getBoundingClientRect().height),
+        botones: [...s.querySelectorAll('.radio-btn--persona')].map((b) => { const r = b.getBoundingClientRect(); const e = getComputedStyle(b);
+          const g = document.createRange(); g.selectNodeContents(b);
+          return { texto: b.textContent, label: b.getAttribute('aria-label'), w: Math.round(r.width), h: Math.round(r.height), r: Math.round(r.right),
+            sinCaja: invisible(e.backgroundColor) && invisible(e.borderTopColor), lineas: new Set([...g.getClientRects()].map((q) => Math.round(q.top))).size }; }),
+        sePisan: cajas.some((a, i) => cajas.some((b, j) => j > i && a.left < b.right - .5 && b.left < a.right - .5 && a.top < b.bottom - .5 && b.top < a.bottom - .5)),
+        insigniasLila: [...s.querySelectorAll('.radio-insignia')].every((i) => getComputedStyle(i).color === color('--accent')),
+        tope: tope?.textContent ?? null, topeGris: tope ? getComputedStyle(tope).color === color('--text-muted') : null,
+      };
+    })(),
     focoNombre: document.activeElement?.getAttribute('aria-label') ?? null,
     ahora: (() => {
       const s = document.querySelector('.radio-ahora'); if (!s) return null;
@@ -289,6 +312,8 @@ try {
   await p.getByRole('button', { name: 'Hacer moderador a Dani' }).click();
   const dani = await esperar(async () => { const x = (await leer(p)).personas.find((y) => y.nombre === 'Dani'); return x?.nota ? x : null; }, 5000, 100);
   ok('VA_solo_escucha', dani.v?.nota === 'Solo escucha: su versión todavía no permite moderar.' && dani.v.boton === null, { dani: dani.v });
+  await p.mouse.move(5, 5); await sleep(400);   // sin el ratón encima: el hover pinta el fondo
+  const g1440 = { ...(await leer(p)).gente, cuantos: (await leer(p)).hero?.cuantos };
   await foto(p, '2-con-oyentes-y-moderador');
 
   // ── La fila: una petición de Sonia (orden REAL del motor, como el servidor) y una tuya (el menú local) ──
@@ -393,6 +418,20 @@ try {
     { hero: hR?.caja ?? null, pestanas: v.tablist, terminar: hR?.terminar ?? null, iconos: hR?.iconos ?? null, tam: v.tamCodigo,
       cuantos: hR?.cuantos ?? null, caras3: hR?.caras ?? null, enFila: !!enFila.hero, enGente: !!enGente.hero,
       anchos: [v.ancho, enFila.ancho, enGente.ancho], con7: h7 ? { cuantos: h7.cuantos, caras: h7.caras } : null });
+
+  // V5: «Quién escucha» compacto, a 1440 y 390 (3 oyentes, Sonia modera, Dani solo escucha), y el tope con 3 moderando.
+  const g390 = { ...enGente.gente, cuantos: enGente.hero?.cuantos };
+  F.mods = [9002, 9003, 9006];
+  await p.getByRole('tab', { name: /^Gente/ }).click();
+  const conTope = await esperar(async () => { const x = await leer(p); return x.gente?.tope ? x : null; }, 8000, 100);
+  const gT = conTope.v?.gente ?? null;
+  const compacto = (g) => !!g && g.titulo === 'Quién escucha · 3 oyentes' && g.contadorEnTitulo && g.contadores === 1 && g.cuantos === '3 escuchando'
+    && g.botones.map((b) => b.label).join('|') === 'Quitar a Sonia de moderar|Hacer moderador a Beto' && g.botones.map((b) => b.texto).join('|') === 'Quitar rol|Hacer moderador'
+    && g.botones.every((b) => b.sinCaja && b.w >= 44 && b.h >= 44 && b.lineas === 1) && !g.sePisan && g.insigniasLila && g.tope === null;
+  ok('VA_quien_escucha_compacto', compacto(g1440) && compacto(g390) && g390.botones.every((b) => b.r <= 390)
+    && !!gT && gT.titulo === 'Quién escucha · 7 oyentes' && gT.tope === 'Ya hay 3 personas moderando. Quita a alguien primero.' && gT.topeGris
+    && gT.botones.length === 3 && gT.botones.every((b) => b.texto === 'Quitar rol' && b.sinCaja && b.h >= 44 && b.w >= 44) && !gT.sePisan && conTope.v.ancho <= 390,
+    { a1440: g1440, a390: g390, conTope: gT });
 
   const fin = await terminarUI(p);
   const del = F.log.some((r) => r.m === 'DELETE');
