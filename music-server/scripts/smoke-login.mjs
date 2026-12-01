@@ -1,5 +1,6 @@
 // Smoke test del endurecimiento de POST /api/auth/login (1.37.1): el límite de FALLOS por IP
-// y por cuenta, y el bcrypt de relleno para que el tiempo no diga quién existe.
+// y por cuenta, y el bcrypt de relleno para que el tiempo no diga quién existe. Y de POST /cf
+// (1.46.2): un error de la base ahí da 500 y no tumba el proceso.
 //
 // CÓMO SE CORRE
 //   npm run smoke:login
@@ -12,9 +13,11 @@
 // un reloj falso.
 import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { SignJWT, exportJWK, generateKeyPair } from 'jose';
 
 const RAIZ = join(dirname(fileURLToPath(import.meta.url)), '..');
 const dir = mkdtempSync(join(tmpdir(), 'sonorarev-login-'));
@@ -66,15 +69,16 @@ for (const u of ['victima', 'rotada', 'sinip', 'paralelo', 'reinicio']) {
   db.prepare('INSERT INTO users (username, password_hash) VALUES (?, ?)').run(u, await hashPassword(PASS));
 }
 
-function entorno() {
+function entorno(extra = {}) {
   const env = { ...process.env };
   for (const k of ['GOOGLE_IOS_CLIENT_ID', 'GOOGLE_FAKE', 'CF_ACCESS_TEAM_DOMAIN', 'CF_ACCESS_AUD', 'PASSWORD_VIEW_KEY']) delete env[k];
-  return { ...env, NODE_ENV: 'development', PORT: String(PORT), JWT_SECRET: SECRETO, MUSIC_DB_PATH: process.env.MUSIC_DB_PATH };
+  return { ...env, NODE_ENV: 'development', PORT: String(PORT), JWT_SECRET: SECRETO, MUSIC_DB_PATH: process.env.MUSIC_DB_PATH, ...extra };
 }
 
 let srv = null;
-async function levantar() {
-  const hijo = spawn(process.execPath, ['server.js'], { cwd: RAIZ, env: entorno(), stdio: ['ignore', 'pipe', 'pipe'] });
+let jwks = null;
+async function levantar(extra) {
+  const hijo = spawn(process.execPath, ['server.js'], { cwd: RAIZ, env: entorno(extra), stdio: ['ignore', 'pipe', 'pipe'] });
   let salida = '';
   hijo.stdout.on('data', (d) => { salida += d; });
   hijo.stderr.on('data', (d) => { salida += d; });
@@ -232,6 +236,85 @@ try {
   fila('IP bloqueada, reinicio del servidor, correcto', `${h1.status} → reinicio → ${h2.status}`);
   check(h1.status === 429 && h2.status === 200, 'H: el reinicio vacía los contadores (se pierde, como está anotado)', `${h1.status} → ${h2.status}`);
 
+  // I) POST /cf (1.46.2): un error ahí dentro era una promesa rechazada sin dueño y tumbaba el proceso.
+  // Otro servidor, con las llaves de "Cloudflare Access" servidas acá mismo.
+  console.log('\n[3] /cf: un error no tumba el servidor');
+  await apagar();
+  const { publicKey, privateKey } = await generateKeyPair('RS256', { extractable: true });
+  const jwk = { ...(await exportJWK(publicKey)), kid: 'k1', alg: 'RS256', use: 'sig' };
+  jwks = createServer((_req, res) => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ keys: [jwk] })); });
+  await new Promise((r) => jwks.listen(0, '127.0.0.1', r));
+  const TEAM = `http://127.0.0.1:${jwks.address().port}`;
+  const ACCESS = { CF_ACCESS_TEAM_DOMAIN: TEAM, CF_ACCESS_AUD: 'aud-smoke' };
+  await levantar(ACCESS);
+  const cf = async (email) => {
+    const firma = email && await new SignJWT({ email }).setProtectedHeader({ alg: 'RS256', kid: 'k1' })
+      .setIssuer(TEAM).setAudience('aud-smoke').setIssuedAt().setExpirationTime('5m').sign(privateKey);
+    try {
+      const res = await fetch(`${BASE}/api/auth/cf`, {
+        method: 'POST', headers: firma ? { 'cf-access-jwt-assertion': firma } : {}, signal: AbortSignal.timeout(8000),
+      });
+      return { status: res.status, texto: await res.text() };
+    } catch (err) {
+      return { status: 0, texto: `sin respuesta (${err.cause?.code ?? err.name})` };
+    }
+  };
+  // Si un caso tumba el servidor, se vuelve a levantar para que los demás digan lo suyo.
+  const sigueVivo = async (label) => {
+    await new Promise((r) => setTimeout(r, 200));
+    let ok = srv.hijo.exitCode === null;
+    if (ok) ok = await fetch(`${BASE}/api/health`).then((r) => r.ok, () => false);
+    check(ok, label, `exit ${srv.hijo.exitCode}`);
+    if (!ok) { await apagar(); await levantar(ACCESS); }
+  };
+  const cuentaDe = (email) => db.prepare('SELECT id, username, email FROM users WHERE email = ?').get(email);
+  const cuantas = (email) => db.prepare('SELECT COUNT(*) c FROM users WHERE lower(email) = ?').get(email).c;
+  const ERROR500 = '{"error":"Internal error"}';
+
+  // Lo de siempre no cambia.
+  const i0 = await cf(null);
+  check(i0.status === 401 && i0.texto === '{"error":"No Cloudflare identity"}', 'I: sin identidad → 401', `${i0.status} ${i0.texto}`);
+  const i1 = await cf('Nueva@Example.com');
+  check(i1.status === 200 && i1.texto.startsWith('{"token":"') && cuantas('nueva@example.com') === 1, 'I: primera vez → 200 y la cuenta existe', `${i1.status}`);
+  const i2 = await cf('nueva@example.com');
+  check(i2.status === 200 && cuantas('nueva@example.com') === 1, 'I: segunda vez → 200, la misma cuenta', `${i2.status}`);
+  db.prepare("INSERT INTO users (username, email, password_hash) VALUES ('choca@example.com', 'otro@example.com', 'x')").run();
+  const i3 = await cf('choca@example.com');
+  check(i3.status === 409 && i3.texto.includes('coincide con el nombre de otra cuenta'), 'I: conflicto de identidad → 409', `${i3.status} ${i3.texto}`);
+
+  // Base ocupada: la cuenta nueva (INSERT) y la vieja a la que se le escribe el correo (UPDATE).
+  db.prepare("INSERT INTO users (username, password_hash) VALUES ('legado@example.com', 'x')").run();
+  db.exec('BEGIN IMMEDIATE');
+  const i4 = await cf('ocupada@example.com');
+  const i5 = await cf('nueva@example.com');
+  db.exec('ROLLBACK');
+  check(i4.status === 500 && i4.texto === ERROR500 && cuantas('ocupada@example.com') === 0, 'I: cuenta nueva con la base ocupada → 500, sin texto de SQLite', `${i4.status} ${i4.texto}`);
+  await sigueVivo('I: y el servidor sigue vivo (cuenta nueva)');
+  check(i5.status === 200, 'I: la cuenta que ya existe no escribe: entra aun con la base ocupada', `${i5.status} ${i5.texto}`);
+  db.exec('BEGIN IMMEDIATE');
+  const i6 = await cf('legado@example.com');
+  db.exec('ROLLBACK');
+  check(i6.status === 500 && i6.texto === ERROR500, 'I: cuenta vieja sin correo con la base ocupada → 500', `${i6.status} ${i6.texto}`);
+  await sigueVivo('I: y el servidor sigue vivo (cuenta vieja)');
+  const i7 = [await cf('ocupada@example.com'), await cf('legado@example.com')];
+  check(i7.every((r) => r.status === 200) && cuentaDe('legado@example.com')?.username === 'legado@example.com',
+    'I: suelta la base, las dos entran (la vieja con su misma cuenta)', i7.map((r) => r.status).join(' '));
+
+  // Falla forzada que no es base ocupada.
+  db.exec("CREATE TRIGGER smoke_falla BEFORE INSERT ON users BEGIN SELECT RAISE(ABORT, 'falla forzada'); END");
+  const i8 = await cf('forzada@example.com');
+  db.exec('DROP TRIGGER smoke_falla');
+  check(i8.status === 500 && i8.texto === ERROR500 && cuantas('forzada@example.com') === 0, 'I: falla forzada → 500, sin decir cuál', `${i8.status} ${i8.texto}`);
+  await sigueVivo('I: y el servidor sigue vivo (falla forzada)');
+
+  // Dos primeros logins a la vez del mismo correo: el segundo choca en el UNIQUE.
+  const i9 = await Promise.all([cf('doble@example.com'), cf('doble@example.com')]);
+  check(i9.some((r) => r.status === 200) && i9.every((r) => r.status === 200 || (r.status === 500 && r.texto === ERROR500)),
+    'I: dos primeros logins a la vez → al menos uno entra y ninguno queda sin respuesta', i9.map((r) => r.status).join(' '));
+  await sigueVivo('I: y el servidor sigue vivo (dos a la vez)');
+  const i10 = await cf('doble@example.com');
+  check(i10.status === 200 && cuantas('doble@example.com') === 1, 'I: quedó UNA cuenta, y entra', `${i10.status}`);
+
   console.log('\n[tiempos, ms]');
   for (const [k, v] of Object.entries(tiempos)) console.log(`  ${k.padEnd(12)} mediana ${v.mediana.toFixed(1)} · p90 ${v.p90.toFixed(1)}`);
   console.log('\n[escenarios]');
@@ -241,6 +324,7 @@ try {
   console.error('[SMOKE-LOGIN] error:', e);
 } finally {
   await apagar();
+  jwks?.close();
   db.close();
   rmSync(dir, { recursive: true, force: true });
 }

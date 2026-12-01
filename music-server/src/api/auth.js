@@ -171,7 +171,11 @@ router.post('/login', async (req, res) => {
 // petición trae una identidad CF válida (JWT firmado por Cloudflare), canjea
 // esa identidad por el JWT normal de la app. Si no, responde 401 y el frontend
 // cae al formulario usuario/contraseña (caso red local sin Cloudflare).
-router.post('/cf', async (req, res) => {
+//
+// Con `handle` (1.46.2) porque upsertUserByEmail ESCRIBE: un error de la base ahí —ocupada por
+// el escáner, o dos primeros logins a la vez del mismo correo, que chocan en el UNIQUE— era una
+// promesa rechazada sin dueño y tumbaba el proceso entero. Ahora es un 500 y se puede reintentar.
+router.post('/cf', handle(async (req, res) => {
   const identity = await verifyCfAccess(req);
   if (!identity) return res.status(401).json({ error: 'No Cloudflare identity' });
 
@@ -184,7 +188,7 @@ router.post('/cf', async (req, res) => {
   if (!user) return res.status(409).json({ error: CONFLICTO_IDENTIDAD });
 
   res.json({ token: signToken({ id: user.id, username: user.username }) });
-});
+}));
 
 // ---- Login con Google desde la app ----
 //

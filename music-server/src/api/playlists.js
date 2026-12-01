@@ -3,6 +3,7 @@ import db from '../db/database.js';
 import { authMiddleware } from '../auth/jwt.js';
 import { estadoIndice, obtenerIndice } from '../videos/index.js';
 import { contarBusy, esBusy } from '../estado/contadores.js';
+import { reintentarSiOcupada } from '../estado/ocupada.js';
 
 const router = Router();
 router.use(authMiddleware);
@@ -14,34 +15,7 @@ const MAX_BULK = 2000;
 // BASE OCUPADA (1.46.2): otra conexión —el escáner— tiene el lock de escritura. NO es "la pista
 // no existe": hasta la 1.46.1 el catch del INSERT las confundía, el 404 hacía que el web dijera
 // «esta canción cambió en la biblioteca», y en un lote el 201 con `skipped` hacía que la app
-// diera por perdidas canciones que sí existen.
-//
-// Se reintenta SIN BLOQUEAR: node:sqlite es síncrono y un busy_timeout detendría el proceso
-// entero (música incluida) en cada espera, y las esperas de varias peticiones se suman (medido:
-// más de 1 s). Acá cada intento falla al instante y entre uno y otro corre lo demás. Las
-// escrituras del escáner duran milisegundos, así que lo normal es que el segundo intento entre.
-//
-// Si no, 500 y NO 503: la app de iOS toma el 503 por "no llegué al servidor" y se marca sin
-// conexión entera (lib/shared.ts, isUnreachableStatus). Con 500 guarda lo pendiente igual y lo
-// reintenta. Nada quedó escrito: se puede repetir.
-const OCUPADA_TOPE_MS = 250;
-const OCUPADA_PASO_MS = 15;
-
-async function reintentarSiOcupada(intento, res) {
-  const t0 = performance.now();
-  for (;;) {
-    try {
-      return intento();
-    } catch (e) {
-      if (!esBusy(e)) throw e;
-      if (performance.now() - t0 >= OCUPADA_TOPE_MS) {
-        contarBusy(e);
-        return res.status(500).set('Retry-After', '1').json({ error: 'Database busy' });
-      }
-    }
-    await new Promise((r) => setTimeout(r, OCUPADA_PASO_MS));
-  }
-}
+// diera por perdidas canciones que sí existen. Cómo se reintenta: estado/ocupada.js.
 
 // GET /api/playlists
 router.get('/', (req, res) => {
