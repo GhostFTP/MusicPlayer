@@ -557,7 +557,7 @@ export function textoDeEvento(e, yo) {
     case 'siguiente': return `${quien} ${v('pasó', 'pasaste')} a la siguiente canción`;
     case 'pausa': return `${quien} ${v('pausó', 'pausaste')}`;
     case 'reanudar': return `${quien} ${v('reanudó', 'reanudaste')}`;
-    case 'a-continuacion': return `${quien} ${v('puso', 'pusiste')} ${cancion(ev.title)} a continuación`;
+    case 'a-continuacion': return soyYo ? `Pediste ${cancion(ev.title)}` : `${quien} pidió ${cancion(ev.title)}`;
     case 'ahora': return `${quien} ${v('puso', 'pusiste')} ${cancion(ev.title)}`;
     case 'moderador':
       return aMi ? `${quien} te nombró para moderar` : `${quien} ${v('nombró', 'nombraste')} a ${aQuien} para moderar`;

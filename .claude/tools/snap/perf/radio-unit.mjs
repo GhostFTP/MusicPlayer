@@ -1111,17 +1111,17 @@ const colgado = () => (_u, o) => new Promise((_, rej) => o.signal.addEventListen
   const T = (type, extra = {}, yo = 99) => S.textoDeEvento(S.leerEvento(ev(1, type, extra)), yo);
   const mod = { by: 1, byName: 'Ana', target: 2, targetName: 'Sonia' };
   M([T('siguiente'), T('pausa'), T('reanudar'), T('a-continuacion', { title: 'Título' }), T('ahora', { title: 'Título' })],
-    ['Sonia pasó a la siguiente canción', 'Sonia pausó', 'Sonia reanudó', 'Sonia puso «Título» a continuación', 'Sonia puso «Título»'],
+    ['Sonia pasó a la siguiente canción', 'Sonia pausó', 'Sonia reanudó', 'Sonia pidió «Título»', 'Sonia puso «Título»'],
     'las órdenes, con el nombre de quien las mandó');
   M([T('moderador', mod), T('sin-moderador', mod)], ['Ana nombró a Sonia para moderar', 'Ana le quitó el control a Sonia'], 'nombrar y quitar, neutro');
   M([T('siguiente', {}, 2), T('pausa', {}, 2), T('reanudar', {}, 2), T('a-continuacion', { title: 'Título' }, 2), T('ahora', { title: 'Título' }, 2)],
-    ['Tú pasaste a la siguiente canción', 'Tú pausaste', 'Tú reanudaste', 'Tú pusiste «Título» a continuación', 'Tú pusiste «Título»'],
-    'yo las mandé: "Tú" y el verbo en segunda persona');
+    ['Tú pasaste a la siguiente canción', 'Tú pausaste', 'Tú reanudaste', 'Pediste «Título»', 'Tú pusiste «Título»'],
+    'yo las mandé: "Tú" y el verbo en segunda persona (pedir va sin el "Tú")');
   M([T('moderador', mod, 1), T('sin-moderador', mod, 1)], ['Tú nombraste a Sonia para moderar', 'Tú le quitaste el control a Sonia'], 'yo soy el anfitrión que nombra o quita');
   M([T('moderador', mod, 2), T('sin-moderador', mod, 2)], ['Ana te nombró para moderar', 'Ana te quitó el control'], 'a mí me nombran o me quitan el control');
   M([T('pausa', { byName: '' }), T('siguiente', { byName: null }), T('moderador', { ...mod, byName: '' }), T('moderador', { ...mod, targetName: '' })],
     ['Alguien pausó', 'Alguien pasó a la siguiente canción', 'Alguien nombró a Sonia para moderar', 'Ana nombró a alguien para moderar'], 'sin nombre: "Alguien" / "alguien"');
-  M([T('a-continuacion'), T('ahora'), T('ahora', {}, 2)], ['Sonia puso una canción a continuación', 'Sonia puso una canción', 'Tú pusiste una canción'], 'sin título: "una canción"');
+  M([T('a-continuacion'), T('ahora'), T('ahora', {}, 2)], ['Sonia pidió una canción', 'Sonia puso una canción', 'Tú pusiste una canción'], 'sin título: "una canción"');
   M([S.textoDeEvento(null, 1), S.textoDeEvento({ type: 'pedido', by: 2 }, 1), T('pausa', { byName: '' }, null)], [null, null, 'Alguien pausó'],
     'sin evento o de un tipo desconocido: null; sin mi id, nunca "Tú"');
   M(['moderador', 'sin-moderador', 'siguiente', 'pausa', 'reanudar', 'a-continuacion', 'ahora'].some((t) => /moderador[a]?\b|moderadora/.test(T(t, mod) ?? '')), false,

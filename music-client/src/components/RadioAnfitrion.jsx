@@ -28,8 +28,8 @@ const PESTANAS = [['radio', 'Radio'], ['fila', 'Fila'], ['gente', 'Gente']];
 // Exportadas (CON_PISTA, useTelefono, Avance, Portada): la vista del oyente (RadioOyente.jsx, R3)
 // usa las mismas, así las dos caras se ven y se comportan igual.
 export const CON_PISTA = new Set(['a-continuacion', 'ahora']);
-/** La nota de quien no puede moderar (su versión no lo admite, p. ej. desde el iPhone). */
-export const TEXTO_SOLO_ESCUCHA = 'Solo escucha: su versión todavía no permite moderar.';
+/** La nota de quien no puede moderar: su última lectura no declaró ?cap=mod (la app de iPhone/Android nunca lo hace). */
+export const TEXTO_SOLO_ESCUCHA = 'Solo escucha: desde la app todavía no se puede moderar.';
 
 const mmss = (s) => {
   if (!Number.isFinite(s) || s < 0) return '0:00';

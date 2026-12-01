@@ -162,7 +162,7 @@ try {
       await sleep(300);
       const timersC = (await pendientesDe([5000, 30000])) - pend0;
       s.mod.events.push(evH(1, 'a-continuacion', idOye, { trackId: idOtra, title: conRol.tOtra })); s.mod.until = 1;
-      const avisoC = await llegaToast((x) => x.includes(conRol.tOtra) && x.includes('a continuación'), t0);
+      const avisoC = await llegaToast((x) => x === `Pediste «${conRol.tOtra}»`, t0);
       await sleep(300);
       const tsC = (await toasts()).slice(t0);
       ok('H_poner_a_continuacion_lleva_la_pista_y_avisa_con_toast', cerroAlPoner && cuerpoC?.type === 'a-continuacion' && Number.isSafeInteger(idOtra) && cuerpoC.trackId === idOtra
@@ -210,10 +210,10 @@ try {
         f422.push({ reason, toast: !!r.v, linea: (await radioV()).linea });
       }
       s.ordenar = null;
-      // La variante: los dos errores con la de aviso (⚠️), nunca con la de éxito (✓); el de éxito ("Tú pusiste…") sigue con ✓.
+      // La variante: los dos errores con la de aviso (⚠️), nunca con la de éxito (✓); el de éxito ("Pediste…") sigue con ✓.
       const variantes = await p.evaluate(() => window.__variantes.slice());
       const errores422 = variantes.filter((x) => x.texto === 'Los videos no se pueden poner en la radio.' || x.texto === 'Esa canción ya no está en la biblioteca.');
-      const exito = variantes.filter((x) => x.texto.startsWith('Tú pusiste'));
+      const exito = variantes.filter((x) => x.texto.startsWith('Pediste'));
       ok('H_422_video_y_sin_pista_con_su_texto', f422[0].toast && f422[0].linea === 'Los videos no se pueden poner en la radio.' && f422[1].toast && f422[1].linea === 'Esa canción ya no está en la biblioteca.'
         && errores422.length === 2 && errores422.every((x) => x.aviso && x.icono !== '✓') && exito.length > 0 && exito.every((x) => !x.aviso && x.icono === '✓'),
         { f422, errores: errores422, exito });

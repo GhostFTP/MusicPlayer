@@ -351,7 +351,7 @@ try {
 
   await p.getByRole('button', { name: 'Hacer moderador a Dani' }).click();
   const dani = await esperar(async () => { const x = (await leer(p)).personas.find((y) => y.nombre === 'Dani'); return x?.nota ? x : null; }, 5000, 100);
-  ok('VA_solo_escucha', dani.v?.nota === 'Solo escucha: su versión todavía no permite moderar.' && dani.v.boton === null, { dani: dani.v });
+  ok('VA_solo_escucha', dani.v?.nota === 'Solo escucha: desde la app todavía no se puede moderar.' && dani.v.boton === null, { dani: dani.v });
   await p.mouse.move(5, 5); await sleep(400);   // sin el ratón encima: el hover pinta el fondo
   const g1440 = { ...(await leer(p)).gente, cuantos: (await leer(p)).hero?.cuantos };
   await foto(p, '2-con-oyentes-y-moderador');
@@ -389,7 +389,7 @@ try {
     { pista: pedida.v?.pista ?? null, pidio: pedida.v?.pidio ?? null, fila: pedida.v?.fila ?? null });
 
   v = await leer(p);
-  ok('VA_lo_que_paso', v.eventos[0] === `Sonia puso «${tX}» a continuación` && v.eventos.includes('Tú nombraste a Sonia para moderar')
+  ok('VA_lo_que_paso', v.eventos[0] === `Sonia pidió «${tX}»` && v.eventos.includes('Tú nombraste a Sonia para moderar')
     && v.eventos.includes('Tú le quitaste el control a Beto') && v.eventos.length <= 8, { eventos: v.eventos });
 
   // V6: 5 × siguiente de Beto hace 3 min, y antes una pausa suya y un siguiente suelto (A B A: no se juntan).
@@ -506,7 +506,7 @@ try {
   const cL = await esperar(async () => { const x = await leer(p); return x.linea?.veces === '5 veces' ? x : null; }, 8000, 100);
   await foto(p, '9-telefono-una-linea', [390]);
   evento('a-continuacion', 9002, 'Sonia', { trackId: X.id, title: 'Un título larguísimo que de ninguna manera entra en una sola línea de un teléfono' });
-  const cT = await esperar(async () => { const x = await leer(p); return x.linea?.texto.startsWith('Sonia puso') ? x : null; }, 8000, 100);
+  const cT = await esperar(async () => { const x = await leer(p); return x.linea?.texto.startsWith('Sonia pidió') ? x : null; }, 8000, 100);
   const unRenglon = (l) => !!l && l.alto <= l.renglon + 1 && l.oculta === 'true' && l.r <= 390;
   const lector = (r) => !!r && r.rol === 'status' && r.w <= 1 && r.h <= 1 && r.display !== 'none' && !r.oculta;
   ok('VA_390_una_linea_de_avisos', unRenglon(cL.v?.linea) && cL.v.linea.texto === 'Kister pasó a la siguiente canción' && lector(cL.v.regionViva) && cL.v.regionViva.texto === 'Kister pasó a la siguiente canción'

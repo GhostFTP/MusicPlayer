@@ -191,7 +191,7 @@ try {
   ok('VO_despues_suena', v.despues === (B.title ?? 'Sin título') && (B.artist ? v.despuesSub?.startsWith(B.artist) : true), { despues: v.despues, sub: v.despuesSub });
   ok('VO_quien_escucha_con_tu_marcado', JSON.stringify(v.personas) === JSON.stringify([
     { nombre: 'Anfitriona', insignia: 'Transmite' }, { nombre: 'Sonia', insignia: 'Modera' }, { nombre: 'Beto', insignia: null }, { nombre: 'Tú', insignia: null }]), { personas: v.personas });
-  ok('VO_lo_que_paso', v.eventos[0] === `Sonia puso «${A.title}» a continuación`, { eventos: v.eventos });
+  ok('VO_lo_que_paso', v.eventos[0] === `Sonia pidió «${A.title}»`, { eventos: v.eventos });
   ok('VO_sin_tarjetas_apagadas_ni_fila_ni_chat', !v.iniciar && !v.tuRadio && !v.fila && !v.chat, { iniciar: v.iniciar, tuRadio: v.tuRadio, fila: v.fila, chat: v.chat });
   await sacar('1-oyente', [1440, 390]);
 
@@ -280,8 +280,8 @@ try {
   const agr = await esperar(async () => { const x = await leer(); return x.sucesos[0]?.veces === '5 veces' ? x : null; }, 8000, 100);
   const S6 = agr.v?.sucesos ?? (await leer()).sucesos;
   ok('VO_lo_que_paso_agrupado', JSON.stringify(S6.map((x) => [x.texto, x.veces, x.cuando])) === JSON.stringify([
-    ['Sonia pasó a la siguiente canción', '5 veces', 'hace 2 min'], ['Caro puso «Una canción» a continuación', null, 'hace 4 min'],
-    ['Beto puso «Una canción» a continuación', null, 'hace 5 min'], ['Sonia puso «Una canción» a continuación', null, 'hace 6 min']])
+    ['Sonia pasó a la siguiente canción', '5 veces', 'hace 2 min'], ['Caro pidió «Una canción»', null, 'hace 4 min'],
+    ['Beto pidió «Una canción»', null, 'hace 5 min'], ['Sonia pidió «Una canción»', null, 'hace 6 min']])
     && S6[0].pildoraGris && S6.every((x) => x.derecha >= 0 && x.derecha <= 1), { sucesos: S6 });
   await p.setViewportSize({ width: 390, height: 844 }); await sleep(700);
   const l1 = await leer();
@@ -293,7 +293,7 @@ try {
   const unRenglon = (l) => !!l && l.alto <= l.renglon + 1 && l.oculta === 'true' && l.r <= 390;
   const lector = (r) => !!r && r.rol === 'status' && r.w <= 1 && r.h <= 1 && r.display !== 'none' && !r.oculta;
   ok('VO_390_una_linea_de_avisos', [l1, l2].every((x) => unRenglon(x.linea) && x.linea.texto === 'Sonia pasó a la siguiente canción' && x.linea.veces === '5 veces'
-      && lector(x.regionViva) && x.regionViva.texto.split('. ').length === 8 && x.regionViva.texto.startsWith('Sonia puso «Una canción» a continuación. Beto puso') && x.ancho <= 390)
+      && lector(x.regionViva) && x.regionViva.texto.split('. ').length === 8 && x.regionViva.texto.startsWith('Sonia pidió «Una canción». Beto pidió') && x.ancho <= 390)
     && unRenglon(l3.v?.linea) && l3.v.linea.veces === null && lector(l3.v.regionViva),
     { radio: { linea: l1.linea, region: l1.regionViva }, gente: l2.linea, rol: l3.v && { linea: l3.v.linea, region: l3.v.regionViva } });
   await p.setViewportSize({ width: 1440, height: 900 }); await sleep(400);

@@ -338,7 +338,7 @@ try {
       // Con REPS = 3 llega a 3 pendientes, justo el tope (PETICIONES_POR_MODERADOR), sin pasarlo.
       await desdeMenu('a-continuacion', 'Poner a continuación', (x, a, t) => x.len === a.len + 1 && x.qid === a.qid
         && x.up.length === a.up.length + 1 && x.up[x.up.length - 1] === t.id && x.ids[x.idx + x.up.length] === t.id,
-        (x, t) => x.includes(`«${t.title}»`) && x.includes('a continuación'));
+        (x, t) => x === `Pediste «${t.title}»`);
     }
     const resumen = (xs) => { const v = xs.filter((x) => x != null).sort((a, b) => a - b); return v.length ? { min: v[0], mediana: v[Math.floor((v.length - 1) / 2)], max: v[v.length - 1], n: v.length } : null; };
     for (const tipo of Object.keys(lat)) medidas[`menu_${tipo}`] = { motor_ms: resumen(lat[tipo].map((x) => x.motor_ms)), toast_ms: resumen(lat[tipo].map((x) => x.toast_ms)), crudo: lat[tipo] };
