@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react';
 import Sidebar   from './Sidebar.jsx';
 import Library   from './Library.jsx';
 import Albums    from './Albums.jsx';
@@ -165,10 +165,12 @@ export default function Layout() {
   // Modo DJ: con /dj abierto y SIN radio, la barra del reproductor se oculta por CSS (.layout--dj, ver
   // main.css). Se oculta y NO se desmonta: Player es también el dueño del popstate (el «atrás» de toda
   // la app), del Esc, del registerHost del menú contextual y de los huecos del <video>. Con radio
-  // activa DjPage no toma nada (ni pausa) y la barra sigue visible. useRadio sólo cambia con la sala,
-  // no a 4 Hz, así que esto no re-renderiza el Layout mientras suena.
-  const { fase: faseRadio } = useRadio();
-  const djActivo = view === 'dj' && faseRadio === 'sin-radio';
+  // activa DjPage no toma nada (ni pausa) y la barra sigue visible.
+  // De la radio, Layout sólo necesita saber SI HAY UNA (m2). No llama a useRadio(): el valor de la radio cambia con
+  // cada lectura que trae otros oyentes, eventos u órdenes (cada 2 s con moderadores, cada 5 s sin ellos) y cada
+  // cambio redibujaba el Layout entero, Player incluido. Lo lee <HayRadio/> (abajo), que avisa sólo cuando cambia.
+  const [conRadio, setConRadio] = useState(false);
+  const djActivo = view === 'dj' && !conRadio;
 
   // ── Gesto "atrás" (móvil): ver banner de comentario arriba del archivo ──
   const [navDrag, setNavDrag] = useState({ mode: 'idle', x: 0 }); // idle | drag | settle
@@ -263,6 +265,7 @@ export default function Layout() {
       {/* Registro de escuchas (POST /api/plays): componente sin UI, aparte para que el tiempo del
           player no re-renderice el Layout entero. Ver utils/usePlayLogger.js. */}
       <PlayLogger />
+      <HayRadio alCambiar={setConRadio} />
       <div className={`layout${showQueue ? ' layout--queue' : ''}${djActivo ? ' layout--dj' : ''}`}>
         <Sidebar view={view} navigate={navigate} />
 
@@ -306,6 +309,19 @@ const NAV_ITEMS = [
   { id: 'playlists', label: 'Playlists',  icon: <PlaylistIcon /> },
   { id: 'videos',    label: 'Videos',     icon: <VideoIcon /> },
 ];
+
+// ── Si hay radio, para el Layout (m2) ──
+// Sin UI, como PlayLogger: es lo ÚNICO de este archivo que llama a useRadio(), así que cuando cambian los oyentes,
+// los eventos o las órdenes de una radio abierta sólo se redibuja él, que no pinta nada. Al Layout le avisa «hay
+// radio» (fase distinta de 'sin-radio') y sólo cuando cambia. useLayoutEffect y no useEffect: el aviso llega antes
+// de pintar, así que .layout--dj nunca se ve un frame tarde (ni al montar con una radio ya abierta, ni al empezar o
+// terminar una estando en /dj).
+function HayRadio({ alCambiar }) {
+  const { fase } = useRadio();
+  const hay = fase !== 'sin-radio';
+  useLayoutEffect(() => { alCambiar(hay); }, [hay, alCambiar]);
+  return null;
+}
 
 function BottomNav({ view, navigate }) {
   return (
