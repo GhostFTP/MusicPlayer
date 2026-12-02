@@ -79,6 +79,18 @@ a `decidirRestauracion` (`salidas.js:50`, `CueDj.jsx:202`). La mutación e4a M2a
 `maxChannelCount: 4` a mano a las salidas (`dj-unit.mjs:1600`, caso `cue_e4_restaurar_permiso_master_y_canales`,
 `dj-unit.mjs:1603`). Si algún día `filtrarSalidas` copia ese campo, 2.1 necesita un caso en dj-func.
 
+**Canales simulados en las pruebas (m0).** El `maxChannelCount` real del destination es el de la tarjeta de la PC (6
+el 2026-11-14, 2 el 2026-12-01) y con menos de 4 el motor rechaza '3-4': dj-func dependía de qué salida tenía Windows.
+Desde m0 las suites de navegador lo FINGEN sólo en los contextos de CUE (los creados con `sinkId`): 4 por defecto
+(`dj-falsos.mjs:59`), u otro número con `{ canales: n }` en `__fdCfg`; `channelCount` acepta hasta ese número y, si
+no, lanza `IndexSizeError` como el nativo (`dj-falsos.mjs:75`). El master no se toca. El falso está DOS veces y se
+cambian juntas: `simularCanales` al final de dj-func (`dj-func.mjs:1938`, instalado en `dj-func.mjs:175`) y su copia
+`instalarCanales` para la matriz (`dj-falsos.mjs:56`–`57`). El fallo `'sin-canales-3-4'` en la página lo cubre
+`cs10b_con_2_canales_rechaza_34` (`dj-func.mjs:1904`): con 2 canales y el Cue A sonando por 1-2, «Usar» con 3-4 da el
+aviso exacto, cierra el contexto de cue, apaga y deshabilita los Cue, deja el master intacto y no pisa lo guardado.
+cs4, cs10 y cs12 ya no dependen de la tarjeta. **No prueba** el `maxChannelCount` real de ninguna salida: eso sigue
+siendo de Edge con la DDJ-400.
+
 ## 3. Estado y almacenamiento (`djCue`)
 
 1. **El volumen del cue no se guarda** y arranca en 0,5 (`cue.js:31`, `cue.js:33`, `motor.js:235`).
@@ -156,15 +168,15 @@ a `decidirRestauracion` (`salidas.js:50`, `CueDj.jsx:202`). La mutación e4a M2a
 | Qué | Prueba | No prueba |
 |---|---|---|
 | `dj-unit.mjs` (node, sin navegador) | Lo puro: `mezcla.js`, `carga.js`, `motor.js` con un AudioContext falso, `midi.js` y `cue.js` (`dj-unit.mjs:1`–`10`). | Nada de DOM ni de navegador. |
-| `dj-func.mjs` (Chromium headless, build de producción) | La página entera con `mediaDevices` y `setSinkId` falsos: cuenta contextos de cue, `setSinkId` y fuentes. | El sonido, el corte al resincronizar, clics (`dj-func.mjs:63`); que el audio salga por otro dispositivo y los eventos reales al desenchufar (`dj-func.mjs:51`); el getter de `window.localStorage` que lanza, dos pestañas, «sólo esta vez» de Edge (`dj-func.mjs:72`–`73`). |
-| `dj-matriz.mjs` (Chromium headless, build de producción, biblioteca fija) | El LAYOUT de `/dj`: 11 estados × 10 ventanas con 7 métricas (sección 9); en `baseline.json` con 739/739 (`baseline.json:83`). | El sonido, el `setSinkId` real, Edge, el dedo real, el texto dentro de un select o un botón, solapes entre elementos que no son hermanos (sección 9). |
-| `regresion.mjs` | Build + las suites del baseline contra `vite preview` (`regresion.mjs:19`, `regresion.mjs:325`). | — |
+| `dj-func.mjs` (Chromium headless, build de producción) | La página entera con `mediaDevices`, `setSinkId` y los canales del cue falsos (sección 2): cuenta contextos de cue, `setSinkId` y fuentes. | El sonido, el corte al resincronizar, clics (`dj-func.mjs:63`); que el audio salga por otro dispositivo y los eventos reales al desenchufar (`dj-func.mjs:51`); el getter de `window.localStorage` que lanza, dos pestañas, «sólo esta vez» de Edge (`dj-func.mjs:72`–`73`). |
+| `dj-matriz.mjs` (Chromium headless, build de producción, biblioteca fija) | El LAYOUT de `/dj`: 11 estados × 10 ventanas con 7 métricas (sección 9); en `baseline.json` con 739/739 (`baseline.json:98`). | El sonido, el `setSinkId` real, Edge, el dedo real, el texto dentro de un select o un botón, solapes entre elementos que no son hermanos (sección 9). |
+| `regresion.mjs` | Build + las suites del baseline contra `vite preview` (`regresion.mjs:22`, `regresion.mjs:334`). | — |
 
 - **El flag de autoplay es de la suite, no del runner:** dj-func lanza Chromium con
   `--autoplay-policy=no-user-gesture-required` (`tablet-util.mjs:26`, en `.claude/tools/snap/perf/`). Un
   contexto sin gesto NO queda `'suspended'` ahí: «no se abrió nada» se mide **contando** (`dj-func.mjs:1586`).
 - **StrictMode no se ejercita:** la app lo monta (`main.jsx:10`) pero el runner usa el build de producción
-  (`vite preview`, `regresion.mjs:325`), sin doble montaje.
+  (`vite preview`, `regresion.mjs:334`), sin doble montaje.
 - **`mutar.mjs`** (`.claude/tools/snap/perf/`): `node mutar.mjs mutaciones/<sub-paso>.mjs [--ids A,B] [--revisar]`
   y `node mutar.mjs --restaurar [--sin-build]` (`mutar.mjs:4`, `mutar.mjs:5`). `--revisar` sólo cuenta las anclas;
   `--restaurar` vuelve a dejar los archivos de una corrida cortada (`mutar.mjs:27`). Estados y códigos:
@@ -176,7 +188,7 @@ a `decidirRestauracion` (`salidas.js:50`, `CueDj.jsx:202`). La mutación e4a M2a
   `--suites` o con `dj-matriz` el estado es genérico: DETECTADA (la vieron todas las suites corridas, aunque sea
   una) · SOLO … · SOBREVIVE · POR EXCEPCIÓN (`mutar.mjs:39`–`43`). Los controles de la matriz:
   `node mutar.mjs mutaciones/h5.mjs --suites dj-matriz` (sección 9).
-- **Puertos:** el runner usa 3100 y 4173 (`regresion.mjs:45`, `regresion.mjs:46`); el 3000 es de otro proyecto y
+- **Puertos:** el runner usa 3100 y 4173 (`regresion.mjs:49`, `regresion.mjs:50`); el 3000 es de otro proyecto y
   no se toca (`regresion.mjs:9`); 3310 y 4310 son manuales de Oscar y no se usan [no verificado: no están en el
   repo, sólo en `sonorarev-trabajo`].
 
@@ -206,12 +218,12 @@ a `decidirRestauracion` (`salidas.js:50`, `CueDj.jsx:202`). La mutación e4a M2a
 `dj-matriz.mjs` (`.claude/tools/snap/perf/`) mide el **layout** de `/dj` en Chromium headless contra el build de
 producción. No lee la base real: la biblioteca son 40 pistas fijas servidas con `ctx.route`
 (`dj-biblioteca-fija.mjs:48`), y el audio, el MIDI y `mediaDevices` son una COPIA de los falsos de dj-func, con un
-`setSinkId` falso (`dj-falsos.mjs:42`). Está en el baseline normal con 739/739 y la cuenta en su nota
-(`baseline.json:83`).
+`setSinkId` falso (`dj-falsos.mjs:42`) y los canales del cue falsos (`dj-falsos.mjs:57`, sección 2). Está en el baseline normal con 739/739 y la cuenta en su nota
+(`baseline.json:98`).
 
 **Cómo correrla**
-- `node regresion.mjs --solo dj-matriz` (`--solo` sólo acepta nombres del baseline, `regresion.mjs:249`; el build
-  corre igual salvo `--sin-build`, `regresion.mjs:313`). Con `MUSIC_DB_PATH` si el worktree no tiene base.
+- `node regresion.mjs --solo dj-matriz` (`--solo` sólo acepta nombres del baseline, `regresion.mjs:253`; el build
+  corre igual salvo `--sin-build`, `regresion.mjs:322`). Con `MUSIC_DB_PATH` si el worktree no tiene base.
 - **Capturas** para revisión humana: `DJ_MATRIZ_CAPTURAS=1` (`dj-matriz.mjs:147`) guarda PNG del viewport en
   `.claude/tools/snap/shots/dj-matriz/<fecha-hora>/`, sólo si `git check-ignore` confirma que la carpeta está ignorada
   (`dj-matriz.mjs:158`); por defecto un subconjunto, con `DJ_MATRIZ_CAPTURAS_TODAS=1` todo (`dj-matriz.mjs:149`). Sin
@@ -244,7 +256,7 @@ los dos decks cargados y los dos Cue encendidos (`dj-matriz.mjs:384`).
 | `sin_texto_cortado` | con overflow ≠ visible, el contenido pasa la caja en más de 1 px y no hay `text-overflow: ellipsis`. Con ellipsis sólo se registra; el eje que scrollea no cuenta. | `dj-matriz.mjs:237`, `dj-matriz.mjs:442` |
 | `objetivos_24px` | un control visible y habilitado (no range) mide menos de 24×24 px, o los medidos no cuadran con los contados aparte. | `dj-matriz.mjs:251`, `dj-matriz.mjs:443` |
 | `sin_colapsados` | un control visible por CSS tiene caja de menos de 1 px. | `dj-matriz.mjs:261`, `dj-matriz.mjs:445` |
-| `decks_a_la_vista` | sin cola y con 768 px de alto o más: con el scroll arriba, un deck no entra entero en lo visible. Es la promesa de `main.css:6278`–`6280`. | `dj-matriz.mjs:447` |
+| `decks_a_la_vista` | sin cola y con 768 px de alto o más: con el scroll arriba, un deck no entra entero en lo visible. Es la promesa de `main.css:6792`–`6794`. | `dj-matriz.mjs:447` |
 
 **Qué NO mide:** el sonido ni el `setSinkId` real (`dj-falsos.mjs:42`); Edge ni nada que no sea Chromium
 (`tablet-util.mjs:26`); el dedo real (la tablet arma con el clic de Playwright, `dj-matriz.mjs:508`); el texto
@@ -259,10 +271,10 @@ elementos que no son hermanos (sólo se comparan hijos de un mismo contenedor, `
 - D5, el título del deck sin ellipsis (`h5.mjs:66`): DETECTADA por texto cortado, con el título largo.
 - D6, los ±1 del desfase a 18 px de alto (`h5.mjs:77`): DETECTADA por objetivos.
 
-**Por qué D2 sobrevive:** el select y los canales tienen `min-width: 0` (`main.css:6391`–`6394`, `main.css:6404`), así que con
+**Por qué D2 sobrevive:** el select y los canales tienen `min-width: 0` (`main.css:6905`–`6908`, `main.css:6918`), así que con
 `nowrap` se encogen en vez de desbordar. En las ventanas que cuentan, la fila entra en una línea igual. Sólo degrada
 con la cola a 900 (que sólo se registra, `dj-matriz.mjs:108`) y en la tablet vertical, por debajo de 900, donde `/dj`
-ya avisa «solo para escritorio» (`DjPage.jsx:130`, `main.css:6269`–`6270`): en las dos queda un select más angosto
+ya avisa «solo para escritorio» (`DjPage.jsx:130`, `main.css:6783`–`6784`): en las dos queda un select más angosto
 que su texto. Eso está fuera de lo que V1 promete [no verificado: medidas de h5e, sin línea].
 
 **Hallazgo H1, aceptado para V1:** los dos radios de «Canales» miden 13×13 px, el tamaño del navegador

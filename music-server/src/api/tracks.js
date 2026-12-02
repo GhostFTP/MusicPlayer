@@ -4,6 +4,7 @@ import db from '../db/database.js';
 import { authMiddleware } from '../auth/jwt.js';
 import { lrclibLyrics } from '../lyrics/lrclib.js';
 import { getThumb } from '../covers/thumbs.js';
+import { handle } from './handle.js';
 
 // ¿El .lrc trae timestamps [mm:ss.xx]? → letra sincronizada.
 const SYNCED_RE = /\[\d{1,2}:\d{2}(?:[.:]\d{1,3})?\]/;
@@ -54,7 +55,7 @@ router.get('/:id', authMiddleware, (req, res) => {
 // GET /api/tracks/:id/lyrics
 // Devuelve el .lrc sidecar (prioridad), o cae a LRCLIB (source: 'lrclib', con
 // caché 24h positiva y negativa). Si tampoco hay → sin letra, nunca error.
-router.get('/:id/lyrics', authMiddleware, async (req, res) => {
+router.get('/:id/lyrics', authMiddleware, handle(async (req, res) => {
   const track = db.prepare(
     'SELECT id, lrc_path, vocals, title, artist, album, duration FROM tracks WHERE id = ?'
   ).get(req.params.id);
@@ -73,7 +74,7 @@ router.get('/:id/lyrics', authMiddleware, async (req, res) => {
   if (remote) return res.json({ ...remote, source: 'lrclib' });
 
   return res.json({ instrumental: false, synced: false, lyrics: null });
-});
+}));
 
 // GET /api/tracks/:id/cover[?size=thumb]
 //
@@ -81,7 +82,7 @@ router.get('/:id/lyrics', authMiddleware, async (req, res) => {
 // que no se toquen no se enteran de que esto cambió. `?size=thumb` devuelve la
 // miniatura de 480px (ver covers/thumbs.js). Cualquier otro valor cae al original,
 // que es el default seguro — un `?size=` con dedo pesado sirve algo, no un 400.
-router.get('/:id/cover', authMiddleware, async (req, res) => {
+router.get('/:id/cover', authMiddleware, handle(async (req, res) => {
   const track = db.prepare('SELECT cover_path FROM tracks WHERE id = ?').get(req.params.id);
   if (!track?.cover_path) return res.status(404).json({ error: 'No cover' });
 
@@ -106,6 +107,6 @@ router.get('/:id/cover', authMiddleware, async (req, res) => {
   // al recargar → retaguear una carátula la dejaría vieja un año, sin salida. Con maxAge solo,
   // un recargado fuerza la revalidación y el ETag resuelve.
   res.sendFile(track.cover_path, { maxAge: '1y' });
-});
+}));
 
 export default router;

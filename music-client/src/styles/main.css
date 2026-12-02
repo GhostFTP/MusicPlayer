@@ -290,6 +290,132 @@ button, input, select, textarea { font-family: inherit; }
   .settings-logout { display: flex; width: 100%; }
 }
 
+/* ── AJUSTES · SERVIDOR (EstadoServidor.jsx, sub-paso 3b) ─────────────
+   La tarjeta «Servidor» reusa .settings-section / .settings-card / .settings-row (y su apilado a
+   ≤700px, arriba); acá solo lo suyo, con clases .srv-* nuevas: ninguna clase existente se toca.
+   El estado lo dicen el TEXTO y el ICONO; el tono apoya. Sin rojo ni verde (son de los tiers de
+   calidad): lento en ámbar suave, mal en ámbar pleno con fondo y en negrita, sin dato en gris.
+   Sin movimiento → sin rama reduced-motion. */
+.srv-estado-celda { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; min-width: 0; }
+.srv-estado { display: inline-flex; align-items: center; gap: 6px; }
+.srv-icono { flex-shrink: 0; }
+.srv-estado--normal { color: var(--text); }
+.srv-estado--ambar { color: var(--amber-soft); }
+.srv-estado--ambar-fuerte {
+  color: var(--amber); font-weight: 700;
+  background: var(--amber-dim); padding: 2px 8px; border-radius: 7px;
+}
+.srv-estado--gris { color: var(--text-muted); }
+/* «Si sigue, recarga la página»: debajo del estado, en el tono de las notas. */
+.srv-ayuda { font-size: 12.5px; font-weight: 400; color: var(--text-muted); }
+/* Sin respuesta: los últimos valores siguen, atenuados (son de antes, no de ahora). Con la
+   especificidad de `.settings-row dd` + 1, que si no le gana el color; sin opacidad: el gris de la
+   casa sobre la tarjeta ya es lo más tenue que sigue siendo legible. */
+.settings-row dd.srv-viejo { color: var(--text-muted); }
+.srv-pie {
+  display: flex; flex-wrap: wrap; gap: 4px 12px;
+  margin-top: 10px; font-size: 12.5px; color: var(--text-muted);
+}
+.srv-hace { font-variant-numeric: tabular-nums; }
+
+/* Detalle de admin (3c): un <details> neutro bajo la tarjeta, cerrado de inicio. */
+.srv-admin { margin-top: 16px; }
+.srv-admin-resumen {
+  display: inline-flex; align-items: center; min-height: 44px; padding: 0 14px;
+  background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px;
+  color: var(--text); font-size: 14px; font-weight: 600; cursor: pointer;
+  transition: background .15s, border-color .15s;
+}
+.srv-admin-resumen:hover { background: var(--surface-hover); border-color: var(--surface-hover); }
+/* Con display flex el <summary> pierde su marcador nativo: un chevron dice si está abierto (sin animar). */
+.srv-admin-resumen { list-style: none; gap: 10px; }
+.srv-admin-resumen::-webkit-details-marker { display: none; }
+.srv-admin-resumen::after {
+  content: ''; width: 6px; height: 6px; margin-top: -3px;
+  border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(45deg);
+}
+.srv-admin[open] > .srv-admin-resumen::after { margin-top: 3px; transform: rotate(-135deg); }
+.srv-admin-resumen:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.srv-admin-cuerpo { display: flex; flex-direction: column; gap: 12px; margin-top: 12px; }
+.srv-admin-aviso { margin: 0; font-size: 13.5px; color: var(--text-muted); }
+.srv-admin-aviso--fallo { display: flex; flex-direction: column; gap: 4px; }
+.srv-admin-fallo { display: inline-flex; align-items: center; gap: 6px; }
+/* Números largos (memoria en GB, contadores de 6 cifras): se parten antes que desbordar. */
+.srv-admin-valor { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+
+/* La gráfica: lienzo de alto fijo al ancho de la tarjeta; líneas en el color de texto (el p99) y en
+   gris tenue (el máximo); guías en ámbar punteado (100 suave, 500 pleno). Rótulos en HTML encima. */
+.srv-grafica {
+  margin: 0; padding: 12px 14px 10px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+}
+.srv-grafica-titulo { font-size: 13px; color: var(--text-muted); margin-bottom: 16px; }
+.srv-grafica-lienzo { position: relative; height: 160px; }
+.srv-grafica-svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.srv-linea-p99 { fill: none; stroke: var(--text); stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; }
+/* Opacidad .75 y no menos (3e): el gris a .55 daba 2,39:1 contra la tarjeta, bajo el 3:1 de un trazo;
+   a .75 da ≈3,3:1 y sigue siendo más tenue que la línea del p99. */
+.srv-linea-max { fill: none; stroke: var(--text-muted); stroke-width: 1; opacity: .75; stroke-linejoin: round; stroke-linecap: round; }
+path.srv-linea-p99 { stroke-width: 5; }
+path.srv-linea-max { stroke-width: 4; }
+.srv-guia { stroke-width: 1; stroke-dasharray: 4 4; }
+.srv-guia--100 { stroke: var(--amber-soft); }
+.srv-guia--500 { stroke: var(--amber); }
+.srv-guia-etiqueta {
+  position: absolute; right: 0; transform: translateY(-100%); padding-bottom: 2px;
+  font-size: 11px; line-height: 1.2; white-space: nowrap; pointer-events: none;
+  /* Fondo de tarjeta: si un pico pasa por debajo del rótulo (a 390 pasa), el texto sigue legible. */
+  background: var(--surface); padding-left: 4px; padding-right: 2px;
+}
+.srv-guia-etiqueta--100 { color: var(--amber-soft); }
+.srv-guia-etiqueta--500 { color: var(--amber); }
+.srv-grafica-eje { display: flex; justify-content: space-between; margin-top: 6px; font-size: 11px; color: var(--text-muted); }
+.srv-grafica-pico { margin: 6px 0 0; font-size: 12.5px; color: var(--text); font-variant-numeric: tabular-nums; }
+.srv-grafica-vacia { margin: 0; font-size: 13px; color: var(--text-muted); }
+
+/* «Copiar diagnóstico» (3d): mismo botón neutro de la casa (≥44px). «Copiado» NO cambia de color de
+   estado (sin rojo ni verde): solo el texto y el icono, y el borde se aclara un punto. */
+.srv-copiar { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-top: 12px; }
+.srv-copiar-boton {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  min-height: 44px; padding: 0 16px;
+  background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px;
+  color: var(--text); font-size: 14px; font-weight: 600; cursor: pointer;
+  transition: background .15s, border-color .15s;
+}
+.srv-copiar-boton:hover { background: var(--surface-hover); border-color: var(--surface-hover); }
+.srv-copiar-boton:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.srv-copiar-boton--hecho { color: var(--text); border-color: var(--text-muted); }
+/* Solo para lectores de pantalla (como .radio-solo-lector, con nombre propio para no tocarla). */
+.srv-solo-lector {
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+}
+/* Respaldo a mano: el texto a la vista, ya seleccionado. Aviso en ámbar (el «info» de la casa). */
+.srv-copiar-manual { display: flex; flex-direction: column; gap: 6px; width: 100%; }
+.srv-copiar-aviso { margin: 0; font-size: 12.5px; color: var(--amber); }
+.srv-copiar-texto {
+  box-sizing: border-box; width: 100%; max-width: 100%; min-height: 160px; resize: vertical;
+  padding: 10px 12px; background: var(--surface); color: var(--text);
+  border: 1px solid var(--border); border-radius: 8px;
+  font: 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  /* pre-wrap: a 390 la fecha y el navegador no caben; se parten A LA VISTA y lo copiado sigue con
+     un salto solo por línea «clave: valor». */
+  white-space: pre-wrap; overflow-wrap: anywhere; overflow: auto;
+}
+.srv-copiar-texto:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* Con dedo o pantalla angosta, 16px: con menos, Safari de iOS agranda la página al enfocar (1.32.1). */
+@media (pointer: coarse), (max-width: 700px) {
+  .srv-copiar-texto { font-size: 16px; }
+}
+
+@media (max-width: 700px) {
+  .srv-estado-celda { align-items: flex-start; }
+  .srv-admin-resumen { display: flex; width: 100%; justify-content: center; }
+  .srv-copiar { align-items: stretch; }
+  .srv-copiar-boton { width: 100%; }
+}
+
 /* ── RADIO (vista Radio: cara "sin radio" y /radio/CODIGO) ─────────────
    Mismo vocabulario que Ajustes (tarjetas, títulos de sección en versalitas, botón neutro ≥44px)
    pero con clases propias: ninguna clase existente se toca. El campo va a 16px porque con menos
@@ -327,6 +453,55 @@ button, input, select, textarea { font-family: inherit; }
 .radio-nota { margin-top: 8px; font-size: 12.5px; line-height: 1.5; color: var(--text-muted); }
 .radio-aviso { margin-top: 10px; font-size: 13px; line-height: 1.5; color: var(--amber); }
 .radio-aviso:empty { margin-top: 0; }
+
+/* 1.46.0 (R1) · «Inicia tu radio»: elegir qué suena (RadioInicio.jsx). Las fuentes son radios NATIVOS dentro de una
+   tarjeta (teclado y lector de siempre; sin :has, que el Chrome viejo del HiBy no tiene): la elegida se marca con la
+   clase --on. Dos columnas en el teléfono, tres en escritorio.
+   COLORES (Oscar, todo 1.46.0): nada de verde ni rojo (son de las calidades del audio); lo elegido y los avisos que no
+   son rechazo, en el lila de la app; el ámbar (.radio-aviso) SOLO para los rechazos. Íconos: el trazo monocromo de
+   la app, en un gris claro con contraste (≈ 6,6:1 sobre la tarjeta) y en lila cuando la fuente está elegida. */
+.radio-inicio-fuentes { border: 0; margin: 0; padding: 0; min-width: 0; }
+.radio-inicio-paso { display: block; margin-bottom: 10px; font-size: 12.5px; color: var(--text-muted); }
+.radio-inicio-grilla { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.radio-fuente {
+  display: flex; align-items: flex-start; gap: 10px; min-height: 64px; padding: 12px;
+  border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); cursor: pointer;
+  transition: border-color .12s, background .12s;
+}
+.radio-fuente:hover { border-color: var(--surface-hover); background: var(--surface-hover); }
+.radio-fuente input { margin: 2px 0 0; accent-color: var(--accent); width: 16px; height: 16px; flex: none; }
+.radio-fuente input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* La elegida gana también con el cursor encima (el :hover de arriba pesa más que una sola clase). */
+.radio-fuente--on, .radio-fuente--on:hover { border-color: var(--accent); background: linear-gradient(150deg, rgba(167, 139, 250, .18), rgba(167, 139, 250, .05)); }
+.radio-fuente-icono { flex: none; margin-top: 0; color: var(--text-time); }
+.radio-fuente--on .radio-fuente-icono { color: var(--accent); }
+.radio-fuente-texto { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.radio-fuente-titulo { font-size: 13.5px; font-weight: 600; color: var(--text); }
+.radio-fuente-detalle { font-size: 12px; color: var(--text-muted); overflow-wrap: anywhere; }
+.radio-inicio-fuentes:disabled .radio-fuente { cursor: default; opacity: .6; }
+.radio-inicio-item { margin-top: 16px; }
+.radio-select {
+  width: 100%; min-height: 44px; padding: 0 12px; border-radius: var(--radius); border: 1px solid var(--border);
+  background: var(--surface-2); color: var(--text); font: inherit; font-size: 14px;
+}
+.radio-select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.radio-inicio-reemplaza {
+  margin-top: 14px; padding: 8px 10px; border-radius: 10px; font-size: 13px; line-height: 1.5;
+  color: #ddd6fe; background: var(--accent-dim);   /* lila: es un aviso, no un rechazo */
+}
+.radio-inicio-reintentar { margin-top: 8px; }
+/* FIX-146: con un video sonando, por qué no está «Lo que estoy escuchando» (lila: informa, no rechaza). */
+.radio-inicio-video {
+  margin-bottom: 12px; padding: 8px 10px; border-radius: 10px; font-size: 13px; line-height: 1.5;
+  color: #ddd6fe; background: var(--accent-dim);
+}
+.radio-inicio-acciones { margin-top: 16px; }
+.radio-btn--iniciar { background: var(--accent); border-color: var(--accent); color: #140b2b; }
+.radio-btn--iniciar:hover:not(:disabled) { background: #b9a3fb; border-color: #b9a3fb; }
+.radio-btn--chico { min-height: 36px; padding: 0 12px; font-size: 12.5px; }
+@media (max-width: 700px) {
+  .radio-inicio-grilla { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 .radio-codigo {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 32px; font-weight: 700; letter-spacing: .25em; color: var(--text);
@@ -337,12 +512,322 @@ button, input, select, textarea { font-family: inherit; }
 .radio-estado:empty { margin: 0; }
 .radio-estado--error { color: var(--amber); }
 .radio-acciones { margin-top: 16px; }
-.radio-oyentes { margin-top: 14px; font-size: 14px; color: var(--text-muted); }
+/* 1.46.1 (V5): cuántos escuchan va dentro del título «Quién escucha · N oyentes»; sin nadie, en su propio renglón. */
+.radio-oyentes--nadie {
+  display: block; margin-top: 10px;
+  font-size: 14px; font-weight: 400; text-transform: none; letter-spacing: normal;
+}
 .radio-terminar { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--border); }
+/* W4: la lista de quién escucha, del anfitrión. Cada fila: avatar, nombre, insignia y su botón (44 px). */
+.radio-personas { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.radio-personas:focus { outline: none; }
+.radio-personas:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 4px; }
+.radio-persona { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; min-height: 44px; min-width: 0; }
+.radio-persona-nombre { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; color: var(--text); }
+.radio-insignia {
+  flex: none; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border);
+  font-size: 12px; font-weight: 600; color: var(--accent); background: var(--accent-dim);
+}
+.radio-insignia--anfitrion { color: var(--text); background: var(--surface-2); }
+/* 1.46.1 (V5): «Hacer moderador» y «Quitar rol» son botones de TEXTO, discretos; la zona tocable sigue de 44 px. */
+.radio-btn--persona {
+  flex: none; min-width: 44px; padding: 0 12px; font-size: 13px; white-space: nowrap;
+  background: transparent; border-color: transparent; color: var(--text-time);
+}
+.radio-btn--persona:hover:not(:disabled) { color: var(--text); }
+.radio-transmite:not(.radio-escucha) .radio-personas { margin-top: 0; gap: 0; }
+.radio-transmite:not(.radio-escucha) .radio-persona { row-gap: 0; }
+.radio-transmite:not(.radio-escucha) .radio-persona-nombre { line-height: 44px; }   /* la línea mide 44 px, con o sin botón */
+.radio-transmite:not(.radio-escucha) .radio-persona-nota { margin: -6px 0 8px; padding-left: 38px; }   /* bajo el nombre */
+.radio-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.radio-persona-nota { flex: 1 1 100%; font-size: 12.5px; line-height: 1.5; color: var(--text-muted); }
+.radio-persona-nota:focus { outline: none; }
+.radio-persona-nota:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.radio-tope { margin-top: 10px; }
+/* W5b-1: quien modera, en su tarjeta de oyente: la insignia junto al título, sus botones (44 px) y la
+   línea de cómo va su orden (siempre montada, vacía sin texto). */
+.radio-insignia--titulo { display: inline-block; margin-left: 8px; vertical-align: 1px; text-transform: none; letter-spacing: normal; }
+.radio-ordenes { margin-top: 14px; }
+.radio-btn--orden { flex: 1 1 auto; min-width: 44px; }
+.radio-btn--orden[aria-busy="true"] { opacity: .7; cursor: progress; }
+.radio-btn--orden[aria-disabled="true"] { opacity: .45; cursor: not-allowed; }
+.radio-orden-estado { margin-top: 10px; font-size: 13px; line-height: 1.5; color: var(--text); }
+.radio-orden-estado:empty { margin-top: 0; }
 .radio-confirmar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .radio-confirmar-pregunta { font-size: 14px; font-weight: 600; color: var(--text); margin-right: 4px; }
-.radio-btn--terminar { color: var(--amber); border-color: var(--amber-dim); }
-.radio-btn--terminar:hover:not(:disabled) { background: var(--amber-dim); border-color: var(--amber-dim); }
+/* 1.46.0 (R2): «Terminar radio» en gris neutro (terminar no es un error; el ámbar queda para los rechazos). */
+.radio-btn--terminar { color: var(--text); }
+
+/* 1.46.0 (R2) · La vista de QUIEN TRANSMITE (RadioAnfitrion.jsx). En escritorio usa el ancho (antes 640 px pegados a
+   la izquierda): dos columnas, a la izquierda el código, lo que suena y la fila; a la derecha quién escucha, lo que
+   pasó y «Terminar radio». Con la cola abierta (roba --queue-w) o con poco ancho, una sola columna. En el teléfono,
+   pestañas Radio / Fila / Gente (una a la vez). Lila para lo activo; nada de verde ni rojo. */
+.radio--anfitrion, .radio--oyente { max-width: 1120px; }
+.radio--anfitrion > .radio-card, .radio--oyente > .radio-card { max-width: 640px; }   /* «Unirse con código» no se estira */
+/* V3: la columna de lo que suena, más ancha (1.45 : 1, la proporción de la maqueta) para la portada grande. */
+.radio-transmite-cols { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); gap: 0 20px; align-items: start; }
+.radio-transmite-col { min-width: 0; }
+.radio-transmite .radio-card { margin-bottom: 16px; }
+/* 1.46.1 (V2) · El ENCABEZADO VIVO de quien transmite: «Tu radio» con «En vivo», las caras y cuántos escuchan, el código
+   chico (monoespaciado, en dos bloques) con dos botones de ícono, y «Terminar radio» arriba a la derecha, discreto
+   (gris: terminar no es un error). El tinte lila es el de lo vivo. En el teléfono va arriba de las pestañas. */
+.radio-hero {
+  background: linear-gradient(120deg, rgba(167, 139, 250, .14), rgba(167, 139, 250, .03) 60%), var(--surface);
+  padding: 18px 20px;
+}
+.radio-hero-cabeza { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; }
+.radio-hero-titulo {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-width: 0;
+  font-size: 26px; font-weight: 700; line-height: 1.15; color: var(--text);
+}
+.radio-hero-titulo .radio-en-vivo { font-size: 12.5px; line-height: 1.5; }
+.radio-transmite .radio-hero .radio-terminar { flex: none; margin: 0; padding: 0; border: 0; }
+.radio-hero-sub {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 12px;
+  font-size: 13.5px; color: var(--text-time);
+}
+.radio-hero-caras .radio-avatar { width: 26px; height: 26px; font-size: 11px; }
+.radio-hero-codigo { display: inline-flex; align-items: center; gap: 8px; }
+.radio-hero-rotulo { color: var(--text-muted); }
+.radio-hero-caja {
+  display: inline-flex; align-items: center; gap: 2px; padding: 2px 2px 2px 10px;
+  background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius);
+}
+.radio-codigo--chico { display: inline-flex; gap: .45em; margin-right: 4px; font-size: 18px; line-height: 1; letter-spacing: .12em; }
+.radio-icono { flex: none; }
+.radio-btn--icono { min-width: 36px; min-height: 36px; padding: 0; background: transparent; border-color: transparent; color: var(--text-time); }
+.radio-btn--icono:hover:not(:disabled) { color: var(--text); }
+.radio-btn--discreto { gap: 8px; min-height: 40px; padding: 0 14px; font-size: 13.5px; }
+/* 1.46.1 (V3) · «Suena ahora» es lo principal, en las DOS caras: portada de 220 px (240 en el teléfono), título de
+   28 px (22 en el teléfono), «La pidió X» como píldora lila y los controles con ícono + texto, en UNA línea cada uno. */
+.radio-ahora { display: flex; align-items: flex-start; gap: 22px; }
+.radio-ahora .radio-card-title { margin-bottom: 6px; }
+.radio-ahora .radio-portada { width: 220px; height: 220px; border-radius: 14px; }
+.radio-ahora .radio-portada-glifo { font-size: 56px; }
+.radio-portada {
+  flex: none; display: grid; place-items: center; width: 136px; height: 136px; overflow: hidden;
+  border-radius: 12px; background: var(--surface-2); border: 1px solid var(--border);
+}
+.radio-portada img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.radio-portada-glifo { font-size: 30px; color: var(--text-muted); }
+.radio-portada--chica { width: 40px; height: 40px; border-radius: 6px; }
+.radio-portada--chica .radio-portada-glifo { font-size: 15px; }
+.radio-ahora-datos { flex: 1 1 auto; min-width: 0; }
+.radio-ahora-cancion { margin-top: 2px; font-size: 28px; font-weight: 700; line-height: 1.15; color: var(--text); overflow-wrap: anywhere; }
+.radio-ahora-artista { margin-top: 4px; font-size: 15px; color: var(--text-muted); overflow-wrap: anywhere; }
+.radio-ahora-pidio {
+  display: inline-block; margin-top: 10px; padding: 2px 10px; border-radius: 999px;
+  font-size: 12px; font-weight: 600; color: var(--accent); background: var(--accent-dim);
+}
+.radio-avance { margin-top: 12px; }
+.radio-avance-barra { height: 4px; border-radius: 2px; overflow: hidden; background: var(--surface-2); }
+.radio-avance-barra span { display: block; height: 100%; background: var(--accent); }
+.radio-avance-tiempos { display: flex; justify-content: space-between; margin-top: 4px; font-size: 11.5px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.radio-ahora-controles { margin-top: 18px; }
+.radio-ahora-controles .radio-btn { gap: 8px; white-space: nowrap; }   /* el texto nunca se parte: antes baja el botón */
+/* Con poco ancho (dos columnas angostas o la cola abierta), la portada achica y deja lugar a los datos. */
+@media (min-width: 961px) and (max-width: 1280px) {
+  .radio-ahora .radio-portada { width: 168px; height: 168px; }
+}
+@media (min-width: 1281px) {
+  .layout--queue .radio-ahora .radio-portada { width: 168px; height: 168px; }
+}
+.radio-cola { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.radio-cola-item { display: flex; align-items: center; gap: 10px; min-height: 48px; min-width: 0; }
+.radio-cola-n { flex: none; width: 18px; text-align: right; font-size: 12px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.radio-cola-texto { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.radio-cola-titulo { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; color: var(--text); }
+.radio-cola-pidio { font-size: 12px; color: var(--text-muted); }
+.radio-btn--cola { flex: none; min-width: 44px; padding: 0 12px; font-size: 13px; }
+.radio-cola-vacia { margin-top: 0; }
+.radio-cola-luego { margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--border); font-size: 12.5px; color: var(--text-muted); }
+/* 1.46.1 (V6) · «Lo que pasó» agrupado (RadioEventos.jsx): el texto, «N veces» si se repitió seguido y cuándo, a la derecha. */
+.radio-eventos { list-style: none; margin: 0; padding: 0; }
+.radio-eventos li { display: flex; align-items: baseline; gap: 8px; padding: 6px 0; font-size: 13px; line-height: 1.45; color: var(--text); }
+.radio-eventos li:first-child { padding-top: 0; }
+.radio-eventos li + li { border-top: 1px solid var(--border); color: var(--text-muted); }
+.radio-suceso { min-width: 0; overflow-wrap: anywhere; }
+.radio-veces {
+  flex: none; padding: 0 7px; border-radius: 999px; background: var(--surface-2);
+  font-size: 11px; font-weight: 700; color: var(--text-time); white-space: nowrap;
+}
+.radio-cuando { flex: none; margin-left: auto; font-size: 11.5px; color: var(--text-muted); white-space: nowrap; }
+/* En el teléfono, lo último en UNA línea (la pestaña Gente puede no estar a la vista); si no cabe, puntos suspensivos. */
+.radio-linea { display: flex; align-items: baseline; gap: 8px; margin: 0 2px 12px; font-size: 13px; line-height: 1.5; color: var(--text-time); }
+.radio-linea-texto { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.radio-transmite .radio-terminar { margin: 0 0 20px; padding-top: 0; border-top: 0; }
+/* La región viva de lo último que pasó es sólo para el lector (siempre montada y anunciando): a la vista está «Lo que
+   pasó» y, en el teléfono, la línea .radio-linea (1.46.1, V6). */
+.radio-transmite > .radio-evento {
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+}
+/* Pestañas del teléfono: botones de 44 px, la elegida en lila. */
+.radio-pestanas {
+  display: flex; gap: 4px; margin-bottom: 12px; padding: 4px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 999px;
+}
+.radio-pestana {
+  flex: 1 1 0; min-height: 44px; padding: 0 8px; border: 0; border-radius: 999px; background: transparent;
+  color: var(--text-muted); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer;
+}
+.radio-pestana--on { background: var(--accent-dim); color: var(--accent); }
+.radio-pestana:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.radio-pestana-n { font-weight: 500; }
+.radio-ver-fila {
+  display: flex; align-items: center; width: 100%; min-height: 48px; margin-bottom: 16px; padding: 0 16px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+  color: var(--text); font: inherit; font-size: 14px; font-weight: 600; text-align: left; cursor: pointer;
+}
+.radio-ver-fila::after { content: '›'; margin-left: auto; font-size: 18px; color: var(--text-muted); }
+.radio-ver-fila:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (max-width: 960px) {
+  .radio-transmite-cols { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 1280px) {
+  .layout--queue .radio-transmite-cols { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 700px) {
+  /* En el teléfono «Terminar radio» tiene que caber en la fila del título (arriba a la derecha, como en escritorio). */
+  .radio-hero { padding: 14px 12px; }
+  .radio-hero-cabeza { gap: 8px; }
+  .radio-transmite .radio-hero .radio-terminar--confirmando { flex: 1 1 100%; }   /* la pregunta, en su propia fila */
+  .radio-hero-titulo { gap: 6px; font-size: 20px; }
+  .radio-hero-titulo .radio-en-vivo { gap: 6px; padding: 2px 8px; font-size: 11.5px; }
+  .radio-btn--discreto { gap: 6px; padding: 0 10px; font-size: 13px; }
+  .radio-btn--discreto .radio-icono { width: 16px; height: 16px; }
+  .radio-hero-sub { gap: 8px 10px; margin-top: 10px; font-size: 13px; }
+  .radio-btn--icono { min-width: 44px; min-height: 44px; }          /* toque cómodo en el teléfono */
+  .radio-transmite .radio-hero .radio-terminar .radio-btn--discreto { width: auto; min-height: 44px; }
+  .radio-ahora { flex-direction: column; align-items: stretch; }
+  .radio-ahora .radio-portada { width: 240px; height: 240px; align-self: center; margin-bottom: 4px; }
+  .radio-ahora-cancion { font-size: 22px; line-height: 1.2; }
+  .radio-ahora-controles .radio-btn { flex: 1 1 140px; padding: 0 12px; }
+  .radio-transmite .radio-terminar .radio-btn { width: 100%; }
+  .radio-transmite .radio-confirmar .radio-btn { flex: 1 1 120px; width: auto; }
+}
+
+@media (max-width: 420px) {
+  .radio-ahora-controles .radio-icono { display: none; }   /* V3: a 390 px «Pausar para todos» no entra con ícono */
+}
+
+/* 1.46.0 (R3) · La vista de quien ESCUCHA (RadioOyente.jsx): usa las mismas columnas, pestañas y tarjetas que la de
+   quien transmite (.radio-transmite) y suma su cabecera «La radio de <nombre>» con «En vivo», cuántos escuchan y «Salir
+   de la radio», y «Después suena». Lila para lo vivo y las insignias; nada de verde ni rojo. */
+/* 1.46.1 (V4) · C7: la cabecera en UNA fila (avatar · quién y cuántos · «Salir»), con el tinte lila de lo vivo como el
+   encabezado de quien transmite. «Salir» es chico y con ícono, pero toca en 44 px y nunca baja de fila. */
+.radio-escucha-cabecera {
+  display: flex; align-items: center; gap: 14px; padding: 16px 20px;
+  background: linear-gradient(120deg, rgba(167, 139, 250, .14), rgba(167, 139, 250, .03) 60%), var(--surface);
+}
+.radio-escucha-quien { flex: 1 1 auto; min-width: 0; }
+.radio-escucha .radio-anfitrion-nombre { font-size: 26px; line-height: 1.15; }
+.radio-escucha-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 8px; font-size: 13.5px; color: var(--text-time); }
+.radio-escucha-cabecera .radio-terminar .radio-btn { min-height: 44px; }
+.radio-en-vivo {
+  display: inline-flex; align-items: center; gap: 7px; padding: 2px 10px; border-radius: 999px;
+  font-size: 12px; font-weight: 600; color: var(--accent); background: var(--accent-dim);
+}
+.radio-escucha-cabecera .radio-terminar { flex: none; margin: 0; padding: 0; border: 0; }
+.radio-despues .radio-card-title { margin-bottom: 8px; }
+.radio-persona--yo .radio-persona-nombre { font-weight: 600; }
+/* FIX-146: los avisos del oyente, fuera de las pestañas (siempre a la vista). Vacíos no ocupan lugar. */
+.radio-escucha-avisos { margin: 0 0 4px; }   /* sin :has (el Chrome viejo del HiBy no lo tiene) */
+.radio-escucha-avisos .radio-aviso-vivo, .radio-escucha-avisos .radio-orden-estado { margin-top: 0; }
+.radio-escucha-avisos .radio-btn--toca { margin: 0 0 8px; }
+/* 1.46.1 (V4) · C9: lo tuyo y lo de todos, separado. «Pausar para mí» va solo; quien modera suma, debajo, el grupo
+   rotulado «Para todos» con «Siguiente» y «Pausar la radio» lado a lado. Va en su PROPIA fila también en escritorio:
+   con la portada de 220 la columna de datos mide ~375 px y el grupo al lado de «Pausar para mí» (como en la maqueta, que
+   usaba botones de 36 px) no entra con botones de 44. Si un botón no entra al lado del otro, baja: el texto no se parte. */
+.radio-para-todos {
+  display: flex; flex: 1 1 100%; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px 10px;
+  border: 1px solid var(--border); border-radius: 10px;
+}
+.radio-para-todos-rotulo { flex: 1 1 100%; font-size: 12px; font-weight: 600; color: var(--text-muted); }
+.radio-para-todos .radio-btn { flex: 1 1 auto; padding: 0 14px; }
+@media (max-width: 700px) {
+  /* En el teléfono la fila sigue siendo una: lo que se parte es el nombre, no «Salir». */
+  .radio-escucha-cabecera { align-items: flex-start; gap: 10px; padding: 12px 14px; }
+  .radio-escucha .radio-anfitrion-nombre { font-size: 18px; line-height: 1.25; }
+  .radio-escucha .radio-anfitrion-texto { white-space: normal; overflow-wrap: anywhere; }
+  .radio-escucha-sub { gap: 6px 8px; margin-top: 6px; font-size: 12.5px; }
+  .radio-escucha-cabecera .radio-terminar .radio-btn { width: auto; gap: 6px; padding: 0 10px; font-size: 13px; }
+  .radio-escucha-cabecera .radio-terminar .radio-icono { width: 16px; height: 16px; }
+  /* «Pausar para mí» a lo ancho y, debajo, «Para todos». */
+  .radio-escucha .radio-ahora-controles > .radio-btn { flex: 1 1 100%; }
+  .radio-para-todos { padding: 8px; }
+  .radio-para-todos .radio-btn { padding: 0 10px; }
+}
+
+/* 1.46.0 (R3) · El chip de la radio en la barra (RadioChip.jsx): «Tu radio» / «En la radio de <nombre>»; tocarlo abre
+   Radio. En escritorio va al principio de las acciones; en el teléfono, como una línea chica bajo el artista (no tapa
+   ni mueve los botones del borde derecho). Trunca con … si el nombre es largo. */
+.radio-chip {
+  display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; padding: 3px 10px;
+  border: 1px solid rgba(167, 139, 250, .45); border-radius: 999px; background: var(--accent-dim);
+  color: #ddd6fe; font: inherit; font-size: 12px; font-weight: 600; line-height: 1.4; white-space: nowrap; cursor: pointer;
+  transition: background .15s;
+}
+.radio-chip:hover { background: rgba(167, 139, 250, .28); }
+.radio-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.radio-chip-punto { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+.radio-chip-texto { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.radio-chip--barra { flex: 0 1 auto; max-width: 240px; margin-right: 6px; }
+.radio-chip--mini { display: none; }
+@media (max-width: 700px) {
+  .radio-chip--barra { display: none; }
+  /* R4: en la barra pequeña hay ~100 px entre la portada y los botones: sin el punto y con menos relleno, para que
+     «Radio de <nombre>» entre entero con nombres cortos (los largos se cortan con …; el nombre entero va en el title). */
+  .radio-chip--mini { display: inline-flex; align-self: flex-start; margin-top: 3px; padding: 1px 6px; font-size: 10.5px; }
+  .radio-chip--mini .radio-chip-punto { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .radio-chip { transition: none; }
+}
+
+/* 1.46.0 (R4) · Unirse: el código en SEIS CASILLAS (RadioCasillas.jsx) y la ficha del enlace de invitación. Sin radio
+   (y en la ficha), dos columnas en escritorio: «Inicia tu radio» / la ficha a la izquierda, «Unirse con código» /
+   «¿Otro código?» a la derecha. Las casillas solo dibujan: encima va UN <input> invisible de 16 px (con menos, Safari
+   de iOS agranda la página al enfocar), que es el que escribe, pega y lee el lector. La casilla que sigue se marca en
+   lila con el foco; lo mal escrito y por qué no se pudo entrar, en ámbar. */
+.radio--inicio { max-width: 1120px; }
+.radio-dos { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 0 20px; align-items: start; }
+.radio-dos > * { min-width: 0; }
+@media (max-width: 960px) {
+  .radio-dos { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 1280px) {
+  .layout--queue .radio-dos { grid-template-columns: minmax(0, 1fr); }
+}
+.radio-casillas { position: relative; display: inline-flex; max-width: 100%; }
+.radio-casillas-input {
+  position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; border: 0;
+  opacity: 0; font-size: 16px; cursor: text;
+}
+.radio-casillas-input:disabled { cursor: not-allowed; }
+.radio-casillas-celdas { display: flex; gap: 6px; }
+.radio-casilla {
+  display: grid; place-items: center; width: 44px; height: 52px; border-radius: 10px;
+  background: var(--surface-2); border: 1px solid var(--border); color: var(--text);
+  font: 700 22px ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.radio-casilla:not(.radio-casilla--llena)::after { content: '·'; color: var(--text-muted); }
+.radio-casillas:focus-within .radio-casilla--cursor,
+.radio-casillas--llenas:focus-within .radio-casilla:last-child { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.radio-casillas--mal .radio-casilla { border-color: var(--amber); }
+.radio-casillas--off { opacity: .5; }
+.radio-unirse .radio-nota { margin-top: 10px; }
+.radio-unirse .radio-acciones { margin-top: 12px; }
+.radio-ficha { text-align: center; padding: 28px 18px; }
+.radio-ficha .radio-acciones { justify-content: center; margin-top: 14px; }
+.radio-codigo--casillas { display: flex; justify-content: center; gap: 6px; letter-spacing: normal; }
+.radio-codigo--casillas .radio-casilla { width: 48px; height: 58px; font-size: 26px; }
+.radio-ficha-lema { margin-top: 18px; font-size: 16px; font-weight: 700; color: var(--text); }
+.radio-ficha .radio-btn--escuchar { min-width: 160px; }
+@media (max-width: 700px) {
+  .radio-codigo--casillas .radio-casilla { width: 44px; height: 54px; font-size: 24px; }
+  .radio-ficha .radio-btn--escuchar { flex: 1 1 100%; }
+}
 /* Oyente: la ficha ("Escuchar") y la tarjeta de adentro. "Escuchar" y "Toca para escuchar" son los
    únicos botones con acento morado de la vista: son LA acción. El aviso de la radio va siempre
    montado (vacío sin texto): ámbar si es de red o de carga, neutro si es informativo, morado suave
@@ -393,7 +878,6 @@ button, input, select, textarea { font-family: inherit; }
 }
 @media (max-width: 700px) {
   .radio-acciones .radio-btn { flex: 1 1 140px; }
-  .radio-card--oyente .radio-terminar .radio-btn { width: 100%; }
 }
 @media (prefers-reduced-motion: reduce) {
   .radio-btn { transition: none; }
@@ -2701,6 +3185,21 @@ button, input, select, textarea { font-family: inherit; }
 
 .ctx-sep { height: 1px; margin: 5px 8px; background: rgba(255, 255, 255, .08); }
 
+/* 1.45.1 · Una LÍNEA, no una acción: quien escucha una radio ve dónde está en lugar de las acciones de
+   cola, que se perdían. Texto apagado, sin hover ni puntero: no hay nada que tocar. El ámbar del icono
+   es el de "info" (.tone-info). */
+.ctx-info {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  font-size: 13px;
+  color: var(--text-muted);
+  cursor: default;
+  user-select: none;
+}
+.ctx-info svg { flex: none; color: var(--amber); }
+
 /* ── Selector de playlists dentro del propio menú (fase D) ────────────────────
    El menú no abre un submenú lateral ni un modal: cambia su contenido EN EL MISMO SITIO y
    se ensancha al ancho del popover del "+" (288px), cuyas clases .ptp-list/.ptp-item/.ptp-new
@@ -2854,6 +3353,8 @@ button, input, select, textarea { font-family: inherit; }
     box-shadow: 0 0 20px rgba(var(--t), .38);
   }
   .ctx-tile:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  /* 1.45.1 · La línea de "Estás en la radio de…" en la cuadrícula: ocupa la fila entera, es texto. */
+  .ctx-info--tile { grid-column: 1 / -1; padding: 2px 4px; }
 
   /* Sub-selector de playlists. NO hacía falta resolver nada nuevo: ya en desktop es un PANEL EN
      EL MISMO SITIO (la caja cambia de contenido), no un flyout lateral — ver el comentario de
@@ -3547,6 +4048,19 @@ button, input, select, textarea { font-family: inherit; }
 }
 .ctrl-btn.ctrl-prev:active { transform: scale(.88) translateX(-2px); }
 .ctrl-btn.ctrl-next:active { transform: scale(.88) translateX(2px); }
+
+/* 1.45.2 · Anterior/Siguiente en una radio (RadioPasos.jsx), en la barra, el expandido y la mini-barra.
+   Bloqueado: apagado y sin hover ni movimiento, pero ENFOCABLE (aria-disabled, no disabled) para que el lector
+   diga por qué; (0,3,0) le gana al :hover/:active de cada botón (0,2,0), también a los de la mini-barra.
+   El foco visible es solo de estos botones: fuera de una radio la barra queda como estaba. */
+.radio-paso--bloqueado { opacity: .35; cursor: not-allowed; }
+.ctrl-btn.radio-paso--bloqueado:hover, .ctrl-btn.radio-paso--bloqueado:active,
+.exp-btn.radio-paso--bloqueado:hover, .exp-btn.radio-paso--bloqueado:active,
+.mini-btn.radio-paso--bloqueado:hover, .mini-btn.radio-paso--bloqueado:active {
+  color: var(--text-muted); background: none; transform: none; filter: none; box-shadow: none;
+}
+.radio-paso--radio[aria-busy="true"], .radio-paso--radio[aria-disabled="true"] { opacity: .6; }
+.radio-paso:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* Transición play↔pause en la barra: mismo patrón que el expandido (key + scale-in
    reusando @keyframes exp-icon-swap). */

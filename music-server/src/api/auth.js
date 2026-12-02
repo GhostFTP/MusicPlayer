@@ -1,11 +1,11 @@
 import { Router } from 'express';
 import bcrypt from 'bcrypt';
 import db from '../db/database.js';
-import { signToken } from '../auth/jwt.js';
+import { cuentaExiste, signToken, verifyToken } from '../auth/jwt.js';
 import { verifyCfAccess, cfAccessEnabled } from '../auth/cloudflare.js';
 import { googleEnabled, verifyGoogle } from '../auth/google.js';
 import { ipDeCloudflare, limiteDeFallos, limitePorIp } from '../auth/rate-limit.js';
-import { CONFLICTO_IDENTIDAD, UserError, findByEmailOrLegacy, hashInservible, leerMe } from '../users/service.js';
+import { CONFLICTO_IDENTIDAD, MAX_EMAIL, UserError, findByEmailOrLegacy, hashInservible, leerMe } from '../users/service.js';
 import { handle } from './handle.js';
 
 const router = Router();
@@ -128,18 +128,35 @@ function bloquear(res, segundos) {
   return res.status(429).json({ error: MENSAJE_BLOQUEO });
 }
 
-router.post('/login', async (req, res) => {
-  const { username, password } = req.body ?? {};
-  const ident = String(username ?? '').trim();
+// QUÉ ES UN DATO MAL FORMADO (1.46.2): lo que no es texto, está vacío o es demasiado largo. Va
+// con 400 y NUNCA llega a bcrypt: bcrypt.compare(123, hash) RECHAZA, y String({ toString: 1 })
+// LANZA. En una ruta async sin catch eso era una promesa sin dueño que tumbaba el proceso, y
+// alcanzaba con una petición sin sesión. El cuerpo es el de siempre, a propósito: no dice qué
+// parte está mal.
+//
+// Los topes son holgados para no dejar afuera a nadie que hoy entra: el nombre es a lo sumo un
+// correo, y la contraseña pasa de los 72 bytes que bcrypt mira por si una cuenta vieja tiene
+// una más larga (se compara truncada, como siempre).
+const MAX_PASSWORD_LOGIN = 1024;
+const datosDeLogin = (body) => {
+  const { username, password } = body ?? {};
+  if (typeof username !== 'string' || typeof password !== 'string') return null;
+  const ident = username.trim();
+  if (!ident || ident.length > MAX_EMAIL) return null;
+  if (!password || password.length > MAX_PASSWORD_LOGIN) return null;
+  return { ident, password };
+};
 
+// Con `handle` para que cualquier OTRO error (la base) sea un 500 y no una caída.
+router.post('/login', handle(async (req, res) => {
   const ip = ipDeCloudflare(req);
   if (!ip) avisarSinIp();
   const esperaIp = ip ? fallosPorIp.bloqueado(ip) : 0;
   if (esperaIp) return bloquear(res, esperaIp);
 
-  // Sin uno de los dos no hay nada que comparar, y bcrypt.compare(undefined, hash)
-  // RECHAZA: en una ruta async eso es una promesa sin dueño, no un 401.
-  if (!ident || !password) return res.status(401).json({ error: 'Invalid credentials' });
+  const datos = datosDeLogin(req.body);
+  if (!datos) return res.status(400).json({ error: 'Invalid credentials' });
+  const { ident, password } = datos;
 
   // Columnas NOMBRADAS y no `*`: el login no necesita más, y así ni el hash ni la copia
   // cifrada de la contraseña (password_view, 1.23.0) andan sueltos por esta ruta.
@@ -165,13 +182,17 @@ router.post('/login', async (req, res) => {
   if (ip) fallosPorIp.acierto(ip);
   fallosPorCuenta.acierto(cuenta);
   res.json({ token: signToken({ id: user.id, username: user.username }) });
-});
+}));
 
 // Auto-login vía Cloudflare Access. El frontend lo llama al cargar: si la
 // petición trae una identidad CF válida (JWT firmado por Cloudflare), canjea
 // esa identidad por el JWT normal de la app. Si no, responde 401 y el frontend
 // cae al formulario usuario/contraseña (caso red local sin Cloudflare).
-router.post('/cf', async (req, res) => {
+//
+// Con `handle` (1.46.2) porque upsertUserByEmail ESCRIBE: un error de la base ahí —ocupada por
+// el escáner, o dos primeros logins a la vez del mismo correo, que chocan en el UNIQUE— era una
+// promesa rechazada sin dueño y tumbaba el proceso entero. Ahora es un 500 y se puede reintentar.
+router.post('/cf', handle(async (req, res) => {
   const identity = await verifyCfAccess(req);
   if (!identity) return res.status(401).json({ error: 'No Cloudflare identity' });
 
@@ -184,7 +205,7 @@ router.post('/cf', async (req, res) => {
   if (!user) return res.status(409).json({ error: CONFLICTO_IDENTIDAD });
 
   res.json({ token: signToken({ id: user.id, username: user.username }) });
-});
+}));
 
 // ---- Login con Google desde la app ----
 //
@@ -255,6 +276,56 @@ const limiteGoogle = limitePorIp({
 });
 
 router.post('/google', limiteGoogle, crearLoginGoogle({ verificar: verifyGoogle, habilitado: googleEnabled }));
+
+// ---- Renovar la sesión (S1) ----
+//
+// Con un token VÁLIDO y sin vencer devuelve uno nuevo de 90 días (auth/jwt.js) y el `me` de
+// GET /api/me, la misma respuesta que /google. La app lo llama cuando al suyo le quedan menos
+// de 60 días; así nadie vuelve a ver el login mientras abra la app al menos una vez cada 90.
+//
+// SOLO EL HEADER `Authorization: Bearer`, NUNCA `?token=`, y por eso no usa authMiddleware,
+// que acepta los dos. El query existe para `<img>` y `<audio>`, que no mandan headers; acá no
+// hace falta, y un token en la URL termina en logs y en el historial del navegador justo en
+// la ruta que fabrica tokens nuevos.
+//
+// El token nuevo se arma desde la BASE (`leerMe`), no desde el viejo: quien se renombró sale
+// con el nombre de hoy, y nada del payload viejo (ni su `exp`) se copia.
+//
+// Los tres 401, que para quien llama son lo mismo —volver a entrar—:
+//   · sin header Bearer;
+//   · token inválido o VENCIDO: renovar no resucita una sesión muerta. Si se pudiera, un
+//     token robado de hace un año valdría para siempre;
+//   · cuenta borrada (cuentaExiste, como los dos porteros de auth/jwt.js), o borrada entre
+//     esa lectura y leerMe.
+export function renovarSesion(req, res) {
+  const header = req.headers.authorization ?? '';
+  const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
+  if (!token) return res.status(401).json({ error: 'No token' });
+
+  let payload;
+  try {
+    payload = verifyToken(token);
+  } catch {
+    return res.status(401).json({ error: 'Invalid token' });
+  }
+
+  const me = cuentaExiste(payload?.id) ? leerMe(payload.id) : null;
+  if (!me) return res.status(401).json({ error: 'User not found' });
+
+  res.json({ token: signToken({ id: me.id, username: me.username }), me });
+}
+
+// El mismo límite que /google, 10 por IP cada 15 minutos, y por lo mismo: cuenta todas las
+// peticiones, las que salen bien también. Una app sana renueva una vez cada ~30 días; diez
+// en un cuarto de hora es un cliente en bucle o alguien probando tokens. Se aplica ANTES de
+// verificar, así que el 429 sale igual para un token bueno y uno malo.
+const limiteRenovar = limitePorIp({
+  max: 10,
+  ventanaMs: 15 * 60 * 1000,
+  mensaje: 'Demasiados intentos. Espera unos minutos y vuelve a probar.',
+});
+
+router.post('/renovar', limiteRenovar, renovarSesion);
 
 // Config PÚBLICA del login: SIN auth middleware (este router es público — es la pantalla
 // de login, el usuario aún no tiene token; gatearlo sería un catch-22). Solo expone si el

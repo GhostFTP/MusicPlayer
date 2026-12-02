@@ -3,6 +3,232 @@
 Novedades destacables de **SonoraRev**. El formato sigue
 [Keep a Changelog](https://keepachangelog.com/es/1.1.0/).
 
+## [1.46.2] - 2026-12-02
+
+### Corregido
+- **Ya no dice «Esta canción cambió en la biblioteca» cuando no es cierto.** Si agregabas una canción a una
+  playlist o a «Mis favoritos» justo mientras se actualizaba la biblioteca, salía ese aviso aunque la canción
+  seguía igual, y no se agregaba. Ahora la web espera un momento y la agrega sola, sin avisarte nada. Si aun
+  así no puede, te dice «No se pudo agregar a la playlist.» y puedes volver a intentarlo.
+- **Las escuchas ya no se pierden.** Lo que escuchabas mientras se actualizaba la biblioteca podía no quedar
+  guardado, y faltaba en lo más escuchado y en tu Resumen del año. Ahora la web y la app lo guardan y lo
+  vuelven a mandar hasta que entra, sin contar nada dos veces.
+- **Lo que agregas en la app sin conexión ya no se pierde.** Si guardabas favoritos o agregabas canciones a una
+  playlist sin señal, y la app los mandaba justo mientras se actualizaba la biblioteca, algunos se daban por
+  perdidos («no se encontraron») aunque las canciones existían. Ahora la app los conserva y los vuelve a mandar.
+- **Las canciones nuevas ya no se quedan fuera.** Si alguien estaba usando SonoraRev mientras se actualizaba la
+  biblioteca, algunas canciones nuevas podían no aparecer hasta la siguiente actualización. Ahora entran todas.
+- **El servidor es más estable.** Ciertos datos raros al iniciar sesión, al entrar con Google por primera vez o
+  al pedir una carátula podían reiniciar el servidor, y se cortaban la música y las radios de todos. Ya no pasa.
+
+## [1.46.1] - 2026-12-01
+
+### Mejorado
+- **El apartado Radio se ve más claro.** Es la misma radio, mejor acomodada: lo importante queda arriba y a la
+  vista, en la computadora y en el teléfono.
+- **Todo lo de tu radio, arriba.** Si transmites, el primer recuadro dice que estás en vivo y muestra las caras
+  de quienes te escuchan, cuántos son y tu código, ahora más chico, con un botón para copiarlo y otro para copiar
+  el enlace. Ahí mismo está «Terminar radio», que sigue preguntando antes de cerrarla.
+- **Lo que suena, en grande.** La portada y el título de la canción ahora se ven grandes, tanto si transmites
+  como si escuchas, con sus botones debajo.
+- **Si escuchas, una cabecera más corta.** «La radio de …», «En vivo», cuántos escuchan y «Salir» van juntos
+  en una sola línea, sin empujar lo demás hacia abajo.
+- **Si moderas, tus botones quedan claros.** «Pausar para mí» va aparte, y lo que cambia la radio de todos
+  («Siguiente» y «Pausar la radio») va junto, debajo de «Para todos».
+- **«Quién escucha», más compacto.** Si transmites, el título ya dice cuántos son y caben más personas a la
+  vista, con «Hacer moderador» y «Quitar rol» como botones discretos.
+- **«Lo que pasó» ya no se llena de lo mismo.** Si alguien hace lo mismo varias veces seguidas, sale una sola
+  línea con «5 veces», y cada línea dice hace cuánto pasó: «ahora», «hace 3 min», «hace 2 h».
+- **En el teléfono, los avisos ocupan una sola línea.** Debajo de las pestañas ves lo último que pasó en la
+  radio y hace cuánto, sin quitarle espacio a lo demás.
+- **Textos más claros.** Cuando alguien pide una canción, ahora dice «Sonia pidió …» en lugar de «Sonia puso … a
+  continuación»; si la pides tú, «Pediste …».
+
+### Corregido
+- **La pestaña Gente y la cabecera ya cuentan lo mismo.** En el teléfono, si escuchabas una radio, la pestaña
+  Gente decía una persona más que la cabecera. Ahora las dos dicen cuántos escuchan, contigo incluido.
+- **Ya no aparece «Unirse» mientras escuchas.** Si ya estabas en una radio, la tarjeta para unirse a otra seguía
+  ahí sin hacer falta.
+
+## [1.46.0] - 2026-11-25
+
+### Nuevo
+- **Inicia una radio eligiendo qué suena.** En Radio, «Inicia tu radio» ahora te deja elegir: lo que estás
+  escuchando, un mix de toda tu biblioteca, una de tus playlists, un álbum, un género o un año. Ya no hace
+  falta tener algo sonando antes. Si la radio no se pudo abrir, lo que elegiste sigue sonando solo para ti y
+  puedes volver a intentarlo con «Reintentar».
+- **La radio, siempre a la vista.** Mientras estás en una radio, la barra del reproductor muestra «Tu radio»
+  si la transmites, o «Radio de …» con el nombre de quien la transmite si la escuchas. Al tocarlo vuelves al
+  apartado Radio. En el teléfono también aparece, en la barra pequeña, sin tapar los botones.
+
+### Mejorado
+- **El apartado Radio, renovado para quien transmite.** El código de tu radio se ve grande y partido en
+  dos, fácil de dictar en voz alta, con «Copiar código» y «Copiar enlace». Ves lo que suena con su portada
+  y cuánto lleva, y desde ahí puedes «Pausar para todos» o pasar a la «Siguiente». Debajo está la fila: las
+  canciones que pidieron quienes moderan, en el orden en que van a sonar, con quién pidió cada una y
+  «Quitar»; después sigue tu música. También ves quién te escucha (ya no te cuenta a ti), con «Hacer
+  moderador» y «Quitar rol», y lo que pasó en la radio. En la computadora todo se reparte en dos columnas
+  y aprovecha la pantalla; en el teléfono va en pestañas: Radio, Fila y Gente.
+- **Terminar la radio pregunta antes.** «Terminar radio» te pide confirmar y te dice a cuántas personas se
+  les va a cerrar.
+- **El apartado Radio, renovado para quien escucha.** Arriba dice «La radio de …», que está en vivo y
+  cuántos escuchan contigo, con «Salir de la radio» a la mano. Ves lo que suena con su portada, quién la
+  pidió y cuánto lleva, lo que suena después, quién está en la radio (quién transmite, quién modera y tú) y
+  lo que pasó. «Pausar para mí» te pausa solo a ti; para volver al vivo, «Volver al vivo». Si moderas, ahí
+  mismo tienes «Siguiente» y «Pausar la radio». En el teléfono va en pestañas: Radio y Gente.
+- **Unirse es más fácil.** El código se escribe en seis casillas, en mayúsculas solas, y puedes pegar el
+  mensaje entero que te mandaron: se queda solo el código. «Unirse» te mete directo a la radio, y si no se
+  puede (el código no existe, la radio ya terminó o está llena) te lo dice ahí mismo.
+- **Los enlaces de invitación se entienden mejor.** Si abres el enlace de una radio, ves «Te invitaron a
+  escuchar», el código grande y «Escuchar». Si traes otro código, al lado puedes escribirlo.
+- **Menos tarjetas que estorban.** Mientras escuchas una radio ya no aparece «Tu radio» apagada, y mientras
+  transmites ya no aparece «Unirse con código».
+
+### Para tener en cuenta
+- Si eliges algo distinto de «Lo que estoy escuchando» para tu radio, eso reemplaza tu cola, y al terminar
+  la radio no vuelve. La radio te lo avisa antes de empezar.
+- Al escuchar la radio de alguien, tu cola se guarda y vuelve al salir, como hasta ahora.
+- En la fila solo están las canciones que piden quienes moderan (y las que tú pones «a continuación»).
+  Quien solo escucha todavía no puede pedir canciones.
+- «La pidió …» aparece para lo que se pidió mientras estabas en la radio; si entras después, puede no
+  aparecer.
+- Si alguien no puede moderar (por ejemplo, porque escucha desde la app de iPhone), sale «Solo escucha»
+  después de intentar nombrarlo.
+- En la barra pequeña del teléfono hay poco espacio: si el nombre de quien transmite es largo, se corta
+  con «…».
+
+## [1.45.2] - 2026-11-25
+
+### Nuevo
+- **Si moderas una radio, puedes pasar a la siguiente canción desde el reproductor.** El botón
+  «Siguiente» de la barra de abajo, de la pantalla de reproducción y de la barra pequeña del teléfono,
+  deslizar la carátula hacia la izquierda y el «siguiente» de la pantalla bloqueada, los auriculares o el
+  auto ahora cambian la canción para todos los que escuchan, igual que «Siguiente canción de la radio».
+  «Anterior» no hace nada, porque la radio no tiene anterior.
+
+### Corregido
+- **Si solo escuchas la radio, «Anterior» y «Siguiente» ya no te cambian la canción por unos segundos.**
+  Antes saltaban a otra canción y a los pocos segundos volvías a la de la radio. Ahora, en el reproductor
+  están apagados y, si pasas el puntero por encima o usas un lector de pantalla, dicen «Estás en la radio
+  de …». Deslizar la carátula ya no la mueve, y en la pantalla bloqueada, los auriculares o el auto esos
+  dos botones desaparecen o dejan de hacer algo, según lo que permita cada aparato.
+
+## [1.45.1] - 2026-11-24
+
+### Corregido
+- **En la radio, los menús ya no prometen lo que no pueden hacer.** Si escuchas la radio de otra
+  persona, «Reproducir a continuación» y «Agregar a la cola» decían que la música quedaba en tu cola,
+  pero se perdía en cuanto cambiaba la canción de la radio. Pasaba en los menús de una canción, un álbum,
+  un artista, un género, un año y un video, y también al arrastrar algo a la cola. Ahora, en su lugar,
+  los menús dicen «Estás en la radio de …», con el nombre de quien transmite, y al arrastrar sale ese
+  mismo aviso. Si moderas la radio, también ves esa línea, salvo en el menú de una canción, donde sigues
+  teniendo «En la radio» como hasta ahora.
+- **Si pones otra canción mientras escuchas la radio, te dice por qué vuelves.** Si tocas otra canción,
+  o pasas a la siguiente con los botones del reproductor, a los pocos segundos regresas a lo que suena en
+  la radio. Ahora un aviso te lo dice: «Volviste a la radio de …», y te recuerda que para escuchar otra
+  cosa tienes que salir de la radio. Sale como mucho una vez cada 30 segundos, y no cuando la radio
+  cambia de canción por su cuenta.
+
+## [1.45.0] - 2026-11-23
+
+### Nuevo
+- **Moderar la radio.** Si transmites una radio, puedes elegir hasta 3 personas de las que te están
+  escuchando para que te ayuden a llevarla: en tu tarjeta de la radio, junto a cada oyente, aparece
+  «Hacer moderador». Quien modera puede pasar a la siguiente canción, pausar y seguir desde su vista
+  de Radio, y desde el menú de cualquier canción, «En la radio» → «Poner a continuación» o «Poner
+  ahora».
+- **Todos ven quién hizo qué.** Cuando alguien que modera pausa, salta o pone una canción, todos los
+  que escuchan ven quién fue. Si te nombran moderador, o dejas de serlo, te llega un aviso.
+- **Las canciones pedidas suenan en el orden en que llegaron.** Si quienes moderan ponen varias
+  canciones «a continuación», suena primero la que se pidió primero, como en una fila. Cada persona
+  puede tener hasta 3 canciones esperando su turno.
+
+### Cambiado
+- **El aleatorio se ve en la cola.** Al encender el aleatorio, la cola se revuelve de verdad: lo que
+  ves en ella es lo que va a sonar, en ese orden. «Anterior» regresa a la canción que acaba de sonar,
+  y si repites toda la cola, la siguiente vuelta repite el mismo orden. Al apagarlo, la cola vuelve a su
+  orden y lo que agregaste mientras tanto queda al final.
+- **«Reproducir» toca la lista en orden.** El botón «▶ Reproducir» de un álbum, un género o una
+  playlist, y «Reproducir álbum», «Reproducir todo», «Reproducir género» y «Reproducir año» del menú,
+  apagan el aleatorio si estaba encendido. Para revolver, usa «Mix aleatorio», o toca una canción con
+  el aleatorio encendido: suena esa y el resto va revuelto detrás.
+
+### Para tener en cuenta
+- En tu propio reproductor, «Reproducir a continuación» sigue como siempre: la última que pones es la
+  primera que suena. La fila por orden de llegada es solo para lo que piden quienes moderan la radio.
+- Si alguien que modera ya tiene 3 canciones esperando, la siguiente que pida no entra; por ahora solo
+  se entera porque, al rato, le aparece «No se aplicó».
+- La app de iPhone todavía no modera: si transmites desde ahí, nadie puede moderar tu radio; si
+  escuchas desde ahí, te unes igual, pero no te pueden nombrar moderador.
+- Moderar funciona mientras el reproductor de quien transmite siga abierto. Si cierra la pestaña, la
+  radio se cierra al momento, siempre que el navegador alcance a avisar; si apaga la compu o se queda
+  sin conexión, se cierra a los 5 minutos, como hasta ahora.
+- Como siempre, al actualizar el servidor se cierran las radios abiertas.
+
+## [1.44.1] - 2026-11-22
+
+### Corregido
+- **Abrir Artistas ya no deja al servidor «pensando».** Antes, al entrar a la vista Artistas, el
+  servidor se quedaba ocupado unos instantes armando la lista, y lo demás que se le pidiera en ese
+  momento, tuyo o de otra persona, tenía que esperar. Ahora la lista de artistas se arma mucho más
+  rápido.
+
+## [1.44.0] - 2026-11-20
+
+### Nuevo
+- **Estado del servidor en Ajustes.** Hay una tarjeta nueva, «Servidor», que dice si el servidor
+  funciona con normalidad, va lento o tiene problemas, qué versión tiene, desde cuándo está
+  encendido y hace cuánto se actualizó el dato. Se revisa sola cada 30 segundos mientras la tienes
+  a la vista. Mide solo el servidor, no tu conexión: si no llega ninguna respuesta, dice «Sin
+  respuesta».
+- **«Copiar diagnóstico».** Un botón en la misma tarjeta copia ese estado como texto, listo para
+  pegarlo en un mensaje a quien te lo pida. Lleva la fecha, el estado, las versiones y el navegador
+  que usas; no lleva contraseñas, tu nombre ni tu correo. Si el navegador no deja copiar solo, el
+  texto aparece seleccionado para que lo copies a mano.
+
+### Para quien administra el servidor
+- **«Ver detalle (admin)»**, plegado debajo de la tarjeta, con una gráfica de cuánto se atrasó el
+  servidor en la última hora y su peor momento, la memoria que usa, el tamaño de la base de datos,
+  cuántas canciones tiene y cuándo fue el último escaneo, y cuántos errores hubo desde que arrancó.
+  Con el detalle abierto, «Copiar diagnóstico» lleva también esos números.
+
+### Para tener en cuenta
+- Los límites de «Va lento» y «Con problemas» son provisionales: se van a ajustar con lo que el
+  servidor mida en sus primeras semanas.
+
+## [1.43.1] - 2026-11-20
+
+### Corregido
+- **Agregar a una playlist ya no falla en silencio.** Si no se puede agregar una canción desde el
+  botón «+» del reproductor o desde el menú de una canción, ahora aparece un aviso que dice por qué:
+  «Esta canción cambió en la biblioteca. Recarga la página para agregarla.» (la canción se movió o
+  se renombró en el servidor mientras la página estaba abierta), «Esa playlist ya no existe.» (y la
+  lista se actualiza) o «No se pudo agregar a la playlist.». Antes el «+» no decía nada y dejaba un
+  error en la consola.
+- **El corazón de «Mis favoritos»** da ese mismo aviso cuando la canción cambió en la biblioteca, y
+  ya no confunde ese caso con que borraron la playlist: no la vuelve a buscar ni repite el envío.
+- **Crear una playlist con una canción ya no deja el nombre puesto si falla a medias.** Si la
+  playlist se crea pero no se puede agregar la canción, aparece el mismo aviso, el formulario se
+  limpia y la playlist nueva (vacía) sale en la lista, para no crearla dos veces con el mismo nombre.
+
+## [1.43.0] - 2026-11-14
+
+### Nuevo
+- **La sesión se renueva.** `POST /api/auth/renovar`: con una sesión vigente devuelve una nueva
+  de 90 días y tus datos (`{ token, me }`, como el login con Google). La app la va a pedir
+  cuando a la suya le queden menos de 60 días: mientras la abras al menos una vez cada tres
+  meses, no vuelves a ver el login. (La app necesita su propio cambio, aparte.)
+
+### Cambiado
+- **La sesión dura 90 días en vez de 7**, al entrar con contraseña, con Google (en la app y en
+  la web) y al cambiar tu nombre o tu contraseña. Las sesiones de 7 días que ya estaban abiertas
+  siguen valiendo hasta su fecha. En la web no cambia nada más: sus sesiones nuevas también
+  duran 90 días.
+
+### Para tener en cuenta
+- Una sesión robada sigue viva mientras alguien la renueve; se corta borrando la cuenta o
+  rotando `JWT_SECRET`, que cierra la sesión de todos.
+
 ## [1.42.0] - 2026-11-04
 
 ### Nuevo

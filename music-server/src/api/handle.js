@@ -1,4 +1,5 @@
 import { UserError } from '../users/service.js';
+import { contarBusy } from '../estado/contadores.js';
 
 // Traduce un UserError a su respuesta HTTP, y todo lo demás a un 500 genérico.
 //
@@ -16,8 +17,12 @@ export function handle(fn) {
     try {
       await fn(req, res);
     } catch (e) {
-      if (e instanceof UserError) return res.status(e.status).json({ error: e.message });
+      if (e instanceof UserError && !res.headersSent) return res.status(e.status).json({ error: e.message });
+      contarBusy(e);   // solo cuenta (estado/contadores.js); la respuesta sigue igual
       console.error('[api]', e);
+      // Si la respuesta ya salió no hay estado que cambiar: `res.status().json()` LANZARÍA acá, en el
+      // catch, y eso sí sería una promesa sin dueño. Se corta esta conexión, como en el stream.
+      if (res.headersSent) return res.destroy();
       res.status(500).json({ error: 'Internal error' });
     }
   };

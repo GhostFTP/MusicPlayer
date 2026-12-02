@@ -1,6 +1,8 @@
 import { Router } from 'express';
 import db from '../db/database.js';
 import { authMiddleware } from '../auth/jwt.js';
+import { esBusy } from '../estado/contadores.js';
+import { reintentarSiOcupada } from '../estado/ocupada.js';
 
 const router = Router();
 router.use(authMiddleware);
@@ -20,7 +22,16 @@ const MAX_LIMIT = 200;
 // tenga acumulado, así que el caso normal es "una" y el caso del auto sin señal es
 // "ochenta" — y son la misma petición. (Diseñado bulk desde el día uno; el alta de
 // canciones en playlists nació singular y costó un frente entero corregirlo.)
-router.post('/', (req, res) => {
+//
+// BASE OCUPADA (1.46.2): se reintenta sin bloquear y, si no se suelta, 500 (estado/ocupada.js).
+// Hasta la 1.46.1 cada fila que chocaba con el escáner salía como `skipped` en un 201, y como
+// la app y el web vacían su bandeja con cualquier 2xx, esas escuchas se perdían. Con 500 las
+// conservan y las vuelven a mandar, y `client_id` evita que cuenten doble.
+router.post('/', (req, res, next) => {
+  reintentarSiOcupada(() => guardarEscuchas(req, res), res).catch(next);
+});
+
+function guardarEscuchas(req, res) {
   const body = req.body ?? {};
   const list = Array.isArray(body.plays) ? body.plays : null;
   if (!list) return res.status(400).json({ error: 'plays[] required' });
@@ -51,7 +62,10 @@ router.post('/', (req, res) => {
         // changes === 0 → el client_id ya estaba: es un reintento de algo que ya
         // habíamos guardado, no un error.
         if (r.changes) added++; else already++;
-      } catch {
+      } catch (e) {
+        // Base ocupada: no es de ESTA fila, así que corta el lote ENTERO (lo deshace el catch
+        // de afuera).
+        if (esBusy(e)) throw e;
         // FK rota: la pista ya no existe (un rescan la borró y el cliente manda su
         // cola vieja). ⚠️ `INSERT OR IGNORE` NO cubre esto — el ON CONFLICT de
         // SQLite aplica a UNIQUE, NOT NULL, CHECK y PRIMARY KEY, no a FOREIGN KEY.
@@ -61,13 +75,14 @@ router.post('/', (req, res) => {
       }
     }
     db.exec('COMMIT');
-  } catch {
+  } catch (e) {
     db.exec('ROLLBACK');
+    if (esBusy(e)) throw e;
     return res.status(500).json({ error: 'could not record plays' });
   }
 
   res.status(201).json({ added, already, skipped });
-});
+}
 
 // `since` en epoch ms; sin él, todo el historial. Es lo que separa "lo más
 // escuchado" de "lo más escuchado este año" sin dos endpoints.

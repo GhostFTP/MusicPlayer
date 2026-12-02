@@ -265,7 +265,7 @@ console.log('\n[5] el login acepta el email además del username');
   check(mayus.status === 200, 'el correo no distingue mayúsculas', String(mayus.status));
 
   const sinClave = await req('POST', '/api/auth/login', { body: { username: 'acct-anita' } });
-  check(sinClave.status === 401, 'sin contraseña → 401 y no una promesa colgada', String(sinClave.status));
+  check(sinClave.status === 400, 'sin contraseña → 400 (1.46.2) y no una promesa colgada', String(sinClave.status));
 }
 
 // ---- [6] Un admin renombra a otro ----
