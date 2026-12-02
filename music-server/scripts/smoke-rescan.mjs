@@ -6,7 +6,7 @@
 //
 // MUSIC_DB_PATH se pone ANTES de importar nada del servidor (db/database.js abre el archivo al
 // evaluarse). Los usuarios llevan ids desde 900001. Todo se borra al terminar.
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, openSync, readSync, renameSync, rmSync, unlinkSync, writeSync, closeSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -233,6 +233,36 @@ try {
     'y no se borró, reasignó ni archivó nada');
   rmSync(musica, { recursive: true, force: true });
   renameSync(apagada, musica);
+
+  // ======== 7. Otro proceso escribiendo durante el escaneo (1.46.2) ========
+  // Tiene el lock de escritura desde ANTES de empezar y lo va tomando de a 400 ms. Sin busy_timeout
+  // desde el principio, los upsert que chocan se saltan ([SKIP] database is locked).
+  console.log('\nla base ocupada durante el escaneo');
+  for (let i = 0; i < 3; i++) flac(p('Ocupada', `0${i}.flac`), 1500 + i * 10, 0.5, { title: `O${i}`, album: 'Ocupada', track: i + 1 });
+  const ocupante = spawn(process.execPath, ['-e', `
+    const { DatabaseSync } = require('node:sqlite');
+    const d = new DatabaseSync(process.env.MUSIC_DB_PATH);
+    d.exec('PRAGMA busy_timeout = 5000');
+    const dormir = (ms) => new Promise((r) => setTimeout(r, ms));
+    (async () => {
+      for (let i = 0; i < 3; i++) {
+        d.exec('BEGIN IMMEDIATE');
+        if (i === 0) console.log('listo');
+        await dormir(400);
+        d.exec('ROLLBACK');
+        await dormir(150);
+      }
+      d.close();
+    })();
+  `], { stdio: ['ignore', 'pipe', 'inherit'] });
+  const salio = new Promise((r) => ocupante.once('exit', r));
+  await new Promise((r) => ocupante.stdout.once('data', r));
+  const antesO = cuenta('tracks');
+  const e7 = await escanear({ prune: false });
+  await salio;
+  const done = e7.lineas.find((l) => l.includes('Done.')) ?? '';
+  check(/Failed: 0\b/.test(done), 'el escaneo espera: ninguna se salta', done.trim());
+  check(cuenta('tracks') === antesO + 3 && [0, 1, 2].every((i) => idDe(p('Ocupada', `0${i}.flac`)) !== null), 'y las 3 nuevas están en la base', `${antesO} → ${cuenta('tracks')}`);
 } finally {
   db.close();
   rmSync(dir, { recursive: true, force: true });

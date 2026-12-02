@@ -3,6 +3,24 @@
 Novedades destacables de **SonoraRev**. El formato sigue
 [Keep a Changelog](https://keepachangelog.com/es/1.1.0/).
 
+## [1.46.2] - 2026-12-02
+
+### Corregido
+- **Ya no dice «Esta canción cambió en la biblioteca» cuando no es cierto.** Si agregabas una canción a una
+  playlist o a «Mis favoritos» justo mientras se actualizaba la biblioteca, salía ese aviso aunque la canción
+  seguía igual, y no se agregaba. Ahora la web espera un momento y la agrega sola, sin avisarte nada. Si aun
+  así no puede, te dice «No se pudo agregar a la playlist.» y puedes volver a intentarlo.
+- **Las escuchas ya no se pierden.** Lo que escuchabas mientras se actualizaba la biblioteca podía no quedar
+  guardado, y faltaba en lo más escuchado y en tu Resumen del año. Ahora la web y la app lo guardan y lo
+  vuelven a mandar hasta que entra, sin contar nada dos veces.
+- **Lo que agregas en la app sin conexión ya no se pierde.** Si guardabas favoritos o agregabas canciones a una
+  playlist sin señal, y la app los mandaba justo mientras se actualizaba la biblioteca, algunos se daban por
+  perdidos («no se encontraron») aunque las canciones existían. Ahora la app los conserva y los vuelve a mandar.
+- **Las canciones nuevas ya no se quedan fuera.** Si alguien estaba usando SonoraRev mientras se actualizaba la
+  biblioteca, algunas canciones nuevas podían no aparecer hasta la siguiente actualización. Ahora entran todas.
+- **El servidor es más estable.** Ciertos datos raros al iniciar sesión, al entrar con Google por primera vez o
+  al pedir una carátula podían reiniciar el servidor, y se cortaban la música y las radios de todos. Ya no pasa.
+
 ## [1.46.1] - 2026-12-01
 
 ### Mejorado

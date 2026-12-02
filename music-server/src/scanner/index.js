@@ -116,7 +116,6 @@ function findOrphans() {
 // Devuelve los números para el log [PRUNE].
 function deleteOrphans(orphanIds) {
   db.exec('PRAGMA foreign_keys = ON');   // defensivo: el CASCADE a playlist_tracks depende de esto
-  db.exec('PRAGMA busy_timeout = 5000'); // tolera escrituras concurrentes de la app (WAL) sin SQLITE_BUSY
 
   const huerfanasSet = new Set(orphanIds);
   const filas = db.prepare(
@@ -169,6 +168,11 @@ function deleteOrphans(orphanIds) {
 
 export async function scanLibrary(musicDir, { prune = true, forcePrune = false, thumbs = true } = {}) {
   const files = [...walkDir(resolve(musicDir))];
+  // Tolera escrituras concurrentes de la app (WAL) sin SQLITE_BUSY, en TODO el escaneo y no sólo
+  // en el barrido (1.46.2): sin esto, una pista cuyo upsert chocaba se saltaba ([SKIP] database
+  // is locked) y una nueva no entraba hasta el próximo escaneo. Puede esperar así de largo porque
+  // corre en su propio proceso (npm run scan): acá nadie espera una respuesta.
+  db.exec('PRAGMA busy_timeout = 5000');
   console.log(`Found ${files.length} audio files in ${musicDir}`);
 
   let added = 0, updated = 0, failed = 0;

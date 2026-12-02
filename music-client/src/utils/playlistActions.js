@@ -1,4 +1,5 @@
 import { api } from '../api/client.js';
+import { currentOwner } from './playsOutbox.js';
 
 // Acciones de "añadir a playlist", compartidas por las DOS superficies que las ofrecen:
 // el botón "+" (AddToPlaylistMenu) y el menú contextual (fase D). Vivían dentro del "+"
@@ -10,10 +11,41 @@ import { api } from '../api/client.js';
 // El `toast` llega por parámetro (no por hook) para que este módulo sea plano: lo usan un
 // componente y un provider, y los dos ya tienen el suyo por useToast().
 
+// ── BASE OCUPADA (1.46.2) ──
+//
+// Mientras el escáner escribe, agregar puede contestar 500 { error: 'Database busy' } con Retry-After
+// (music-server/src/estado/ocupada.js): no se escribió nada y en un momento entra. Se reintenta UNA
+// vez, callado; si vuelve a fallar, el error sale como cualquier otro. El 404 "Track not found" y los
+// demás 500 NO se reintentan: repetirlos no cambia nada.
+//
+// Lo usan las tres formas de agregar una pista: el "+", el menú contextual y el corazón
+// (utils/favorites.js). Si en la espera cambió la cuenta, no se reintenta: saldría con el token de otra.
+const ESPERA_MS = 1000;
+const ESPERA_MAX_MS = 3000;
+
+function esperaSiOcupada(e) {
+  if (e?.status !== 500 || e?.body?.error !== 'Database busy') return null;
+  const s = Number(e.retryAfter);
+  return s > 0 ? Math.min(s * 1000, ESPERA_MAX_MS) : ESPERA_MS;
+}
+
+export async function agregarPista(playlistId, trackId) {
+  const owner = currentOwner();
+  try {
+    return await api.addToPlaylist(playlistId, trackId);
+  } catch (e) {
+    const ms = esperaSiOcupada(e);
+    if (ms == null) throw e;
+    await new Promise((r) => setTimeout(r, ms));
+    if (currentOwner() !== owner) throw e;
+    return api.addToPlaylist(playlistId, trackId);
+  }
+}
+
 // Añade una pista a una playlist YA existente. Devuelve la respuesta del backend
 // ({ already: true } si la pista ya estaba — la DB impide duplicados, esto sólo lo cuenta).
 export async function addTrackToPlaylist(playlist, trackId, toast) {
-  const res = await api.addToPlaylist(playlist.id, trackId);
+  const res = await agregarPista(playlist.id, trackId);
   if (res?.already) toast(`Ya está en «${playlist.name}»`, { variant: 'warning' });
   else toast(`Añadida a «${playlist.name}»`);
   return res;
@@ -26,7 +58,7 @@ export async function addTrackToPlaylist(playlist, trackId, toast) {
 export async function createPlaylistWithTrack(name, emoji, trackId, toast) {
   const pl = await api.createPlaylist(name, emoji);
   try {
-    await api.addToPlaylist(pl.id, trackId);
+    await agregarPista(pl.id, trackId);
   } catch (e) {
     throw Object.assign(e ?? new Error('agregar'), { creada: pl });
   }

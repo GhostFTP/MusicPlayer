@@ -1,7 +1,7 @@
 import { useCallback, useSyncExternalStore } from 'react';
 import { api } from '../api/client.js';
 import { currentOwner } from './playsOutbox.js';
-import { AVISO_PISTA_CAMBIO, motivoFalloAgregar } from './playlistActions.js';
+import { AVISO_PISTA_CAMBIO, agregarPista, motivoFalloAgregar } from './playlistActions.js';
 
 // FAVORITOS = la playlist "Mis favoritos", la MISMA que usa la app iOS (lib/playlists/favoritos.ts),
 // así el corazón del iPhone y el de la web son el mismo. No hay endpoint propio: es una playlist más.
@@ -126,7 +126,7 @@ function ensurePlaylist(owner) {
 }
 
 async function send(owner, trackId, on) {
-  const run = async (id) => (on ? api.addToPlaylist(id, trackId) : api.removeFromPlaylist(id, trackId));
+  const run = async (id) => (on ? agregarPista(id, trackId) : api.removeFromPlaylist(id, trackId));
   const id = await ensurePlaylist(owner);
   try {
     await run(id);

@@ -325,7 +325,7 @@ try {
       otra.exec("INSERT INTO plays (user_id, track_id, played_at, client_id) VALUES (900002, 800001, 1, 'smoke-srv-lock')");
       let plays, alta;
       try {
-        // plays.js: la fila choca con el lock → skipped, y el lote sigue saliendo 201 (sin cambios).
+        // plays.js: reintenta 250 ms y, con la base todavía ocupada, 500 (1.46.2; smoke-plays.mjs).
         plays = await pedir('/api/plays', { user: USER, method: 'POST', body: { plays: [{ track_id: 800001, played_at: 2, client_id: 'smoke-srv-1' }] } });
         // admin-users → createUser → handle(): un BUSY no es UserError, sale 500 genérico.
         alta = await pedir('/api/admin/users', { user: ADMIN, method: 'POST', body: { username: 'smoke-srv-nuevo', password: 'clave-de-prueba-123' } });
@@ -333,13 +333,13 @@ try {
         otra.exec('ROLLBACK');
         otra.close();
       }
-      check(plays.status === 201 && JSON.stringify(plays.data) === '{"added":0,"already":0,"skipped":1}',
-        'POST /api/plays con lock → 201 { skipped: 1 } (igual que antes)', `${plays.status} ${corto(plays.data)}`);
+      check(plays.status === 500 && JSON.stringify(plays.data) === '{"error":"Database busy"}',
+        'POST /api/plays con lock → 500 Database busy', `${plays.status} ${corto(plays.data)}`);
       check(alta.status === 500 && JSON.stringify(alta.data) === '{"error":"Internal error"}',
         'POST /api/admin/users con lock → 500 genérico (igual que antes)', `${alta.status} ${corto(alta.data)}`);
       const desp = (await pedir('/api/admin/servidor', { user: ADMIN })).data;
       check(desp.sqlite_busy - antes.sqlite_busy === 2, 'sqlite_busy +2 (plays.js y handle.js)', `${antes.sqlite_busy} → ${desp.sqlite_busy}`);
-      check(desp.errores_500 - antes.errores_500 === 1, 'errores_500 +1 (el de admin-users)', `${antes.errores_500} → ${desp.errores_500}`);
+      check(desp.errores_500 - antes.errores_500 === 2, 'errores_500 +2 (los mismos dos)', `${antes.errores_500} → ${desp.errores_500}`);
 
       // Sin lock, lo mismo pasa sin contar nada.
       const ok = await pedir('/api/plays', { user: USER, method: 'POST', body: { plays: [{ track_id: 800001, played_at: 3, client_id: 'smoke-srv-2' }] } });

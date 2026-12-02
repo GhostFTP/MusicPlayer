@@ -14,6 +14,7 @@ import { Router } from 'express';
 import db from '../db/database.js';
 import { authMiddleware } from '../auth/jwt.js';
 import { avatarPath, epochDe } from '../users/avatars.js';
+import { handle } from './handle.js';
 
 const router = Router();
 
@@ -22,7 +23,7 @@ const router = Router();
 // la nueva — para eso está la versión. Es cuánto tiempo el cliente se ahorra preguntar.
 const MAX_AGE = 86400;
 
-router.get('/:id/avatar', authMiddleware, async (req, res) => {
+router.get('/:id/avatar', authMiddleware, handle(async (req, res) => {
   const id = Number(req.params.id);
   if (!Number.isInteger(id) || id <= 0) {
     return res.status(400).json({ error: 'El id tiene que ser un entero.' });
@@ -61,6 +62,6 @@ router.get('/:id/avatar', authMiddleware, async (req, res) => {
     // bien, lo que falta es el archivo.
     res.status(404).json({ error: 'Esa cuenta no tiene foto.' });
   }
-});
+}));
 
 export default router;
