@@ -50,7 +50,8 @@
 //   VA_390_terminar                  desde la pestaña Radio, terminar cierra la radio (DELETE) y vuelve a «Inicia tu radio».
 //   VA_layout_no_se_redibuja_con_la_radio   (Modo DJ, m2) a 1440 y con Sonia moderando (lecturas cada 2 s): tres
 //        cambios de oyentes (4, 6 y 3) con la canción sonando NO redibujan el Layout (contador de radio-anfitrion-comun),
-//        y la vista de la radio SÍ (≥ 3: el control de que los cambios llegaron a React); el avance corre. Y al terminar
+//        y la vista de la radio SÍ (≥ 3: el control de que los cambios llegaron a React; se ESPERA con tope de 4 s, ver
+//        abajo); el avance corre. Y al terminar
 //        la radio (la fase cambia; contado desde «Sí, terminar», sin navegar) el Layout SÍ se redibuja.
 //   VA_sin_errores_de_pagina
 //
@@ -370,6 +371,11 @@ try {
     m2Pasos.push(x.v?.oyentes ?? null);
   }
   const m2Avance1 = (await leer(p)).avance;
+  // El contador de la vista NO cuenta al instante: lee la fibra de <main> que guarda el DOM, y desde m2 (Layout ya no se
+  // redibuja) ésa puede ser la alterna vieja, así que un render de la vista se ve recién en un commit posterior (de ahí el
+  // 2 en vez de 3, a veces). El control positivo espera, con tope, a que llegue a 3; Layout se lee DESPUÉS de esa espera,
+  // así que un render suyo contado tarde también entra (lo que protege no se afloja).
+  const m2Espera = await esperar(() => p.evaluate(() => window.__renders.vista >= 3), 4000, 100);
   const m2Oyentes = await p.evaluate(() => { window.__contar = false; return { ...window.__renders }; });
 
   // ── La fila: una petición de Sonia (orden REAL del motor, como el servidor) y una tuya (el menú local) ──
@@ -540,7 +546,7 @@ try {
   ok('VA_390_terminar', !!fin.v && del && !!sinRadio.v && !(await vista(p)).anfitrion, { cerro: !!fin.v, delete: del, inicio: !!sinRadio.v });
   ok('VA_layout_no_se_redibuja_con_la_radio', m2Pasos.join('|') === '4 oyentes|6 oyentes|3 oyentes' && m2Oyentes.layout === 0 && m2Oyentes.vista >= 3
     && m2Avance1 > m2Avance0 && !!fin.v && m2Fase.layout >= 1,
-    { pasos: m2Pasos, oyentes: m2Oyentes, avance: [m2Avance0, m2Avance1], fase: m2Fase });
+    { pasos: m2Pasos, oyentes: m2Oyentes, esperaVistaMs: m2Espera.ms, avance: [m2Avance0, m2Avance1], fase: m2Fase });
 } catch (e) {
   ok('VA_excepcion', false, { error: String(e?.message ?? e).split('\n')[0].slice(0, 300) });
 }
