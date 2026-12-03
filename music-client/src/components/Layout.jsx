@@ -15,6 +15,7 @@ import DjPage    from '../dj/DjPage.jsx';
 import Player    from './Player.jsx';
 import QueueOverlay from './QueueOverlay.jsx';
 import { DragQueueProvider } from '../context/DragQueueContext.jsx';
+import { usePlayer } from '../context/PlayerContext.jsx';
 import { useRadio } from '../context/RadioContext.jsx';
 import { pathToState, stateToPath } from '../utils/routes.js';
 import { clearViewCache } from '../api/viewCache.js';
@@ -146,6 +147,9 @@ export default function Layout() {
   // (album/artist/genre para ir al detalle, o { reset:true } para volver a la lista)
   // y llama a clearTarget → consumo único. Al cambiar de `view` la vista destino se
   // monta de cero (reset natural de su estado).
+  // Modo DJ (f1): ¿el freno paró un intento del reproductor normal en /dj? DjPage lo muestra como aviso (ver FrenoDj).
+  const [djFrenado, setDjFrenado] = useState(false);
+  const alFrenarDj = useCallback(() => setDjFrenado(true), []);
   const viewProps = { target: navTarget, clearTarget, setDetailOpen, navigate };
   const VIEWS = {
     library:   <Library   {...viewProps} />,
@@ -159,7 +163,7 @@ export default function Layout() {
     videos:    <Videos    {...viewProps} />,
     search:    <Search    {...viewProps} />,
     radio:     <Radio     {...viewProps} />,
-    dj:        <DjPage    {...viewProps} />,
+    dj:        <DjPage    {...viewProps} frenado={djFrenado} />,
   };
 
   // Modo DJ: con /dj abierto y SIN radio, la barra del reproductor se oculta por CSS (.layout--dj, ver
@@ -171,6 +175,14 @@ export default function Layout() {
   // cambio redibujaba el Layout entero, Player incluido. Lo lee <HayRadio/> (abajo), que avisa sólo cuando cambia.
   const [conRadio, setConRadio] = useState(false);
   const djActivo = view === 'dj' && !conRadio;
+  // f1: al activarse el Modo DJ (entrar a /dj sin radio, o terminar la radio estando ahí) se cierra la cola: con la barra
+  // oculta no queda botón para cerrarla, y un clic en una fila arrancaba el reproductor normal encima del DJ. Al dejar
+  // de estar activo se borra el aviso del freno (la próxima visita empieza sin él). Antes de pintar: la cola no se ve
+  // ni un frame en /dj.
+  useLayoutEffect(() => {
+    if (djActivo) setShowQueue(false);
+    else setDjFrenado(false);
+  }, [djActivo]);
 
   // ── Gesto "atrás" (móvil): ver banner de comentario arriba del archivo ──
   const [navDrag, setNavDrag] = useState({ mode: 'idle', x: 0 }); // idle | drag | settle
@@ -266,6 +278,7 @@ export default function Layout() {
           player no re-renderice el Layout entero. Ver utils/usePlayLogger.js. */}
       <PlayLogger />
       <HayRadio alCambiar={setConRadio} />
+      <FrenoDj activo={djActivo} alFrenar={alFrenarDj} />
       <div className={`layout${showQueue ? ' layout--queue' : ''}${djActivo ? ' layout--dj' : ''}`}>
         <Sidebar view={view} navigate={navigate} />
 
@@ -320,6 +333,27 @@ function HayRadio({ alCambiar }) {
   const { fase } = useRadio();
   const hay = fase !== 'sin-radio';
   useLayoutEffect(() => { alCambiar(hay); }, [hay, alCambiar]);
+  return null;
+}
+
+// ── Freno del reproductor normal en el Modo DJ (f1) ──
+// Sin UI, como HayRadio: lee usePlayer() él y no Layout, que así no se redibuja con cada cambio del reproductor.
+// `activo` es djActivo (/dj abierto y SIN radio). Si ahí el reproductor normal EMPIEZA a sonar por cualquier camino (una
+// fila de la cola, la tecla multimedia play o siguiente vía MediaSession), lo pausa en cuanto isPlaying pasa a true y
+// avisa (DjPage muestra el aviso). Sólo mira el PASO a sonar (antesRef): lo que ya
+// sonaba al entrar lo pausa DjPage, que es el que recuerda si sonaba para el «Reanuda con play» al salir. useLayoutEffect:
+// la pausa sale en el mismo commit que vio el cambio, sin esperar al pintado. Con radio o fuera de /dj no hace nada.
+// Usa sólo lo que PlayerContext ya expone (isPlaying y pause).
+function FrenoDj({ activo, alFrenar }) {
+  const { isPlaying, pause } = usePlayer();
+  const antesRef = useRef(isPlaying);
+  useLayoutEffect(() => {
+    const antes = antesRef.current;
+    antesRef.current = isPlaying;
+    if (!activo || !isPlaying || antes) return;
+    pause();
+    alFrenar();
+  }, [activo, isPlaying, pause, alFrenar]);
   return null;
 }
 

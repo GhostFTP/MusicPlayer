@@ -81,6 +81,12 @@
 //         DJ» y deja la barra visible; tampoco tapa teclas: Espacio llega al reproductor normal y lo
 //         pausa (d6_4); no monta la consola ni construye ningún AudioContext (d6_5). Después termina la
 //         radio desde la interfaz.
+//   · f1  (DJ-F1, el freno del reproductor normal: FrenoDj en Layout.jsx) entrar a /dj con la cola abierta la cierra
+//         (f1_1); con la cola reabierta en /dj (clic SINTÉTICO en el botón oculto de la barra: tras f1 no queda otra vía
+//         por la interfaz), un clic de ratón en una fila intenta sonar y queda en pausa con el aviso neutro (f1_2); la
+//         acción 'play' de MediaSession (tecla multimedia, el handler REAL de PlayerContext capturado en window.__ms) igual
+//         (f1_3); fuera de /dj la misma tecla suena y sigue sonando (f1_4); con radio activa, en /dj, ni pausa ni avisa
+//         (f1_5, en el bloque d6). Que el play() nativo SÍ se llamó (plays) prueba que el camino se ejercitó.
 // El audio es el WAV sintético de tablet-util (120 s). El play()/pause() nativo y history.back/go se
 // cuentan instrumentando los prototipos en la página.
 //
@@ -312,6 +318,14 @@ await ctx.addInitScript(() => {
   S.getItem = function (k, ...r) { if (this === window.localStorage && k === 'djCue') { ls.lecturas++; throw new DOMException('bloqueado', 'SecurityError'); } return get0.call(this, k, ...r); };
   S.setItem = function (k, ...r) { if (this === window.localStorage && k === 'djCue') { ls.escrituras++; throw new DOMException('lleno', 'QuotaExceededError'); } return set0.call(this, k, ...r); };
 });
+// f1: los handlers de MediaSession que registra PlayerContext, para dispararlos como lo haría una tecla multimedia.
+await ctx.addInitScript(() => {
+  const ms = navigator.mediaSession;
+  if (window.__ms || !ms?.setActionHandler) return;
+  window.__ms = {};
+  const set0 = ms.setActionHandler.bind(ms);
+  ms.setActionHandler = (a, h) => { window.__ms[a] = h; return set0(a, h); };
+});
 await p.reload(); await p.waitForSelector('.player-bar', { timeout: 15000 }).catch(() => {}); await sleep(500);
 // Pedidos a /stream/ de audio (no video): URL y cabecera Authorization.
 const streams = [];
@@ -349,6 +363,8 @@ const estado = () => p.evaluate(() => {
     titulo: document.querySelector('.dj-page h1')?.textContent ?? null,
     soloEscritorio: visible('.dj-solo-escritorio'),
     avisoRadio: document.querySelector('.dj-aviso-radio')?.textContent ?? null,
+    avisoNormal: document.querySelector('.dj-nota-normal')?.textContent ?? null,
+    colaAbierta: !!document.querySelector('.layout > .queue-panel'),
     activo: document.querySelector('.sidebar-nav button.active')?.textContent.trim() ?? null,
     toasts: [...document.querySelectorAll('.toast-text')].map((e) => e.textContent),
     fullscreen: !!document.fullscreenElement,
@@ -402,6 +418,43 @@ try {
   const c0 = await estado(); await tecla('Space');
   const c1 = await esperar(async () => { const s = await estado(); return s.isPlaying ? s : null; }, 2000) ?? await estado();
   ok('d3_4_control_espacio_fuera_de_dj_si_suena', c1.plays - c0.plays >= 1 && c1.isPlaying === true, { plays: c1.plays - c0.plays, isPlaying: c1.isPlaying });
+  await p.evaluate(() => window.__player().pause());
+  await sleep(300);
+
+  // ── f1: el reproductor normal no suena encima del Modo DJ (sin radio) ──
+  const AVISO_F1 = 'El Modo DJ está abierto: el reproductor normal no suena aquí.';
+  const togglarCola = () => p.evaluate(() => document.querySelector('.player-bar .queue-btn')?.click());   // también oculto
+  await p.locator('.player-bar .queue-btn').click();
+  const g0 = await esperar(async () => { const s = await estado(); return s.colaAbierta ? s : null; }, 2000) ?? await estado();
+  await irA('Modo DJ');
+  const g1 = await estado();
+  ok('f1_1_entrar_con_la_cola_abierta_la_cierra', g0.colaAbierta === true && g1.ruta === '/dj' && g1.colaAbierta === false && g1.avisoNormal === null, { antes: g0.colaAbierta, despues: g1.colaAbierta, aviso: g1.avisoNormal });
+  if (!g1.colaAbierta) { await togglarCola(); await sleep(500); }
+  const g2 = await estado();
+  const fila = p.locator('.layout > .queue-panel .queue-row').nth(1);
+  const cajaFila = await fila.boundingBox().catch(() => null);
+  if (cajaFila) await p.mouse.click(Math.round(cajaFila.x + 40), Math.round(cajaFila.y + cajaFila.height / 2));
+  await sleep(700);
+  const g3 = await estado();
+  ok('f1_2_cola_en_dj_tocar_fila_no_suena_y_avisa', g2.colaAbierta === true && !!cajaFila && g3.plays - g2.plays >= 1 && g3.pausas - g2.pausas >= 1
+    && g3.isPlaying === false && g3.paused === true && g3.t <= 0.05 && g3.ruta === '/dj' && g3.avisoNormal === AVISO_F1,
+    { t: g3.t, cola: g2.colaAbierta, plays: g3.plays - g2.plays, pausas: g3.pausas - g2.pausas, isPlaying: g3.isPlaying, paused: g3.paused, aviso: g3.avisoNormal });
+  if (g3.colaAbierta) { await togglarCola(); await sleep(400); }
+  const g4 = await estado();
+  await p.evaluate(() => window.__ms?.play?.());
+  await sleep(700);
+  const g5 = await estado();
+  ok('f1_3_tecla_multimedia_play_no_suena_y_avisa', g4.isPlaying === false && g5.plays - g4.plays >= 1 && g5.pausas - g4.pausas >= 1
+    && g5.isPlaying === false && g5.paused === true && g5.t - g4.t <= 0.05 && g5.ruta === '/dj' && g5.avisoNormal === AVISO_F1,
+    { t: [g4.t, g5.t], plays: g5.plays - g4.plays, pausas: g5.pausas - g4.pausas, isPlaying: g5.isPlaying, paused: g5.paused, aviso: g5.avisoNormal });
+  await irA('Biblioteca');
+  const g6 = await estado();
+  await p.evaluate(() => window.__ms?.play?.());
+  await esperar(async () => (await estado()).isPlaying, 2000);
+  await sleep(700);   // y que SIGA sonando: un freno colgado lo pausaría en cuanto isPlaying pasa a true
+  const g7 = await estado();
+  ok('f1_4_fuera_de_dj_play_funciona', g6.ruta === '/' && g7.plays - g6.plays >= 1 && g7.pausas === g6.pausas && g7.isPlaying === true && g7.paused === false && g7.t > g6.t,
+    { plays: g7.plays - g6.plays, pausas: g7.pausas - g6.pausas, isPlaying: g7.isPlaying, t: [g6.t, g7.t] });
   await p.evaluate(() => window.__player().pause());
   await sleep(300);
 
@@ -858,9 +911,10 @@ try {
   await p.locator('.dj-buscar').fill('');
 
   // ── d6: con radio activa /dj no pausa nada ──
+  // Se sale de /dj ANTES del play: desde f1, el reproductor normal que arranca en /dj sin radio lo pausa FrenoDj.
+  await irA('Radio');
   await p.evaluate((pistas) => window.__player().play(pistas, 1), pistas);
   await esperar(async () => (await estado()).isPlaying, 4000);
-  await irA('Radio');
   await p.locator('.main-content .radio-btn', { hasText: 'Iniciar radio' }).click();
   const anfitrion = await esperar(() => p.evaluate(() => !!document.querySelector('.radio-terminar')), 6000);
   ok('d6_0_radio_iniciada', !!anfitrion);
@@ -881,6 +935,15 @@ try {
     const k0 = await estado(); await tecla('Space');
     const k1 = await esperar(async () => { const s = await estado(); return s.isPlaying === false ? s : null; }, 2000) ?? await estado();
     ok('d6_4_con_radio_espacio_llega_al_reproductor', k0.isPlaying === true && k1.pausas - k0.pausas >= 1 && k1.isPlaying === false && k1.ruta === '/dj', { antes: k0.isPlaying, despues: k1.isPlaying, pausas: k1.pausas - k0.pausas, ruta: k1.ruta });
+    // f1_5: con radio el freno no actúa: la tecla multimedia play suena en /dj, sin pausa ni aviso.
+    const q0 = await estado();
+    await p.evaluate(() => window.__ms?.play?.());
+    await esperar(async () => (await estado()).isPlaying, 2000);
+    await sleep(700);
+    const q1 = await estado();
+    ok('f1_5_con_radio_no_pausa_ni_avisa', q0.isPlaying === false && q1.plays - q0.plays >= 1 && q1.pausas === q0.pausas && q1.isPlaying === true && q1.paused === false
+      && q1.ruta === '/dj' && q1.avisoNormal === null, { plays: q1.plays - q0.plays, pausas: q1.pausas - q0.pausas, isPlaying: q1.isPlaying, aviso: q1.avisoNormal });
+    await p.evaluate(() => window.__player().pause()); await sleep(300);
     await irA('Radio');
     await p.getByRole('button', { name: 'Terminar radio' }).click(); await sleep(250);
     await p.getByRole('button', { name: 'Sí, terminar' }).click();

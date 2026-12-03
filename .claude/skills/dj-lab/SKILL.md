@@ -42,16 +42,16 @@ con hardware y prototipos: `sonorarev-dj-audio`. Esta skill no las repite.
 3. **Sin gesto del usuario nunca se abre un contexto.** Los que abren son `asegurarContexto` (`motor.js:482`, el
    master), `fijarSalidaCue(…, { abrir: true })` (`motor.js:587`), `fijarCue` (`motor.js:632`) y `abrirSalidaCue`
    (`motor.js:625`). Sólo se llaman desde clics:
-   - `asegurarContexto` y `abrirSalidaCue` en `cargar` (`DjPage.jsx:229`, `DjPage.jsx:233`), que llaman los botones
-     «A»/«B» y «Cargar igual» (`DjPage.jsx:510`, `DjPage.jsx:511`, `DjPage.jsx:408`);
-   - `fijarCue` en `alternarCue` (`DjPage.jsx:263`), desde el botón Cue (`DjPage.jsx:385`);
+   - `asegurarContexto` y `abrirSalidaCue` en `cargar` (`DjPage.jsx:234`, `DjPage.jsx:238`), que llaman los botones
+     «A»/«B» y «Cargar igual» (`DjPage.jsx:515`, `DjPage.jsx:516`, `DjPage.jsx:413`);
+   - `fijarCue` en `alternarCue` (`DjPage.jsx:268`), desde el botón Cue (`DjPage.jsx:390`);
    - `abrir: true` en `aplicar` (`CueDj.jsx:243`), que sólo llaman `usar` y `usarIgual` (`CueDj.jsx:257`,
      `CueDj.jsx:265`), desde «Usar» y «Usarla igual» (`CueDj.jsx:351`, `CueDj.jsx:389`).
    - Restaurar al montar y rearmar la que vuelve llaman `fijarSalidaCue` SIN `abrir` (`CueDj.jsx:217`,
      `CueDj.jsx:155`): en `'sin-salida'` no hay contexto de cue (lo cierra `fijarSalidaCue(null)`), así que no abren
      nada [leído, no hay un test que lo aísle salvo el conteo de cr1/cr5].
    - Excepción a propósito: con `?diag=1`, `window.__djCue` expone `fijarSalidaCue` y `fijarCue` para la consola
-     (`DjPage.jsx:195`, `DjPage.jsx:196`).
+     (`DjPage.jsx:200`, `DjPage.jsx:201`).
    - El MIDI del DDJ-400 no llama a ninguno: su mapa sólo tiene volúmenes, crossfader y filtro (`midi.js:34`).
 4. **Deck en pausa o terminado = sin fuente de cue** (`motor.js:55`, `motor.js:279`). Por eso la nota de V1
    (`cue.js:288`).
@@ -84,9 +84,9 @@ el 2026-11-14, 2 el 2026-12-01) y con menos de 4 el motor rechaza '3-4': dj-func
 Desde m0 las suites de navegador lo FINGEN sólo en los contextos de CUE (los creados con `sinkId`): 4 por defecto
 (`dj-falsos.mjs:59`), u otro número con `{ canales: n }` en `__fdCfg`; `channelCount` acepta hasta ese número y, si
 no, lanza `IndexSizeError` como el nativo (`dj-falsos.mjs:75`). El master no se toca. El falso está DOS veces y se
-cambian juntas: `simularCanales` al final de dj-func (`dj-func.mjs:1938`, instalado en `dj-func.mjs:175`) y su copia
+cambian juntas: `simularCanales` al final de dj-func (`dj-func.mjs:2001`, instalado en `dj-func.mjs:181`) y su copia
 `instalarCanales` para la matriz (`dj-falsos.mjs:56`–`57`). El fallo `'sin-canales-3-4'` en la página lo cubre
-`cs10b_con_2_canales_rechaza_34` (`dj-func.mjs:1904`): con 2 canales y el Cue A sonando por 1-2, «Usar» con 3-4 da el
+`cs10b_con_2_canales_rechaza_34` (`dj-func.mjs:1967`): con 2 canales y el Cue A sonando por 1-2, «Usar» con 3-4 da el
 aviso exacto, cierra el contexto de cue, apaga y deshabilita los Cue, deja el master intacto y no pisa lo guardado.
 cs4, cs10 y cs12 ya no dependen de la tarjeta. **No prueba** el `maxChannelCount` real de ninguna salida: eso sigue
 siendo de Edge con la DDJ-400.
@@ -115,7 +115,7 @@ siendo de Edge con la DDJ-400.
    navegador, `cue.js:344`).
 8. Al abrir `/dj` (una vez por motor, con la lista leída y el motor sin salida): `decidirRestauracion`
    (`cue.js:495`). Ambigua o ausente → aviso y lo guardado intacto (`CueDj.jsx:203`); si no, `fijarSalidaCue`
-   SIN abrir (`CueDj.jsx:217`). El primer «Cargar» abre esa salida (`DjPage.jsx:233`).
+   SIN abrir (`CueDj.jsx:217`). El primer «Cargar» abre esa salida (`DjPage.jsx:238`).
 9. **Desfase al «Usar»**: el guardado de esa salida si existe y es otro; sin guardado, el actual queda (nunca 0)
    (`desfaseAlUsar`, `cue.js:480`).
 
@@ -130,10 +130,10 @@ siendo de Edge con la DDJ-400.
 3. **Con OTRO id y el mismo nombre crudo** se preselecciona y se pide «Usar» (`CueDj.jsx:162`).
 4. **El botón Cue de cada deck** se habilita sólo con el cue en `'abriendo'` o `'lista'` (`estadoBotonCue`,
    `cue.js:278`, `cue.js:279`). Deshabilitado, su motivo se ve en una línea bajo los controles del deck
-   (`DjPage.jsx:391`, unida al botón con `aria-describedby`, `DjPage.jsx:383`). El motivo lo decide
-   `estadoBotonCue(cueEstado, cueFalta)` (`DjPage.jsx:345`), en este orden:
+   (`DjPage.jsx:396`, unida al botón con `aria-describedby`, `DjPage.jsx:388`). El motivo lo decide
+   `estadoBotonCue(cueEstado, cueFalta)` (`DjPage.jsx:350`), en este orden:
    - **Con la que falta** (la guardada ausente al abrir o la recién desconectada: CueDj sube su nombre visible con
-     `alFaltar`, `CueDj.jsx:103`, y la página se lo pasa a cada deck como `cueFalta`, `DjPage.jsx:295`):
+     `alFaltar`, `CueDj.jsx:103`, y la página se lo pasa a cada deck como `cueFalta`, `DjPage.jsx:300`):
      `Cue no disponible: conecta «X» o elige otra salida.`, con X = ese nombre (`motivoCueAusente`, `cue.js:277`).
      Gana sobre `'error'` y sobre sin salida (`cue.js:280`). **Éste es el motivo que la regla exige:** con la que
      falta, mostrar cualquiera de los otros dos no la cumple.
@@ -144,24 +144,33 @@ siendo de Edge con la DDJ-400.
 
 ## 5. Teclado en `/dj`
 
-1. **Espacio, ←, →, M y F se tapan** con un `keydown` en fase de CAPTURA (`DjPage.jsx:64`, `DjPage.jsx:112`,
-   `DjPage.jsx:114`): los atajos globales miran `e.defaultPrevented` y se callan.
+1. **Espacio, ←, →, M y F se tapan** con un `keydown` en fase de CAPTURA (`DjPage.jsx:68`, `DjPage.jsx:116`,
+   `DjPage.jsx:118`): los atajos globales miran `e.defaultPrevented` y se callan.
 2. **Espacio sobre un botón NO lo activa, a propósito; Enter sí** (`DjPage.jsx:59`; Enter no está en el conjunto,
-   `DjPage.jsx:64`). Lo fija dj-func ce10 (`dj-func.mjs:1410`, `dj-func.mjs:1411`). Decisión de diseño: no se cambia.
+   `DjPage.jsx:68`). Lo fija dj-func ce10 (`dj-func.mjs:1473`, `dj-func.mjs:1474`). Decisión de diseño: no se cambia.
 3. **Sobre un `<input type="range">` pasan Espacio y flechas** (son del control); M y F se siguen tapando
-   (`DjPage.jsx:66`, `DjPage.jsx:107`, `DjPage.jsx:108`). En campos de texto y `select` no se tapa nada
-   (`DjPage.jsx:109`); con Ctrl, Alt o Meta tampoco (`DjPage.jsx:105`).
-4. **Con radio activa no se tapa nada** (`DjPage.jsx:102`).
+   (`DjPage.jsx:70`, `DjPage.jsx:111`, `DjPage.jsx:112`). En campos de texto y `select` no se tapa nada
+   (`DjPage.jsx:113`); con Ctrl, Alt o Meta tampoco (`DjPage.jsx:109`).
+4. **Con radio activa no se tapa nada** (`DjPage.jsx:106`).
 
 ## 6. Alcance
 
-1. **No se toca `PlayerContext`.** `DjPage` sólo lo LEE (`usePlayer`: `isPlaying` y `pause`, `DjPage.jsx:69`)
-   para pausar el reproductor normal al entrar. `git log main..HEAD -- music-client/src/context/PlayerContext.jsx`
+1. **No se toca `PlayerContext`.** `DjPage` sólo lo LEE (`usePlayer`: `isPlaying` y `pause`, `DjPage.jsx:73`)
+   para pausar el reproductor normal al entrar, y `FrenoDj` (en Layout.jsx, f1) lee lo mismo para el freno del punto 5. `git log main..HEAD -- music-client/src/context/PlayerContext.jsx`
    da 0 commits en `feat/web-dj`.
 2. **Tope de 900 s por pista** (`MAX_SEG`, `carga.js:20`).
 3. **Contexto a 44 100 Hz** (`TASA_DJ`, `motor.js:85`), el del master y el del cue (`motor.js:361`).
 4. **Con radio activa** `/dj` muestra «Sal de la radio para usar el Modo DJ» y no monta la consola
-   (`DjPage.jsx:133`), ni pausa nada (`DjPage.jsx:83`).
+   (`DjPage.jsx:138`), ni pausa nada (`DjPage.jsx:87`).
+5. **Sin radio, el reproductor normal no suena encima del DJ (f1).** `FrenoDj` (`Layout.jsx:347`), un componente sin UI
+   montado con `activo = djActivo` (`Layout.jsx:281`; la misma condición que oculta la barra), lo pausa en cuanto
+   `isPlaying` PASA a true, venga de donde venga (una fila de la cola, la tecla multimedia play o siguiente vía
+   MediaSession), y DjPage muestra la nota neutra (no ámbar, `main.css:6784`) «El Modo DJ está abierto: el reproductor
+   normal no suena aquí.» a la derecha del título (`DjPage.jsx:131`). Lo que ya sonaba al entrar NO es suyo: lo pausa
+   DjPage, que guarda el «Reanuda con play». Al activarse el Modo DJ, Layout cierra la cola (`Layout.jsx:183`; con la
+   barra oculta no queda botón para cerrarla); al dejar de estar activo borra la nota. Con radio o fuera de `/dj` no hace
+   nada. Parpadeo medido con un script FUERA del repo (headless, WAV local, 10 intentos por camino): ≤ 22 ms del
+   `play()` a la pausa por la cola y ≤ 4 ms por la tecla, con 0 ms de avance del audio. Lo fijan dj-func f1_1 a f1_5.
 
 ## 7. Pruebas
 
@@ -174,7 +183,7 @@ siendo de Edge con la DDJ-400.
 
 - **El flag de autoplay es de la suite, no del runner:** dj-func lanza Chromium con
   `--autoplay-policy=no-user-gesture-required` (`tablet-util.mjs:26`, en `.claude/tools/snap/perf/`). Un
-  contexto sin gesto NO queda `'suspended'` ahí: «no se abrió nada» se mide **contando** (`dj-func.mjs:1586`).
+  contexto sin gesto NO queda `'suspended'` ahí: «no se abrió nada» se mide **contando** (`dj-func.mjs:1649`).
 - **StrictMode no se ejercita:** la app lo monta (`main.jsx:10`) pero el runner usa el build de producción
   (`vite preview`, `regresion.mjs:334`), sin doble montaje.
 - **`mutar.mjs`** (`.claude/tools/snap/perf/`): `node mutar.mjs mutaciones/<sub-paso>.mjs [--ids A,B] [--revisar]`
@@ -256,7 +265,7 @@ los dos decks cargados y los dos Cue encendidos (`dj-matriz.mjs:384`).
 | `sin_texto_cortado` | con overflow ≠ visible, el contenido pasa la caja en más de 1 px y no hay `text-overflow: ellipsis`. Con ellipsis sólo se registra; el eje que scrollea no cuenta. | `dj-matriz.mjs:237`, `dj-matriz.mjs:442` |
 | `objetivos_24px` | un control visible y habilitado (no range) mide menos de 24×24 px, o los medidos no cuadran con los contados aparte. | `dj-matriz.mjs:251`, `dj-matriz.mjs:443` |
 | `sin_colapsados` | un control visible por CSS tiene caja de menos de 1 px. | `dj-matriz.mjs:261`, `dj-matriz.mjs:445` |
-| `decks_a_la_vista` | sin cola y con 768 px de alto o más: con el scroll arriba, un deck no entra entero en lo visible. Es la promesa de `main.css:6792`–`6794`. | `dj-matriz.mjs:447` |
+| `decks_a_la_vista` | sin cola y con 768 px de alto o más: con el scroll arriba, un deck no entra entero en lo visible. Es la promesa de `main.css:6795`–`6797`. | `dj-matriz.mjs:447` |
 
 **Qué NO mide:** el sonido ni el `setSinkId` real (`dj-falsos.mjs:42`); Edge ni nada que no sea Chromium
 (`tablet-util.mjs:26`); el dedo real (la tablet arma con el clic de Playwright, `dj-matriz.mjs:508`); el texto
@@ -271,15 +280,15 @@ elementos que no son hermanos (sólo se comparan hijos de un mismo contenedor, `
 - D5, el título del deck sin ellipsis (`h5.mjs:66`): DETECTADA por texto cortado, con el título largo.
 - D6, los ±1 del desfase a 18 px de alto (`h5.mjs:77`): DETECTADA por objetivos.
 
-**Por qué D2 sobrevive:** el select y los canales tienen `min-width: 0` (`main.css:6905`–`6908`, `main.css:6918`), así que con
+**Por qué D2 sobrevive:** el select y los canales tienen `min-width: 0` (`main.css:6908`–`6911`, `main.css:6921`), así que con
 `nowrap` se encogen en vez de desbordar. En las ventanas que cuentan, la fila entra en una línea igual. Sólo degrada
 con la cola a 900 (que sólo se registra, `dj-matriz.mjs:108`) y en la tablet vertical, por debajo de 900, donde `/dj`
-ya avisa «solo para escritorio» (`DjPage.jsx:130`, `main.css:6783`–`6784`): en las dos queda un select más angosto
+ya avisa «solo para escritorio» (`DjPage.jsx:135`, `main.css:6786`–`6787`): en las dos queda un select más angosto
 que su texto. Eso está fuera de lo que V1 promete [no verificado: medidas de h5e, sin línea].
 
 **Hallazgo H1, aceptado para V1:** los dos radios de «Canales» miden 13×13 px, el tamaño del navegador
 (`dj-matriz.mjs:116`, `dj-matriz.mjs:117`). En la matriz van como CONOCIDO, con su evidencia exacta. Se acepta porque
-V1 es sólo para escritorio con ratón (`DjPage.jsx:130`) y WCAG 2.5.8 exime los controles cuyo tamaño pone el
+V1 es sólo para escritorio con ratón (`DjPage.jsx:135`) y WCAG 2.5.8 exime los controles cuyo tamaño pone el
 navegador [no verificado: criterio externo, y la aceptación es una decisión de Oscar en h5f, sin línea]. **Se reabre
 si `/dj` pasa a soportar tablet o táctil.**
 
@@ -293,7 +302,7 @@ si `/dj` pasa a soportar tablet o táctil.**
   decide si se arregla, se acepta o se cambia la ventana.
 
 **Límites de los datos:** 40 pistas fijas (`dj-biblioteca-fija.mjs:48`). La lista monta sólo las filas visibles más 8
-de margen (`DjPage.jsx:492`): se miden unas 22 de las 40 por estado [no verificado: contado en h5b, sin línea]. Sólo
+de margen (`DjPage.jsx:497`): se miden unas 22 de las 40 por estado [no verificado: contado en h5b, sin línea]. Sólo
 Chromium (`tablet-util.mjs:26`).
 
 ## Cómo mantenerla

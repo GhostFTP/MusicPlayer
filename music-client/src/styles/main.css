@@ -6779,6 +6779,9 @@ input[type="range"]:active::-webkit-slider-thumb { opacity: 1; }
   color: #fcd34d;
   font-size: 15px;
 }
+/* f1: el freno del reproductor normal (FrenoDj en Layout.jsx). Nota neutra, no ámbar (es informativa), en la misma fila
+   del título (.section-header es flex con space-between): no agrega alto ni mueve los decks ni la lista. */
+.dj-nota-normal { margin: 0 0 0 16px; color: var(--text-muted); font-size: 14px; text-align: right; }
 .dj-solo-escritorio { display: none; }
 @media (max-width: 899px) {
   .dj-solo-escritorio { display: block; }

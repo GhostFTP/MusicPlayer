@@ -58,6 +58,10 @@ import { estadoBotonCue, textoNotaCue } from './motor/cue.js';
 //    reproductor normal. Los botones (Play, «Al inicio», «Cue», los ±1 del desfase) no son campos: con el
 //    foco en uno, las cinco se tapan (Espacio incluido: no lo activa, lo mide dj-func ce10) y Enter sí lo
 //    activa. No se les hace blur.
+//  · Sin radio, si el reproductor normal EMPIEZA a sonar estando acá (una fila de la cola, la tecla multimedia), lo
+//    pausa FrenoDj (Layout.jsx) y acá sale `frenado`: «El Modo DJ está abierto: el reproductor normal no suena aquí.»,
+//    nota neutra (no ámbar) a la derecha del título, sin mover nada de la página. Layout lo borra al salir de /dj, y
+//    también cierra la cola al entrar (f1).
 //  · El tiempo de cada deck se pinta con requestAnimationFrame leyendo el reloj del AudioContext
 //    (deck.posicion()), escribiendo directo en el DOM: React no se entera de cada frame.
 
@@ -65,7 +69,7 @@ export const TECLAS_TAPADAS = new Set(['Space', 'ArrowLeft', 'ArrowRight', 'KeyM
 const CAMPOS = 'input, textarea, select';
 const TAPADAS_EN_RANGO = new Set(['KeyM', 'KeyF']);
 
-export default function DjPage() {
+export default function DjPage({ frenado = false }) {
   const { isPlaying, pause } = usePlayer();
   const { fase } = useRadio();
   const toast = useToast();
@@ -124,6 +128,7 @@ export default function DjPage() {
             <h1 className="section-title">Modo DJ</h1>
           </div>
         </div>
+        {frenado && <p className="dj-nota-normal" role="status">El Modo DJ está abierto: el reproductor normal no suena aquí.</p>}
       </div>
 
       {/* Sólo se ve por debajo de 900 px (main.css). */}

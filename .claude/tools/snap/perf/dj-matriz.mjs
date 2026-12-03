@@ -55,9 +55,9 @@
 //
 // CÓMO SE LLEGA A CADA ESTADO. Cada estado se arma UNA vez, desde cero (visita()):
 //   1. limpia localStorage 'djCue' y sessionStorage '__fdCfg'/'__fmCfg' (o escribe los del estado), ventana 1280×800;
-//   2. carga / (la Biblioteca, con la barra del reproductor) y ABRE LA COLA con su botón (.queue-btn), como un usuario:
-//      dentro de /dj la barra está oculta (.layout--dj), así que la cola sólo se abre desde otra vista;
-//   3. entra a /dj con «Modo DJ» de la barra lateral (navegación de la app: showQueue vive en Layout y sigue abierta);
+//   2. carga / (la Biblioteca, con la barra del reproductor) y entra a /dj con «Modo DJ» de la barra lateral;
+//   3. ABRE LA COLA con un clic SINTÉTICO en su botón (.queue-btn), oculto en /dj (.layout--dj): desde f1 (DJ-F1) entrar a
+//      /dj la CIERRA y este estado ya no se alcanza desde la interfaz. Quitar las ventanas con cola va en un paso aparte;
 //   4. arma el estado con la interfaz (abajo), lo AFIRMA (caso <estado>_alcanzado) y recorre las ventanas con la cola;
 //   5. cierra la cola con su «Cerrar cola» (.queue-close: la consola no se desmonta) y recorre las 6 ventanas;
 //   6. vuelve a afirmar el estado al final (si algo lo cambió durante el recorrido, el caso _alcanzado falla).
@@ -319,7 +319,7 @@ const foto = () => p.evaluate(() => {
 const sel = (lado, s) => `.dj-deck[data-lado="${lado}"] ${s}`;
 const esperarFoto = (cond, ms = 6000) => esperar(async () => { const f = await foto(); return cond(f) ? f : null; }, ms);
 
-// 1–3 de la cabecera: storage del estado, / con la cola abierta por su botón, y /dj por la barra lateral.
+// 1–3 de la cabecera: storage del estado, /dj por la barra lateral y la cola por un clic sintético (desde f1).
 async function visita({ cue = null, fd = null } = {}, { cola = true, w = 1280, h = 800 } = {}) {
   await p.setViewportSize({ width: w, height: h });
   await p.evaluate(({ cue, fd }) => {
@@ -329,14 +329,14 @@ async function visita({ cue = null, fd = null } = {}, { cola = true, w = 1280, h
   }, { cue, fd });
   await p.goto(BASE + '/');
   await p.waitForSelector('.player-bar', { timeout: 15000 });
-  if (cola) {
-    await p.waitForSelector('.player-bar .queue-btn', { timeout: 15000 });
-    await p.locator('.player-bar .queue-btn').click();
-    await p.waitForSelector('.layout--queue .queue-panel', { timeout: 5000 });
-  }
   await p.locator('.sidebar-nav button', { hasText: /^Modo DJ$/ }).click();
   await p.waitForSelector('.dj-cue', { timeout: 15000 });
   await p.waitForSelector('.dj-fila', { timeout: 15000 });
+  // Desde f1 (DJ-F1) entrar a /dj CIERRA la cola y su botón está oculto: este estado ya NO se alcanza desde la interfaz.
+  // Se abre con un clic SINTÉTICO en el botón oculto (como f1_2 de dj-func). Quitar estas ventanas de la matriz: paso aparte.
+  if (cola) {
+    await p.evaluate(() => document.querySelector('.player-bar .queue-btn')?.click());
+    await p.waitForSelector('.layout--queue .queue-panel', { timeout: 5000 }); }
   await esperarFoto((f) => f.ruta === '/dj' && f.lib.filas > 0 && f.lib.primera === String(PISTAS[0].id), 6000);
 }
 const verSalidas = async () => { await p.locator('.dj-cue-ver').click(); await esperarFoto((f) => f.cue?.lista === 'lista' && f.cue.select); };
