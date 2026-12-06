@@ -3,6 +3,30 @@
 Novedades destacables de **SonoraRev**. El formato sigue
 [Keep a Changelog](https://keepachangelog.com/es/1.1.0/).
 
+## [1.47.0] - 2026-12-06
+
+### Nuevo
+- **Modo DJ.** En el menú hay una opción nueva, «Modo DJ», para mezclar canciones de tu biblioteca como en una
+  consola de DJ. Al entrar se pausa lo que estuviera sonando; cuando salgas, dale play para seguir escuchando.
+- **Dos decks con tu música.** Busca en tu biblioteca y carga una canción en el deck A y otra en el B con los
+  botones «A» y «B» de cada canción. Cada deck tiene su botón de reproducir, uno para volver al inicio y una
+  barra para moverte dentro de la canción.
+- **Mezcla con el ratón o con la controladora.** Cada deck tiene su volumen, el crossfader pasa de una canción
+  a la otra y el filtro les quita graves o agudos. Todo se mueve con el ratón o con una controladora Pioneer
+  DDJ-400 conectada por USB: con «Conectar DDJ-400», sus perillas y faders mueven los mismos controles que ves
+  en pantalla.
+- **Escucha en tus audífonos antes de mezclar.** En «Audífonos (cue)» eliges una segunda salida de audio, por
+  ejemplo la de audífonos de la DDJ-400, y con el botón «Cue» de cada deck oyes esa canción solo en tus
+  audífonos, sin que suene en las bocinas. Si audífonos y bocinas no suenan al mismo tiempo, ajusta el desfase
+  de milisegundo en milisegundo. La próxima vez que entres, el Modo DJ recuerda la salida que elegiste y su
+  desfase.
+
+### Para tener en cuenta
+- **Es para la computadora, en Edge o Chrome.** En pantallas angostas, como la del teléfono, el Modo DJ solo
+  avisa que es para escritorio.
+- **No se usa con una radio abierta.** Si estás transmitiendo o escuchando una radio, el Modo DJ te pide que
+  salgas de la radio primero.
+
 ## [1.46.2] - 2026-12-02
 
 ### Corregido
