@@ -3,6 +3,13 @@
 Novedades destacables de **SonoraRev**. El formato sigue
 [Keep a Changelog](https://keepachangelog.com/es/1.1.0/).
 
+## [1.46.3] - 2026-12-07
+
+### Corregido
+- **Borrar una playlist desde su tarjeta ahora pide confirmación.** Antes bastaba tocar el bote de la tarjeta
+  para borrarla. Ahora te pregunta, con el nombre de la playlist, y «Cancelar» no borra nada.
+- **«Mis favoritos» ya no se puede borrar ni renombrar; su emoji sí se puede cambiar desde el detalle.**
+
 ## [1.46.2] - 2026-12-02
 
 ### Corregido
