@@ -30,7 +30,8 @@
 //   5. Apaga SÓLO lo que lanzó (taskkill /T /F sobre los PIDs de SUS hijos; nunca por puerto ni por
 //      nombre), en finally y en Ctrl+C. Al cerrar: 3100/4173 en 000 y :3000 igual que al empezar.
 //   6. Tabla en stdout y reporte .md en shots/reports/ (sólo si git confirma que la carpeta está
-//      ignorada).
+//      ignorada). Los dos llevan los segundos de cada script; el .md suma las 10 más lentas y el mensaje
+//      de cada caso que falló (lo prueba regresion-informe-test.mjs).
 // Código de salida: 0 todo PASA · 1 alguna FALLA · 2 algún NO CORRIÓ o preflight.
 import { spawn, spawnSync } from 'node:child_process';
 import { createConnection } from 'node:net';
@@ -61,8 +62,9 @@ const BASELINE_PATH = resolve(arg('--baseline') ?? join(HERE, 'baseline.json'));
 
 const t0 = Date.now();
 const log = (...a) => console.log('[regresion]', ...a);
-const rows = [];   // { nombre, esperado, obtenido, estado, detalle, ms }
-const add = (r) => { rows.push(r); log(`${r.nombre.padEnd(14)} ${r.estado}${r.detalle ? ' · ' + r.detalle : ''}`); };
+const rows = [];   // { nombre, esperado, obtenido, estado, detalle, ms, fallos? }
+const seg = (ms) => (ms == null ? '—' : (ms / 1000).toFixed(1));
+const add = (r) => { rows.push(r); log(`${r.nombre.padEnd(14)} ${r.estado}${r.ms != null ? ` · ${seg(r.ms)} s` : ''}${r.detalle ? ' · ' + r.detalle : ''}`); };
 
 // ── utilidades de red / procesos ──
 function portOpen(port) {   // true = alguien escucha; false = conexión rechazada
@@ -131,6 +133,23 @@ function jsonBlock(out) {
 const isPass = (v) => v === true || (v && typeof v === 'object' && !Array.isArray(v) && v.ok === true);
 const isFail = (v) => v === false || (v && typeof v === 'object' && !Array.isArray(v) && v.ok === false);
 const failKeys = (o) => (o ? Object.entries(o).filter(([, v]) => isFail(v)).map(([k]) => k) : []);
+
+// El MENSAJE de cada caso que falla, para el .md (sólo se informa: no cambia el veredicto). Si el script guardó el
+// caso como objeto ({ ok:false, …detalle }) va el detalle; si sólo guardó `false`, las líneas de la salida que lo
+// nombran (fuera del JSON); en rows, la entrada ya trae obtenido≠esperado. Recortado a 3 líneas / 400 caracteres.
+function mensajesDeFallo(out, fallan) {
+  const o = jsonBlock(out);
+  const lineas = out.split(/\r?\n/);
+  const recortar = (t) => { const ls = t.split(/\r?\n/).slice(0, 3).join(' ⏎ '); return ls.length > 400 ? ls.slice(0, 399) + '…' : ls; };
+  return fallan.map((f) => {
+    const caso = f.split(' ')[0];
+    if (f.includes(' ')) return { caso, msg: recortar(f) };
+    const v = o?.[caso];
+    if (v && typeof v === 'object') { const { ok: _ok, ...resto } = v; if (Object.keys(resto).length) return { caso, msg: recortar(JSON.stringify(resto)) }; }
+    const sueltas = lineas.filter((l) => l.includes(caso) && !/^\s*"[^"]+":/.test(l));
+    return { caso, msg: sueltas.length ? recortar(sueltas.join('\n')) : '(el script sólo guardó false: sin mensaje)' };
+  });
+}
 
 const PARSE = {
   'ok-line'(out) {
@@ -215,8 +234,8 @@ function requisitos(s) {
 
 // ── reporte ──
 function tabla() {
-  const H = ['script', 'esperado', 'obtenido', 'estado'];
-  const data = rows.map((r) => [r.nombre, r.esperado ?? '—', r.obtenido ?? '—', r.estado]);
+  const H = ['script', 'esperado', 'obtenido', 's', 'estado'];
+  const data = rows.map((r) => [r.nombre, r.esperado ?? '—', r.obtenido ?? '—', seg(r.ms), r.estado]);
   const w = H.map((h, i) => Math.max(h.length, ...data.map((d) => String(d[i]).length)));
   const line = (d) => d.map((c, i) => String(c).padEnd(w[i])).join(' · ');
   return [line(H), w.map((n) => '-'.repeat(n)).join('-·-'), ...data.map(line)].join('\n');
@@ -231,11 +250,20 @@ function writeReport(header, codigo) {
   const ign = spawnSync('git', ['check-ignore', '-q', file], { cwd: REPO });
   if (ign.status !== 0) { log(`⚠ ${file} NO está ignorado por git: no escribo el reporte`); return null; }
   mkdirSync(dir, { recursive: true });
+  const celda = (t) => String(t).replace(/\|/g, '/').replace(/\r?\n/g, ' ');
+  const lentas = rows.filter((r) => r.ms != null).sort((a, b) => b.ms - a.ms).slice(0, 10);
+  const conFallos = rows.filter((r) => r.fallos?.length);
   const md = [
     `# Regresión · ${new Date().toISOString()}`, '', ...header.map((h) => `- ${h}`), '',
-    '| script | esperado | obtenido | estado | notas |', '|---|---|---|---|---|',
-    ...rows.map((r) => `| ${r.nombre} | ${r.esperado ?? '—'} | ${r.obtenido ?? '—'} | ${r.estado} | ${(r.detalle ?? '').replace(/\|/g, '/')} |`),
+    '| script | esperado | obtenido | s | estado | notas |', '|---|---|---|---|---|---|',
+    ...rows.map((r) => `| ${r.nombre} | ${r.esperado ?? '—'} | ${r.obtenido ?? '—'} | ${seg(r.ms)} | ${r.estado} | ${celda(r.detalle ?? '')} |`),
     '', `Código de salida: **${codigo}** · duración ${Math.round((Date.now() - t0) / 1000)} s`, '',
+    '## Las 10 más lentas', '', '| # | script | s | min |', '|---|---|---|---|',
+    ...lentas.map((r, i) => `| ${i + 1} | ${r.nombre} | ${seg(r.ms)} | ${(r.ms / 60000).toFixed(1)} |`), '',
+    '## Casos que fallaron', '',
+    ...(conFallos.length
+      ? conFallos.flatMap((r) => [`### ${r.nombre} · ${celda(r.estado)}`, '', ...r.fallos.map((f) => `- \`${f.caso}\`${f.tolerado ? ' (tolerado)' : ''}: ${f.msg.replace(/`/g, "'")}`), ''])
+      : ['Ninguno.', '']),
   ].join('\n');
   writeFileSync(file, md);
   return file;
@@ -357,7 +385,9 @@ try {
     const n = PARSE[s.modo]?.(r.out, s, r.code);
     if (!n) { add({ nombre: s.nombre, estado: 'NO CORRIÓ', detalle: `modo desconocido "${s.modo}"`, ms }); continue; }
     if (n.error) { add({ nombre: s.nombre, estado: 'NO CORRIÓ', detalle: `${n.error} · exit ${r.code} · ${r.out.split(/\r?\n/).filter(Boolean).slice(-2).join(' | ').slice(0, 200)}`, ms }); continue; }
-    add({ nombre: s.nombre, ...veredicto(s, n), ms });
+    const tol = new Set(s.tolerados ?? []);
+    const fallos = n.fallan.length ? mensajesDeFallo(r.out, n.fallan).map((f) => ({ ...f, tolerado: tol.has(f.caso) })) : undefined;
+    add({ nombre: s.nombre, ...veredicto(s, n), ms, fallos });
   }
   const anyNo = rows.some((r) => r.estado.startsWith('NO CORRIÓ'));
   const anyFail = rows.some((r) => r.estado.startsWith('FALLA'));
