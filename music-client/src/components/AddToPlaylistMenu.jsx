@@ -3,6 +3,7 @@ import { api } from '../api/client.js';
 import EmojiPicker, { isEmojiPickerTarget } from './EmojiPicker.jsx';
 import { useToast } from './Toast.jsx';
 import { emojiHue } from '../utils/emojiHue.js';
+import { favoritesIdIn } from '../utils/favorites.js';
 import {
   addTrackToPlaylist, createPlaylistWithTrack, avisoFalloAgregar, avisoFalloCrearYAgregar, motivoFalloAgregar,
 } from '../utils/playlistActions.js';
@@ -131,6 +132,8 @@ export default function AddToPlaylistMenu({ trackId, placement = 'down', classNa
 
   const cls = ['ptp', open && 'active', placement === 'up' && 'ptp-up', className]
     .filter(Boolean).join(' ');
+  // "Mis favoritos" (la misma regla que el corazón) no se renombra ni se borra desde acá.
+  const favId = favoritesIdIn(playlists);
 
   return (
     <div className={cls} ref={ref} onClick={e => e.stopPropagation()}>
@@ -179,10 +182,12 @@ export default function AddToPlaylistMenu({ trackId, placement = 'down', classNa
                           <span className="ptp-item-sub">{pl.track_count ?? 0} {pl.track_count === 1 ? 'canción' : 'canciones'}</span>
                         </span>
                       </button>
-                      <div className="ptp-item-actions">
-                        <button className="ptp-mini-btn" title="Renombrar" onClick={() => startEdit(pl)}><PencilIcon /></button>
-                        <button className="ptp-mini-btn danger-hint" title="Borrar" onClick={() => { setEditingId(null); setConfirmId(pl.id); }}><TrashIcon /></button>
-                      </div>
+                      {pl.id !== favId && (
+                        <div className="ptp-item-actions">
+                          <button className="ptp-mini-btn" title="Renombrar" onClick={() => startEdit(pl)}><PencilIcon /></button>
+                          <button className="ptp-mini-btn danger-hint" title="Borrar" onClick={() => { setEditingId(null); setConfirmId(pl.id); }}><TrashIcon /></button>
+                        </div>
+                      )}
                     </>
                   )}
                 </li>
