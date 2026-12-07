@@ -117,4 +117,28 @@ export const mutaciones = [
     ],
     esperados: ["fav_emoji_no_toca_nombre"],
   },
+  {
+    id: "P10",
+    que: "vuelve el límite de 3 líneas en la pregunta de la tarjeta (se corta el nombre y el «»?»)",
+    cambios: [
+      {
+        archivo: "music-client/src/styles/main.css",
+        ancla: ".pl-del-confirm--card .pl-del-confirm-text {\n  overflow-wrap: anywhere;\n}",
+        reemplazo: ".pl-del-confirm--card .pl-del-confirm-text {\n  overflow-wrap: anywhere;\n  display: -webkit-box;\n  -webkit-line-clamp: 3;\n  -webkit-box-orient: vertical;\n  overflow: hidden;\n}",
+      },
+    ],
+    esperados: ["largo_completo_375", "largo_completo_344", "sin_espacios_completo_375", "sin_espacios_completo_344"],
+  },
+  {
+    id: "P11",
+    que: "sin partir palabras: un nombre largo sin espacios se sale de la tarjeta",
+    cambios: [
+      {
+        archivo: "music-client/src/styles/main.css",
+        ancla: ".pl-del-confirm--card .pl-del-confirm-text {\n  overflow-wrap: anywhere;\n}",
+        reemplazo: ".pl-del-confirm--card .pl-del-confirm-text {\n}",
+      },
+    ],
+    esperados: ["sin_espacios_completo_375", "sin_espacios_completo_344"],
+  },
 ];

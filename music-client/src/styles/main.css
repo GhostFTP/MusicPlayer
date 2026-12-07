@@ -2609,12 +2609,10 @@ path.srv-linea-max { stroke-width: 4; }
   gap: 8px;
   margin: auto 0;
 }
+/* La pregunta sale COMPLETA (sin límite de líneas: en la tarjeta más angosta, 150px, un límite cortaba el
+   nombre y el «»?»); la tarjeta crece lo necesario. Un nombre largo sin espacios también se parte. */
 .pl-del-confirm--card .pl-del-confirm-text {
   overflow-wrap: anywhere;
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
 }
 
 /* prefers-reduced-motion: sin entrada escalonada ni desplazamiento en hover;

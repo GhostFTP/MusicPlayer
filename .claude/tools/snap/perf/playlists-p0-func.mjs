@@ -250,12 +250,80 @@ await tramo(['fav_menu_sin_renombrar_ni_bote', 'fav_copia_menu_con_renombrar_y_b
   await page.keyboard.press('Escape'); await wait(300);
 });
 
+// ── Teléfono: la pregunta sale COMPLETA con nombres largos (con y sin espacios) ──
+// A 375 y a 344 (el ancho de ventana que da la tarjeta más angosta, 150px). Completa = el texto termina en
+// «»?», sus últimos caracteres se pintan DENTRO de la caja visible (con un límite de líneas quedan abajo,
+// recortados detrás del «…») y ningún pedazo del texto, ni la confirmación, se sale de la tarjeta.
+const LARGO = 'P0 una playlist con un nombre largo ok';                 // 38 caracteres, con espacios
+const PEGADO = 'P0NombreLargoSinEspaciosParaPartirloYa';                  // 38 caracteres, sin espacios
+const largos = [];
+await tramo(['largo_completo_375', 'largo_completo_344', 'sin_espacios_completo_375', 'sin_espacios_completo_344'], async () => {
+  for (const [n, e] of [[LARGO, '🎸'], [PEGADO, '🎹']]) largos.push(await crear(n, e));
+  const mctx = await browser.newContext({ viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+  await mctx.addInitScript((t) => { localStorage.setItem('token', t); }, token);
+  const mp = await mctx.newPage();
+  mp.setDefaultTimeout(4000);
+  mp.on('pageerror', (e) => pageErrors.push(e.message));
+  const tarjetaM = (name) => mp.locator('.playlist-item').filter({ has: mp.locator('.playlist-name', { hasText: name }) });
+  const dialogoM = () => mp.locator('.playlist-item [role="alertdialog"]');
+  const geometria = () => mp.evaluate(() => {
+    const d = document.querySelector('.playlist-item [role="alertdialog"]');
+    const card = d.closest('.playlist-item').getBoundingClientRect();
+    const span = d.querySelector('.pl-del-confirm-text');
+    const caja = span.getBoundingClientRect();
+    const nodo = span.lastChild;                      // el text node que cierra con «»?»
+    const rango = document.createRange();
+    rango.selectNodeContents(span);
+    const rects = [...rango.getClientRects()];
+    const fin = document.createRange();
+    fin.setStart(nodo, Math.max(0, nodo.length - 2)); fin.setEnd(nodo, nodo.length);
+    const f = fin.getBoundingClientRect();
+    const dentro = (r) => r.left >= card.left - 0.5 && r.right <= card.right + 0.5 && r.top >= card.top - 0.5 && r.bottom <= card.bottom + 0.5;
+    return {
+      texto: span.textContent,
+      finVisible: f.bottom <= caja.bottom + 0.5 && f.right <= caja.right + 0.5 && f.width > 0,
+      sinRecorte: span.scrollHeight <= span.clientHeight + 1 && span.scrollWidth <= span.clientWidth + 1,
+      textoDentro: rects.length > 0 && rects.every(dentro),
+      dialogoDentro: dentro(d.getBoundingClientRect()),
+      botonesDentro: [...d.querySelectorAll('button')].every((b) => dentro(b.getBoundingClientRect())),
+      lineas: new Set(rects.map((r) => Math.round(r.top))).size,
+      ancho: Math.round(card.width),
+    };
+  });
+  for (const w of [375, 344]) {
+    await mp.setViewportSize({ width: w, height: 812 });
+    await mp.goto(BASE + '/playlists');
+    await tarjetaM(PEGADO).waitFor({ timeout: 8000 });
+    await mp.waitForTimeout(1300);   // entrada escalonada
+    if (SHOTS) await mp.screenshot({ path: join(SHOTS, `movil-${w}-lista-v2.png`) });
+    for (const [k, n] of [['largo', LARGO], ['sin_espacios', PEGADO]]) {
+      const clave = `${k}_completo_${w}`;
+      try {
+        await tarjetaM(n).locator('.playlist-del').tap(); await mp.waitForTimeout(400);
+        const g = await geometria();
+        ok(clave, g.texto === `¿Seguro que quieres borrar «${n}»?` && g.finVisible && g.sinRecorte && g.textoDentro && g.dialogoDentro && g.botonesDentro, g);
+        if (SHOTS) {
+          await dialogoM().scrollIntoViewIfNeeded();
+          await mp.screenshot({ path: join(SHOTS, `movil-${w}-confirmacion-${k.replace('_', '-')}-v2.png`) });
+          await dialogoM().screenshot({ path: join(SHOTS, `movil-${w}-confirmacion-${k.replace('_', '-')}-zoom-v2.png`) });
+        }
+        await dialogoM().locator('.pl-del-cancel').tap(); await mp.waitForTimeout(400);
+      } catch (e) {
+        ok(clave, false, { error: String(e?.message ?? e).split('\n')[0] });
+        await mp.goto(BASE + '/playlists').catch(() => {});
+      }
+    }
+  }
+  await mctx.close();
+});
+
 ok('sin_errores_de_pagina', pageErrors.length === 0, { pageErrors });
 
 // ── Limpieza: todo como estaba ──
 await ctx.close();
 for (const p of await lists()) if ([A, B].includes(p.name.trim())) await borrar(p.id);
 if (await existe(dup.id)) await borrar(dup.id);
+for (const p of await lists()) if ([LARGO, PEGADO].includes(p.name)) await borrar(p.id);
 if (favCreada) await borrar(fav.id);
 else await apiJ(`/api/playlists/${fav.id}`, { method: 'PATCH', body: JSON.stringify({ emoji: favEmojiAntes }) });
 
