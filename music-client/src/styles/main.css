@@ -2599,6 +2599,24 @@ path.srv-linea-max { stroke-width: 4; }
 }
 @media (hover: none) { .playlist-del { opacity: 1; } }
 
+/* Confirmación de borrado DENTRO de la tarjeta: el mismo .pl-del-confirm del detalle, apilado para el
+   ancho de una tarjeta (la tarjeta crece si hace falta). Mientras pregunta, no se levanta ni ofrece clic. */
+.playlist-item--confirm { cursor: default; }
+.playlist-item--confirm:hover { transform: none; }
+.pl-del-confirm--card {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  margin: auto 0;
+}
+.pl-del-confirm--card .pl-del-confirm-text {
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
 /* prefers-reduced-motion: sin entrada escalonada ni desplazamiento en hover;
    se conservan color/degradado/borde (cambios de color, no de movimiento). */
 @media (prefers-reduced-motion: reduce) {

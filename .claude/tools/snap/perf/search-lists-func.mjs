@@ -422,7 +422,9 @@ const movilBien = (g) => g.bTop >= g.tBottom && g.bW === g.hW && g.fab && g.camp
   // sigue; al limpiar, el total también bajó.
   await type(p, 'rock');
   const fila = p.locator(CARDS, { hasText: NOMBRES[1] });
-  await fila.hover(); await fila.locator('.playlist-del').click(); await p.waitForTimeout(600);
+  // Desde PLAYLIST-P0 el bote de la tarjeta pregunta antes de borrar: se confirma con «Borrar».
+  await fila.hover(); await fila.locator('.playlist-del').click();
+  await fila.locator('.pl-del-confirm-btn').click(); await p.waitForTimeout(600);
   const b1 = await snap(p);
   const trasBorrar = await listar();
   await p.locator('.section-header .sbx-clear').click(); await p.waitForTimeout(250);
