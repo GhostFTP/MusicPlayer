@@ -87,6 +87,11 @@
 //         acción 'play' de MediaSession (tecla multimedia, el handler REAL de PlayerContext capturado en window.__ms) igual
 //         (f1_3); fuera de /dj la misma tecla suena y sigue sonando (f1_4); con radio activa, en /dj, ni pausa ni avisa
 //         (f1_5, en el bloque d6). Que el play() nativo SÍ se llamó (plays) prueba que el camino se ejercitó.
+//   · p0  (DJ-P0, el Modo DJ en su propio chunk: components/DjDiferido.jsx) sin abrir /dj ningún .js cargado trae el código
+//         del DJ (marca: requestMIDIAccess, sólo en dj/motor/midi.js) (p0_1); tras entrar dos veces (d1 y f1) se pidió UNA
+//         vez, en un .js que no era del arranque (p0_2); con ese .js abortado, /dj avisa «No se pudo abrir el Modo DJ» y la
+//         barra lateral sigue, sin error de página (p0_3), y lo que sonaba queda en pausa (p0_4: con la barra oculta no habría
+//         cómo pararlo). Registro: ms hasta la página y hasta la pausa (p0_ms_primera_entrada).
 // El audio es el WAV sintético de tablet-util (120 s). El play()/pause() nativo y history.back/go se
 // cuentan instrumentando los prototipos en la página.
 //
@@ -106,6 +111,9 @@ const esperar = async (fn, ms = 6000, paso = 150) => { const t = Date.now(); whi
 
 const { browser, abrir } = await preparar();
 const { ctx, p, errores } = await abrir(BASE, '/', { esperar: '.player-bar' });
+// p0: los .js de /assets/ que la PÁGINA pide como script (no los fetch de conCodigoDj, que sólo leen su contenido).
+const jsPedidos = [];
+p.on('request', (r) => { const u = new URL(r.url()); if (u.pathname.startsWith('/assets/') && u.pathname.endsWith('.js') && r.resourceType() === 'script') jsPedidos.push(u.pathname); });
 
 // AudioContext: cuenta las construcciones y cuántos quedan vivos (state distinto de 'closed'). Init
 // script → vale desde la recarga de abajo y se rearma solo en cada F5 (los contadores vuelven a 0).
@@ -372,6 +380,17 @@ const estado = () => p.evaluate(() => {
 });
 const irA = async (nombre) => { await p.locator('.sidebar-nav button', { hasText: new RegExp(`^${nombre}$`) }).click(); await sleep(600); };
 const tecla = async (k) => { await p.evaluate(() => document.activeElement?.blur()); await p.keyboard.press(k); await sleep(250); };
+// p0: ¿cuáles de estos .js traen el código del DJ? La marca es requestMIDIAccess, que en music-client/src sólo usa
+// dj/motor/midi.js. jsCargados: los .js de /assets/ que la página ya cargó (los <script> y la línea de tiempo de recursos).
+const MARCA_DJ = 'requestMIDIAccess';
+const conCodigoDj = (rutas) => p.evaluate(async ([rutas, marca]) => {
+  const out = {};
+  for (const r of rutas) out[r] = (await (await fetch(r)).text()).includes(marca);
+  return out;
+}, [rutas, MARCA_DJ]);
+const jsCargados = () => p.evaluate(() => [...new Set([...document.scripts].map((s) => s.src).concat(performance.getEntriesByType('resource').map((e) => e.name))
+  .map((u) => { try { return new URL(u).pathname; } catch { return ''; } })
+  .filter((x) => x.startsWith('/assets/') && x.endsWith('.js')))]);
 
 try {
   await instrumentar();
@@ -381,12 +400,30 @@ try {
   });
   if (pistas.length < 2) throw new Error(`la base tiene ${pistas.length} pistas`);
 
+  // ── p0: el Modo DJ va en su propio chunk ──
+  // p0_1: sin abrir /dj, ninguno de los .js que cargó la página trae el código del DJ (y hay al menos uno: la entrada).
+  const cargados0 = await jsCargados();
+  const antes0 = [...new Set([...cargados0, ...jsPedidos])];
+  const marca0 = await conCodigoDj(antes0);
+  ok('p0_1_sin_abrir_dj_no_se_descarga_el_dj', cargados0.length >= 1 && Object.values(marca0).every((v) => v === false), { js: marca0 });
+
   // ── d1: entrar a /dj con música sonando ──
   await p.evaluate((pistas) => window.__player().play(pistas, 0), pistas);
   const sonando = await esperar(async () => { const s = await estado(); return s.isPlaying && s.paused === false && s.t > 0.3 ? s : null; });
   ok('d1_0_antes_suena', !!sonando, { antes: sonando ?? await estado() });
   const pausasAntes = (await estado()).pausas;
+  // p0 (registro): ms desde el clic en «Modo DJ» hasta que está la página real (.dj-page) y hasta la pausa del reproductor
+  // normal. Es la ventana en la que, la primera vez, la música sigue sonando con la barra ya oculta (llega el chunk).
+  await p.evaluate(() => {
+    const r = { pagina: null, pausa: null }; window.__p0 = r; const t0 = performance.now();
+    const mo = new MutationObserver(() => { if (r.pagina == null && document.querySelector('.dj-page')) r.pagina = Math.round(performance.now() - t0); });
+    mo.observe(document.body, { childList: true, subtree: true });
+    const el = window.__el;
+    if (el) el.addEventListener('pause', () => { if (r.pausa == null) r.pausa = Math.round(performance.now() - t0); }, { once: true });
+  });
   await irA('Modo DJ');
+  await esperar(() => p.evaluate(() => window.__p0?.pagina != null && window.__p0?.pausa != null), 3000);
+  REG.p0_ms_primera_entrada = await p.evaluate(() => window.__p0);
   const enDj = await esperar(async () => { const s = await estado(); return s.ruta === '/dj' && s.isPlaying === false ? s : null; }, 3000) ?? await estado();
   ok('d1_1_ruta_dj_con_titulo', enDj.ruta === '/dj' && enDj.titulo === 'Modo DJ' && enDj.activo === 'Modo DJ', enDj);
   ok('d1_2_pausa_isPlaying_false', enDj.isPlaying === false && enDj.paused === true && enDj.pausas > pausasAntes, { isPlaying: enDj.isPlaying, paused: enDj.paused, pausas: enDj.pausas - pausasAntes });
@@ -457,6 +494,11 @@ try {
     { plays: g7.plays - g6.plays, pausas: g7.pausas - g6.pausas, isPlaying: g7.isPlaying, t: [g6.t, g7.t] });
   await p.evaluate(() => window.__player().pause());
   await sleep(300);
+
+  // p0_2: tras entrar dos veces a /dj (d1 y f1) el código del DJ se pidió UNA vez, en un .js que no estaba entre los del arranque.
+  const marcaDj = await conCodigoDj([...new Set(jsPedidos)]);
+  const conDj = jsPedidos.filter((r) => marcaDj[r]);
+  ok('p0_2_al_abrir_dj_se_descarga_una_vez', conDj.length === 1 && !antes0.includes(conDj[0]), { pedidos: [...jsPedidos], conDj });
 
   // ── d4: F5 en /dj, atrás y adelante; nada de history.back()/go() dentro de popstate ──
   await irA('Modo DJ');
@@ -1977,6 +2019,30 @@ try {
   }
 
   await p.evaluate(() => window.__player()?.pause());
+
+  // p0_3: si el chunk del DJ no llega (sin red, o un despliegue que ya no tiene ese archivo), /dj avisa y la app sigue: la
+  // barra lateral vive y no hay error de página. Contexto aparte, porque lazy() recuerda la carga (buena o mala).
+  {
+    const rutaDj = conDj[0] ?? null;
+    const o = await abrir(BASE, '/', { esperar: '.player-bar' });
+    if (rutaDj) await o.ctx.route((u) => u.pathname === rutaDj, (r) => r.abort());
+    // Con música sonando al entrar: sin DJ que la pause y con la barra oculta, la pausa la tiene que hacer el aviso.
+    await o.p.evaluate((pistas) => window.__player().play(pistas, 0), pistas);
+    const sonaba = await esperar(() => o.p.evaluate(() => window.__player()?.isPlaying === true), 4000);
+    await o.p.locator('.sidebar-nav button', { hasText: /^Modo DJ$/ }).click();
+    const aviso = await o.p.waitForSelector('.dj-error-carga', { timeout: 8000 }).then(() => true).catch(() => false);
+    const pausado = await esperar(() => o.p.evaluate(() => window.__player()?.isPlaying === false), 2000);
+    const e3 = await o.p.evaluate(() => ({
+      ruta: location.pathname, texto: document.querySelector('.dj-error-carga .empty-title')?.textContent ?? null,
+      lateral: document.querySelectorAll('.sidebar-nav button').length, pagina: !!document.querySelector('.dj-page'),
+      isPlaying: window.__player()?.isPlaying ?? null,
+    }));
+    ok('p0_3_si_el_chunk_falla_avisa_y_la_app_sigue', !!rutaDj && aviso && e3.ruta === '/dj' && e3.texto === 'No se pudo abrir el Modo DJ'
+      && e3.lateral > 0 && !e3.pagina && o.errores.length === 0, { rutaDj, ...e3, errores: o.errores });
+    ok('p0_4_si_el_chunk_falla_pausa_lo_que_sonaba', !!sonaba && aviso && !!pausado && e3.isPlaying === false, { sonaba: !!sonaba, pausado: !!pausado, isPlaying: e3.isPlaying });
+    await o.ctx.close();
+  }
+
   ok('d7_sin_errores_de_pagina', errores.length === 0, { errores });
 } catch (e) {
   ok('excepcion', false, { error: String(e.message).split('\n')[0].slice(0, 200) });

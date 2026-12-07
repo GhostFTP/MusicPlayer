@@ -19,6 +19,7 @@ con hardware y prototipos: `sonorarev-dj-audio`. Esta skill no las repite.
 | Archivo | Rol |
 |---|---|
 | `music-client/src/dj/DjPage.jsx` | La página `/dj`: convivencia con el reproductor normal y la radio, teclas tapadas, `ConsolaDj` (crea el motor, `cargar`, `alternarCue`), `Deck` (botón Cue y su motivo), `MezclaDj`, `BibliotecaDj`. |
+| `music-client/src/components/DjDiferido.jsx` | (p0) Fuera de `src/dj/` a propósito: carga DjPage con `lazy` (su chunk se pide al abrir `/dj` por primera vez), «Cargando el Modo DJ…» a los 300 ms, `ErrorDj` si el chunk no llega (aviso + «Recargar», y `PausaSinDj` pausa lo que sonaba, salvo con radio) y la lectura de `?diag=1`, que pasa a DjPage como prop `diag`. No importa NADA de `src/dj/`: lo metería en la entrada. |
 | `music-client/src/dj/CueDj.jsx` | «Audífonos (cue)»: lista de salidas, «Usar»/«Quitar salida», avisos, la salida que falta y vuelve, volumen y desfase, recordar en `localStorage`. |
 | `music-client/src/dj/ControlDj.jsx` | El control deslizante de la Mezcla y del cue. |
 | `music-client/src/dj/motor/motor.js` | El motor: AudioContext del master (decks, mezcla) y el SEGUNDO AudioContext del cue. Nunca lanza. |
@@ -84,9 +85,9 @@ el 2026-11-14, 2 el 2026-12-01) y con menos de 4 el motor rechaza '3-4': dj-func
 Desde m0 las suites de navegador lo FINGEN sólo en los contextos de CUE (los creados con `sinkId`): 4 por defecto
 (`dj-falsos.mjs:59`), u otro número con `{ canales: n }` en `__fdCfg`; `channelCount` acepta hasta ese número y, si
 no, lanza `IndexSizeError` como el nativo (`dj-falsos.mjs:75`). El master no se toca. El falso está DOS veces y se
-cambian juntas: `simularCanales` al final de dj-func (`dj-func.mjs:2001`, instalado en `dj-func.mjs:181`) y su copia
+cambian juntas: `simularCanales` al final de dj-func (`dj-func.mjs:2067`, instalado en `dj-func.mjs:189`) y su copia
 `instalarCanales` para la matriz (`dj-falsos.mjs:56`–`57`). El fallo `'sin-canales-3-4'` en la página lo cubre
-`cs10b_con_2_canales_rechaza_34` (`dj-func.mjs:1967`): con 2 canales y el Cue A sonando por 1-2, «Usar» con 3-4 da el
+`cs10b_con_2_canales_rechaza_34` (`dj-func.mjs:2009`): con 2 canales y el Cue A sonando por 1-2, «Usar» con 3-4 da el
 aviso exacto, cierra el contexto de cue, apaga y deshabilita los Cue, deja el master intacto y no pisa lo guardado.
 cs4, cs10 y cs12 ya no dependen de la tarjeta. **No prueba** el `maxChannelCount` real de ninguna salida: eso sigue
 siendo de Edge con la DDJ-400.
@@ -147,7 +148,7 @@ siendo de Edge con la DDJ-400.
 1. **Espacio, ←, →, M y F se tapan** con un `keydown` en fase de CAPTURA (`DjPage.jsx:68`, `DjPage.jsx:116`,
    `DjPage.jsx:118`): los atajos globales miran `e.defaultPrevented` y se callan.
 2. **Espacio sobre un botón NO lo activa, a propósito; Enter sí** (`DjPage.jsx:59`; Enter no está en el conjunto,
-   `DjPage.jsx:68`). Lo fija dj-func ce10 (`dj-func.mjs:1473`, `dj-func.mjs:1474`). Decisión de diseño: no se cambia.
+   `DjPage.jsx:68`). Lo fija dj-func ce10 (`dj-func.mjs:1515`, `dj-func.mjs:1516`). Decisión de diseño: no se cambia.
 3. **Sobre un `<input type="range">` pasan Espacio y flechas** (son del control); M y F se siguen tapando
    (`DjPage.jsx:70`, `DjPage.jsx:111`, `DjPage.jsx:112`). En campos de texto y `select` no se tapa nada
    (`DjPage.jsx:113`); con Ctrl, Alt o Meta tampoco (`DjPage.jsx:109`).
@@ -171,6 +172,14 @@ siendo de Edge con la DDJ-400.
    barra oculta no queda botón para cerrarla); al dejar de estar activo borra la nota. Con radio o fuera de `/dj` no hace
    nada. Parpadeo medido con un script FUERA del repo (headless, WAV local, 10 intentos por camino): ≤ 22 ms del
    `play()` a la pausa por la cola y ≤ 4 ms por la tecla, con 0 ms de avance del audio. Lo fijan dj-func f1_1 a f1_5.
+6. **El DJ se carga aparte (p0) y eso abre una ventana la primera vez.** Lo que no depende del chunk sigue en Layout
+   (`.layout--dj`, FrenoDj, HayRadio). Lo que vive en DjPage (la pausa de lo que ya sonaba, las teclas tapadas del
+   punto 5, «Sal de la radio») empieza recién cuando llega el chunk: hasta entonces la barra ya está oculta y lo que
+   sonaba sigue sonando, y Espacio, flechas, M y F llegan a los atajos normales. Medido en local (dj-func, registro
+   `p0_ms_primera_entrada`): ~57 ms hasta la página y ~59 ms hasta la pausa; en producción no está medido. Las visitas
+   siguientes no tienen ventana (el módulo queda cargado). Si el chunk no llega, `ErrorDj` avisa y `PausaSinDj` pausa
+   (p0_3, p0_4); con radio el aviso de error reemplaza a «Sal de la radio», sin efecto en el audio. Lo fijan dj-func
+   p0_1 a p0_4.
 
 ## 7. Pruebas
 
@@ -183,7 +192,7 @@ siendo de Edge con la DDJ-400.
 
 - **El flag de autoplay es de la suite, no del runner:** dj-func lanza Chromium con
   `--autoplay-policy=no-user-gesture-required` (`tablet-util.mjs:26`, en `.claude/tools/snap/perf/`). Un
-  contexto sin gesto NO queda `'suspended'` ahí: «no se abrió nada» se mide **contando** (`dj-func.mjs:1649`).
+  contexto sin gesto NO queda `'suspended'` ahí: «no se abrió nada» se mide **contando** (`dj-func.mjs:1691`).
 - **StrictMode no se ejercita:** la app lo monta (`main.jsx:10`) pero el runner usa el build de producción
   (`vite preview`, `regresion.mjs:334`), sin doble montaje.
 - **`mutar.mjs`** (`.claude/tools/snap/perf/`): `node mutar.mjs mutaciones/<sub-paso>.mjs [--ids A,B] [--revisar]`

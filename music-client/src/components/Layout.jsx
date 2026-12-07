@@ -11,7 +11,7 @@ import Settings  from './Settings.jsx';
 import Videos    from './Videos.jsx';
 import Search    from './Search.jsx';
 import Radio     from './Radio.jsx';
-import DjPage    from '../dj/DjPage.jsx';
+import DjPage    from './DjDiferido.jsx';   // p0: el Modo DJ se descarga al abrir /dj (ver DjDiferido)
 import Player    from './Player.jsx';
 import QueueOverlay from './QueueOverlay.jsx';
 import { DragQueueProvider } from '../context/DragQueueContext.jsx';

@@ -6985,3 +6985,13 @@ input[type="range"]:active::-webkit-slider-thumb { opacity: 1; }
   cursor: pointer;
 }
 .dj-cargar:hover { background: var(--accent-dim); border-color: var(--accent); }
+
+/* ── MODO DJ (p0): mientras llega el chunk ─────────────────
+   DjDiferido.jsx muestra «Cargando el Modo DJ…» (.spinner) mientras se descarga la página. Aparece a los 300 ms: con el
+   chunk en caché o una red rápida no se llega a ver y no parpadea. Es un salto de visibilidad, no movimiento: no hay
+   nada que apagar con prefers-reduced-motion. */
+.dj-cargando { animation: dj-cargando-aparece 0s linear 300ms both; }
+@keyframes dj-cargando-aparece {
+  from { visibility: hidden; }
+  to   { visibility: visible; }
+}

@@ -69,13 +69,13 @@ export const TECLAS_TAPADAS = new Set(['Space', 'ArrowLeft', 'ArrowRight', 'KeyM
 const CAMPOS = 'input, textarea, select';
 const TAPADAS_EN_RANGO = new Set(['KeyM', 'KeyF']);
 
-export default function DjPage({ frenado = false }) {
+export default function DjPage({ frenado = false, diag: diagDiferido }) {
   const { isPlaying, pause } = usePlayer();
   const { fase } = useRadio();
   const toast = useToast();
   const radioActiva = fase !== 'sin-radio';
-  // ?diag=1 se lee en el primer render (antes del replaceState de Layout, que borra la query).
-  const [diag] = useState(leerDiag);
+  // ?diag=1 lo lee DjDiferido en el primer render de /dj, antes del replaceState de Layout que borra la query (p0: éste llega con el chunk, ya tarde).
+  const [diag] = useState(() => diagDiferido ?? leerDiag());
 
   // Se lee por ref: el efecto de la pausa NO depende de isPlaying (si no, volvería a correr al pausar).
   const sonandoRef = useRef(isPlaying);
