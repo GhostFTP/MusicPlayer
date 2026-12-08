@@ -53,11 +53,31 @@ function grafoPerf(baseline, leer) {
   return { suiteDe, dependientes };
 }
 
+// JSON con las claves ordenadas: dos entradas iguales con otro orden de claves no cuentan como cambio.
+const canon = (v) => JSON.stringify(v, (_, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => a.localeCompare(b))) : x));
+
+/** Qué cambió del baseline: suites agregadas, cambiadas (conteo, tolerados, modo…), borradas y renombradas (una
+ *  borrada y una agregada con el MISMO archivo), y claves de arriba distintas de scripts/_nota (p. ej. build). */
+export function compararBaselines(base, nuevo) {
+  const b = new Map(base.scripts.map((s) => [s.nombre, s]));
+  const n = new Map(nuevo.scripts.map((s) => [s.nombre, s]));
+  const agregadas = [...n.keys()].filter((k) => !b.has(k));
+  const borradas = [...b.keys()].filter((k) => !n.has(k));
+  const cambiadas = [...n.keys()].filter((k) => b.has(k) && canon(b.get(k)) !== canon(n.get(k)));
+  const renombradas = borradas.flatMap((v) => agregadas.filter((a) => n.get(a).archivo === b.get(v).archivo).map((a) => `${v} → ${a}`));
+  const claves = [...new Set([...Object.keys(base), ...Object.keys(nuevo)])].filter((k) => k !== 'scripts' && k !== '_nota' && canon(base[k]) !== canon(nuevo[k]));
+  return { agregadas, cambiadas, borradas, renombradas, claves };
+}
+
+const BASELINE = `${PERF}baseline.json`;
+
 /**
  * El plan para una lista de archivos (rutas del repo con «/»). Pura: no toca git ni procesos.
+ * `opciones.baselineBase`: el baseline de la BASE del diff (null si no se pudo leer); `opciones.baselineNuevo`: el
+ * del lado nuevo si no es `baseline` (con --rango, el del commit final). Sólo se usan si baseline.json está tocado.
  * → { errores[], completa, motivosCompleta[], suites: Map<suite, Set<motivo>>, avisos[] }
  */
-export function planear(archivos, mapa, baseline, leer = leerPerf()) {
+export function planear(archivos, mapa, baseline, leer = leerPerf(), opciones = {}) {
   const errores = validar(mapa, baseline);
   const suites = new Map();
   const sumar = (n, motivo) => { if (!suites.has(n)) suites.set(n, new Set()); suites.get(n).add(motivo); };
@@ -66,6 +86,22 @@ export function planear(archivos, mapa, baseline, leer = leerPerf()) {
   const { suiteDe, dependientes } = grafoPerf(baseline, leer);
   for (const f of archivos) {
     if (mapa.compartidos.some((p) => coincide(f, p))) { motivosCompleta.push(`${f} es COMPARTIDO`); continue; }
+    // baseline.json: sólo agregar suites o cambiar sus entradas corre esas suites; borrar o renombrar pide la completa.
+    if (f === BASELINE) {
+      const base = opciones.baselineBase;
+      if (!base) { motivosCompleta.push(`${f} cambió y no hay baseline de la base para comparar`); continue; }
+      const d = compararBaselines(base, opciones.baselineNuevo ?? baseline);
+      if (d.borradas.length) {
+        const ren = d.renombradas.length ? ` (renombra: ${d.renombradas.join(', ')})` : '';
+        motivosCompleta.push(`${f} borra o renombra suites: ${d.borradas.join(', ')}${ren}`);
+        continue;
+      }
+      if (d.claves.length) { motivosCompleta.push(`${f} cambia ${d.claves.join(', ')} (fuera de las suites)`); continue; }
+      for (const n of d.agregadas) sumar(n, `${f} (la agrega)`);
+      for (const n of d.cambiadas) sumar(n, `${f} (cambia su entrada)`);
+      if (!d.agregadas.length && !d.cambiadas.length) avisos.push(`${f}: sin cambios en las suites — sólo corre el humo`);
+      continue;
+    }
     const grupos = Object.entries(mapa.grupos).filter(([, g]) => g.archivos.some((p) => coincide(f, p)));
     if (grupos.length) {
       for (const [nombre, g] of grupos) {
@@ -101,18 +137,26 @@ const git = (...a) => {
   return r.stdout.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
 };
 
-/** Archivos tocados según los argumentos, y una línea que dice de dónde salen. */
+/** Archivos tocados según los argumentos, una línea que dice de dónde salen, y los commits de los dos lados (para
+ *  comparar baseline.json): `base` siempre es un commit; `nuevo` es un commit con --rango, o null = árbol de trabajo. */
 export function archivosTocados(argv) {
   const arg = (k) => { const i = argv.indexOf(k); return i >= 0 ? argv[i + 1] : undefined; };
-  if (arg('--archivos') != null) return { origen: 'lista a mano (--archivos)', archivos: arg('--archivos').split(',').map((s) => s.trim().replaceAll('\\', '/')).filter(Boolean) };
+  const contra = arg('--contra') ?? 'origin/main';
   if (arg('--rango')) {
     const [a, b] = arg('--rango').split('..');
-    return { origen: `git diff --name-only ${a} ${b}`, archivos: git('diff', '--name-only', a, b) };
+    return { origen: `git diff --name-only ${a} ${b}`, archivos: git('diff', '--name-only', a, b), base: a, nuevo: b };
   }
-  const contra = arg('--contra') ?? 'origin/main';
   const mb = git('merge-base', contra, 'HEAD')[0];
+  if (arg('--archivos') != null) return { origen: `lista a mano (--archivos); baseline.json se compara contra ${contra} (${mb.slice(0, 7)})`, archivos: arg('--archivos').split(',').map((s) => s.trim().replaceAll('\\', '/')).filter(Boolean), base: mb, nuevo: null };
   const archivos = [...new Set([...git('diff', '--name-only', mb), ...git('ls-files', '--others', '--exclude-standard')])];
-  return { origen: `árbol de trabajo contra el merge-base con ${contra} (${mb.slice(0, 7)}), con lo sin commitear y lo nuevo`, archivos };
+  return { origen: `árbol de trabajo contra el merge-base con ${contra} (${mb.slice(0, 7)}), con lo sin commitear y lo nuevo`, archivos, base: mb, nuevo: null };
+}
+
+/** baseline.json tal como está en un commit; null si no existe ahí o no se puede leer. */
+export function baselineEn(ref) {
+  const r = spawnSync('git', ['show', `${ref}:${BASELINE}`], { cwd: REPO, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
+  if (r.status !== 0) return null;
+  try { return JSON.parse(r.stdout); } catch { return null; }
 }
 
 function grande(lineas) {
@@ -128,7 +172,11 @@ if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.m
   const baseline = JSON.parse(readFileSync(join(HERE, 'baseline.json'), 'utf8'));
   let tocados;
   try { tocados = archivosTocados(argv); } catch (e) { console.error(`[rapida] ${e.message}`); process.exit(3); }
-  const plan = planear(tocados.archivos, mapa, baseline);
+  const tocaBaseline = tocados.archivos.includes(BASELINE);
+  const plan = planear(tocados.archivos, mapa, baseline, leerPerf(), tocaBaseline ? {
+    baselineBase: baselineEn(tocados.base),
+    baselineNuevo: tocados.nuevo ? baselineEn(tocados.nuevo) ?? undefined : undefined,
+  } : {});
   console.log(`[rapida] archivos tocados: ${tocados.archivos.length} · ${tocados.origen}`);
   for (const f of tocados.archivos) console.log(`[rapida]   ${f}`);
   if (plan.errores.length) {

@@ -22,10 +22,16 @@ const RAPIDA = fixture('fx-rapida', `console.log(JSON.stringify({ a: true }, nul
 const FALLA = fixture('fx-falla', `console.log('sin_detalle: la consola dice SIN-DETALLE-456');
 const R = { bien: true, con_detalle: { ok: false, error: 'MENSAJE-DE-PRUEBA-123', esperado: 2 }, sin_detalle: false, tolerada: { ok: false, motivo: 'TOLERADO-XYZ' } };
 console.log(JSON.stringify(R, null, 1)); console.log('\\nfx-falla: 1/4'); process.exitCode = 1;\n`);
+// Se cae entera (NO CORRIÓ): 60 líneas numeradas, un token de mentira y una excepción sin atrapar.
+const CAE = fixture('fx-cae', `for (let i = 1; i <= 60; i++) console.log('LINEA-' + String(i).padStart(2, '0'));
+console.log('auth eyJhbGciOiJIUzI1NiJ9.eyJpZCI6MX0.firmaDeMentira');
+throw new Error('CAIDA-DE-PRUEBA');
+`);
 const base = join(dir, 'baseline.json');
 writeFileSync(base, JSON.stringify({ build: { exit: 0 }, scripts: [
   { nombre: 'fx-rapida', archivo: RAPIDA, modo: 'name-line', esperado: { ok: 1, total: 1 } },
   { nombre: 'fx-lenta', archivo: LENTA, modo: 'name-line', esperado: { ok: 1, total: 1 } },
+  { nombre: 'fx-cae', archivo: CAE, modo: 'name-line', esperado: { ok: 1, total: 1 } },
   { nombre: 'fx-falla', archivo: FALLA, modo: 'name-line', esperado: { ok: 4, total: 4 }, tolerados: ['tolerada'] },
 ] }, null, 1));
 
@@ -33,7 +39,7 @@ try {
   const r = spawnSync(process.execPath, [join(HERE, 'regresion.mjs'), '--sin-build', '--baseline', base], { cwd: HERE, encoding: 'utf8', timeout: 180_000, windowsHide: true });
   const out = `${r.stdout}\n${r.stderr}`;
   const s = (re) => { const m = out.match(re); return m ? +m[1] : null; };
-  ok('runner_codigo_1_por_la_falla', r.status === 1, { status: r.status, cola: out.split(/\r?\n/).filter(Boolean).slice(-4) });
+  ok('runner_codigo_2_por_la_caida', r.status === 2, { status: r.status, cola: out.split(/\r?\n/).filter(Boolean).slice(-4) });
   // Veredicto: el mismo que antes del cambio (los tolerados no cuentan, el resto sí).
   ok('veredicto_igual', /fx-falla\s+FALLA\(con_detalle, sin_detalle\)/.test(out) && /fx-lenta\s+PASA/.test(out) && /fx-rapida\s+PASA/.test(out));
   // Consola: segundos por script en la línea de cada uno y en la tabla final.
@@ -53,6 +59,14 @@ try {
   ok('md_mensaje_con_detalle', /`con_detalle`: .*MENSAJE-DE-PRUEBA-123/.test(fallos), { seccion: fallos.trim().slice(0, 500) });
   ok('md_mensaje_sin_detalle_desde_la_consola', /`sin_detalle`: .*SIN-DETALLE-456/.test(fallos));
   ok('md_tolerado_marcado', /`tolerada` \(tolerado\): .*TOLERADO-XYZ/.test(fallos));
+  // La suite que se cae: las últimas ~40 líneas de su salida en el .md (no sólo 2), con el token tapado.
+  const salida = md.split('## Salida de los scripts que no corrieron')[1] ?? '';
+  const bloque = salida.split('### fx-cae')[1]?.split('```text')[1]?.split('```')[0] ?? '';
+  const lineasBloque = bloque.split(/\r?\n/).filter((l) => l.trim());
+  ok('md_cae_40_lineas_de_salida', lineasBloque.length >= 35 && lineasBloque.length <= 40 && bloque.includes('LINEA-50') && bloque.includes('CAIDA-DE-PRUEBA') && !bloque.includes('LINEA-01'),
+    { lineas: lineasBloque.length, primeras: lineasBloque.slice(0, 3) });
+  ok('md_cae_token_tapado', bloque.includes('‹token›') && !bloque.includes('eyJhbGciOiJIUzI1NiJ9'));
+  ok('md_salida_solo_de_las_que_cayeron', !/### fx-(falla|lenta|rapida)/.test(salida) && /fx-cae\s+NO CORRIÓ/.test(out));
   ok('md_solo_los_que_fallan', !/fx-lenta|fx-rapida/.test(fallos) && /### fx-falla/.test(fallos));
 } finally {
   rmSync(dir, { recursive: true, force: true });

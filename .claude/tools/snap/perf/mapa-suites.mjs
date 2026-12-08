@@ -3,6 +3,8 @@
 //   · Rutas relativas a la raíz del repo, con «/». Una ruta que termina en «/» es una CARPETA (todo lo que cuelga);
 //     si no, es un ARCHIVO exacto.
 //   · COMPARTIDOS: tocar cualquiera ⇒ regresión COMPLETA (lo usa casi todo, ningún grupo alcanza).
+//   · baseline.json NO es compartido: rapida.mjs lo compara contra el de la base. Agregar suites o cambiar sus entradas
+//     corre esas suites (+ el humo); borrar o renombrar alguna ⇒ completa.
 //   · HUMO: corre SIEMPRE, toque lo que toque.
 //   · GRUPOS: cada archivo tocado suma las suites de TODOS los grupos que lo nombran.
 //   · Código de la app (music-client/ o music-server/) que no está en ningún grupo ni en compartidos ⇒ COMPLETA
@@ -23,7 +25,7 @@ export const compartidos = [
   'music-client/index.html', 'music-client/vite.config.js', 'music-client/package.json', 'music-client/package-lock.json',
   'music-server/server.js', 'music-server/package.json', 'music-server/package-lock.json',
   `${S}db/`, `${S}auth/jwt.js`,
-  `${P}regresion.mjs`, `${P}baseline.json`, `${P}video-fixtures.mjs`, '.claude/tools/snap/session.mjs', '.claude/tools/snap/package.json',
+  `${P}regresion.mjs`, `${P}video-fixtures.mjs`, '.claude/tools/snap/session.mjs', '.claude/tools/snap/package.json',
 ];
 
 // 13 suites, ~3 min (tiempos de TESTS-RAPIDOS-0): reproductor, búsqueda local, navegación, rutas, radio (lógica),

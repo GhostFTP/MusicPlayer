@@ -84,8 +84,38 @@ const union = (...ls) => [...new Set(ls.flat())];
   const h = planear(['.claude/tools/snap/perf/radio-oyente-comun.mjs'], mapa, baseline);
   const oyentes = baseline.scripts.map((s) => s.nombre).filter((n) => /^radio-oyente-(func|sondeo|aleatorio|avisos)/.test(n));
   ok('tooling_ayudante_trae_sus_suites', oyentes.length >= 4 && oyentes.every((n) => h.suites.has(n)), { oyentes, elegidas: elegidas(h) });
-  ok('tooling_runner_completa', planear(['.claude/tools/snap/perf/regresion.mjs'], mapa, baseline).completa
-    && planear(['.claude/tools/snap/perf/baseline.json'], mapa, baseline).completa);
+  ok('tooling_runner_completa', planear(['.claude/tools/snap/perf/regresion.mjs'], mapa, baseline).completa);
+}
+// 8. baseline.json se compara contra el de la base: sumar o cambiar conteos corre esas suites; borrar o renombrar → completa.
+{
+  const BL = '.claude/tools/snap/perf/baseline.json';
+  const sin = (b, n) => ({ ...b, scripts: b.scripts.filter((s) => s.nombre !== n) });
+  const conCambio = (b, n, f) => ({ ...b, scripts: b.scripts.map((s) => (s.nombre === n ? f(structuredClone(s)) : s)) });
+  const P = (opc, archivos = [BL]) => planear(archivos, mapa, baseline, undefined, opc);
+  // sólo suma: la base no tenía radio-e2e-func
+  const suma = P({ baselineBase: sin(baseline, 'radio-e2e-func') });
+  ok('baseline_suma_sin_completa', !suma.completa && igual(elegidas(suma), union(mapa.humo, ['radio-e2e-func']))
+    && [...suma.suites.get('radio-e2e-func')].some((m) => m.includes('la agrega')), { completa: suma.completa, motivos: suma.motivosCompleta, elegidas: elegidas(suma) });
+  // cambia el conteo (y los tolerados) de una suite
+  const conteo = P({ baselineBase: conCambio(baseline, 'radio-func', (s) => ({ ...s, esperado: { ok: s.esperado.ok - 1, total: s.esperado.total - 1 } })) });
+  ok('baseline_cambia_conteo_sin_completa', !conteo.completa && igual(elegidas(conteo), union(mapa.humo, ['radio-func'])), { completa: conteo.completa, elegidas: elegidas(conteo) });
+  const tol = P({ baselineBase: conCambio(baseline, 'func2', (s) => ({ ...s, tolerados: [] })) });
+  ok('baseline_cambia_tolerados_sin_completa', !tol.completa && tol.suites.has('func2') && elegidas(tol).length === mapa.humo.length);
+  // borra una suite
+  const borra = P({ baselineBase: baseline, baselineNuevo: sin(baseline, 'radio-e2e-func') });
+  ok('baseline_borra_completa', borra.completa && borra.motivosCompleta.some((m) => m.includes('borra') && m.includes('radio-e2e-func')), { motivos: borra.motivosCompleta });
+  // renombra una suite (mismo archivo, otro nombre)
+  const ren = P({ baselineBase: baseline, baselineNuevo: { ...baseline, scripts: baseline.scripts.map((s) => (s.nombre === 'radio-e2e-func' ? { ...s, nombre: 'radio-e2e-nueva' } : s)) } });
+  ok('baseline_renombra_completa', ren.completa && ren.motivosCompleta.some((m) => m.includes('renombra: radio-e2e-func → radio-e2e-nueva')), { motivos: ren.motivosCompleta });
+  // sin cambios en las suites (sólo la nota) → sólo humo; el orden de las claves no cuenta como cambio
+  const nota = P({ baselineBase: { ...baseline, _nota: 'otra nota', scripts: baseline.scripts.map((s) => Object.fromEntries(Object.entries(s).reverse())) } });
+  ok('baseline_solo_nota_solo_humo', !nota.completa && igual(elegidas(nota), mapa.humo) && nota.avisos.some((a) => a.includes('sin cambios')));
+  // cambiar el build de arriba (fuera de las suites) → completa; sin baseline de la base → completa
+  ok('baseline_cambia_build_completa', P({ baselineBase: { ...baseline, build: { exit: 1 } } }).completa);
+  ok('baseline_sin_base_completa', P({ baselineBase: null }).completa);
+  // main.css junto con un baseline que sólo suma: sigue la completa por main.css
+  const css = P({ baselineBase: sin(baseline, 'radio-e2e-func') }, [BL, 'music-client/src/styles/main.css']);
+  ok('baseline_suma_mas_main_css_completa', css.completa && css.motivosCompleta.some((m) => m.includes('main.css')) && !css.motivosCompleta.some((m) => m.includes('baseline')));
 }
 
 console.log(JSON.stringify(R, null, 1));
