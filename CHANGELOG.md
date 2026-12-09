@@ -3,6 +3,13 @@
 Novedades destacables de **SonoraRev**. El formato sigue
 [Keep a Changelog](https://keepachangelog.com/es/1.1.0/).
 
+## [1.46.4] - 2026-12-09
+
+### Corregido
+- **El corazón se enciende al instante al agregar una canción a «Mis favoritos» desde el «+» o desde el menú, y se
+  apaga al quitarla desde la playlist.**
+- **Si cambias tus favoritos en otra pestaña o en el teléfono, la web se pone al día al volver a ella.**
+
 ## [1.46.3] - 2026-12-07
 
 ### Corregido

@@ -24,6 +24,7 @@ import {
   T0, corre, R, ok, NO_MEDIDO, sleep, tokHost, tokOye, api, sala, browser, abrir, vista, esperar, sonar,
   irA, iniciar, espacio, tecla, terminarUI, pedidosDesde, TXT, BASE
 } from './radio-anfitrion-comun.mjs';
+import { registrarCierre, diagnosticoCierre } from './radio-cierre-comun.mjs';
 
 // ══════════════════════════ 1-10: servidor de radio REAL ══════════════════════════
 if ([1, 2, 3, 4, 5, 6, 7].some(corre)) {
@@ -190,11 +191,15 @@ if (corre(10)) {
     let vio = false;
     await p.exposeFunction('__vioPagehide', () => { vio = true; });
     await p.evaluate(() => window.addEventListener('pagehide', () => window.__vioPagehide()));
+    const cierre = await registrarCierre(ctx, p, c);
     await p.close({ runBeforeUnload: true });
-    const s = await esperar(async () => { const x = await sala(c); return x.j?.status === 'ended' ? x : null; }, 3000);
+    // 6 s, como e2e_5 (antes 3 s): el DELETE con keepalive sale al descargarse la página y puede tardar más que eso.
+    const s = await esperar(async () => { const x = await sala(c); return x.j?.status === 'ended' ? x : null; }, 6000);
     // Sólo es NO MEDIDO si el navegador no disparó pagehide al cerrar: entonces no hay nada que probar.
-    // Si lo disparó y la sala no quedó ended, es un fallo de la app.
-    if (vio) ok('10c_cerrar_la_pagina_deja_ended', s.v?.j?.endedReason === 'anfitrion', { razon: s.v?.j?.endedReason ?? null, vioPagehide: vio });
+    // Si lo disparó y la sala no quedó ended, es un fallo de la app; el registro del cierre dice si el DELETE no se
+    // envió o se envió y no se aplicó. Si la sala terminó y el registro no vio el envío, el que está roto es el registro.
+    const terminada = s.v?.j?.endedReason === 'anfitrion';
+    if (vio) ok('10c_cerrar_la_pagina_deja_ended', terminada && cierre.enviado, { diagnostico: diagnosticoCierre(cierre, terminada, s.v?.j?.status ?? (await sala(c)).j?.status), razon: s.v?.j?.endedReason ?? null, vioPagehide: vio, cierre });
     else NO_MEDIDO.push('10c cerrar la página de verdad: page.close({runBeforeUnload:true}) no disparó pagehide');
     if (!s.v) await api(tokHost, 'DELETE', `/api/radio/${c}`);
     await ctx.close(); }

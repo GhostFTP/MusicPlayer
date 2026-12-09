@@ -1,7 +1,7 @@
 import { useCallback, useSyncExternalStore } from 'react';
 import { api } from '../api/client.js';
 import { currentOwner } from './playsOutbox.js';
-import { AVISO_PISTA_CAMBIO, agregarPista, motivoFalloAgregar } from './playlistActions.js';
+import { AVISO_PISTA_CAMBIO, agregarPista, alCambiarPlaylist, motivoFalloAgregar, quitarPista } from './playlistActions.js';
 
 // FAVORITOS = la playlist "Mis favoritos", la MISMA que usa la app iOS (lib/playlists/favoritos.ts),
 // así el corazón del iPhone y el de la web son el mismo. No hay endpoint propio: es una playlist más.
@@ -21,6 +21,12 @@ import { AVISO_PISTA_CAMBIO, agregarPista, motivoFalloAgregar } from './playlist
 // La carga NO ocurre al abrir la app (competía con la carga de la Biblioteca): se pide cuando hace
 // falta — al empezar a sonar una pista (FavButton, para pintar el corazón), al abrir el menú
 // contextual y, como red, al tocar el corazón si todavía no se cargó.
+//
+// UNA SOLA FUENTE (1.46.4): el corazón ya no se entera sólo de sus propios toques. Toda alta o baja
+// de una pista en una playlist avisa tras el éxito del servidor (utils/playlistActions.js) y este
+// módulo escucha: el "+", el menú contextual y "Quitar de esta playlist" mueven el mismo conjunto.
+// Y al volver a la pestaña (visibilitychange) se vuelve a pedir, con freno, por lo que hayan cambiado
+// otra pestaña o el iPhone.
 
 export const FAV_NAME = 'Mis favoritos';
 const ID_KEY = 'sonorarev.favoritos';
@@ -33,6 +39,11 @@ const subscribe = (l) => { listeners.add(l); return () => listeners.delete(l); }
 const getVersion = () => version;
 
 let loading = null;     // promesa de la carga en curso (una por cuenta)
+let enCurso = false;    // hay una carga viajando ahora mismo
+let repetir = false;    // llegó un aviso que esa carga puede no ver: se carga otra vez al terminar
+let ultimaCarga = 0;    // cuándo empezó la última carga (freno de visibilitychange)
+const avisosEnCarga = new Map();   // trackId → on: lo que avisaron MIENTRAS la carga viajaba
+export const FRENO_VISIBLE_MS = 30_000;
 let resolving = null;   // promesa de "encontrar o crear" en curso (un solo vuelo)
 let chain = Promise.resolve();   // los cambios salen al servidor en orden, de a uno
 const pendingByTrack = new Map();
@@ -56,6 +67,7 @@ function current() {
   if (state.owner !== owner) {
     state = { owner, ids: new Set(), playlistId: null, loaded: false };
     loading = null; resolving = null; pendingByTrack.clear();
+    enCurso = false; repetir = false; ultimaCarga = 0; avisosEnCarga.clear();
   }
   return state;
 }
@@ -92,18 +104,72 @@ export function loadFavorites() {
   if (!s.owner) return Promise.resolve();
   if (loading) return loading;
   const owner = s.owner;
+  enCurso = true; repetir = false; ultimaCarga = Date.now(); avisosEnCarga.clear();
   loading = (async () => {
     const id = await find(owner);
     const tracks = id != null ? await api.playlistTracks(id) : [];
     if (currentOwner() !== owner) return;
     // Un corazón tocado MIENTRAS cargaba gana sobre lo que trajo el servidor (todavía viaja), y
     // si "encontrar o crear" ya resolvió la playlist mientras tanto, no se pisa con un null viejo.
+    // Pero si la carga SÍ encontró una, manda ella: en una recarga, la guardada pudo ser borrada
+    // desde el iPhone (y entonces sus canciones no son las de `ids`). Lo que avisaron el "+", el menú o el detalle mientras tanto también gana: la lectura pudo
+    // salir antes de que el servidor lo guardara.
     const ids = new Set(tracks.map((t) => t.id));
+    for (const [t, on] of avisosEnCarga) { if (on) ids.add(t); else ids.delete(t); }
     for (const t of pendingByTrack.keys()) { if (state.ids.has(t)) ids.add(t); else ids.delete(t); }
-    state = { ...state, playlistId: state.playlistId ?? id, ids, loaded: true };
+    state = { ...state, playlistId: id ?? state.playlistId, ids, loaded: true };
     emit();
-  })().catch(() => { if (state.owner === owner) loading = null; });   // reintenta en el próximo montaje
+  })().catch(() => { if (state.owner === owner) loading = null; })   // reintenta en el próximo montaje
+    .finally(() => {
+      if (state.owner !== owner) return;
+      enCurso = false; avisosEnCarga.clear();
+      if (repetir) { repetir = false; recargarFavoritos(); }
+    });
   return loading;
+}
+
+// Vuelve a pedir el conjunto al servidor (sólo si ya se había cargado: si no, la primera carga lo
+// trae). Con una carga viajando no se lanza otra: se marca para repetir al terminar.
+export function recargarFavoritos() {
+  const s = current();
+  if (!s.owner || !s.loaded) return Promise.resolve();
+  if (enCurso) { repetir = true; return loading; }
+  loading = null;
+  return loadFavorites();
+}
+
+// El aviso de playlistActions.js: una pista entró o salió de una playlist (el servidor ya contestó).
+function alCambio({ playlistId, trackIds, on }) {
+  const s = current();
+  if (!s.owner || !s.loaded) return;   // sin cargar no hay corazón pintado: la carga traerá la verdad
+  if (s.playlistId == null) {
+    // No se sabe cuál es «Mis favoritos» (no existía al cargar): pudo nacer recién, desde el "+"
+    // con "Nueva playlist…". Se vuelve a buscar; si no era ella, no cambia nada.
+    recargarFavoritos();
+    return;
+  }
+  if (playlistId !== s.playlistId) return;
+  let ids = null;
+  for (const t of trackIds) {
+    if (enCurso) avisosEnCarga.set(t, on);
+    // Un toque propio en vuelo manda: ni su propio aviso ni uno viejo lo pisan.
+    if (pendingByTrack.has(t)) continue;
+    if (on === s.ids.has(t)) continue;
+    ids ??= new Set(s.ids);
+    if (on) ids.add(t); else ids.delete(t);
+  }
+  if (ids) { state = { ...s, ids }; emit(); }
+}
+alCambiarPlaylist(alCambio);
+
+// Volver a la pestaña: lo pudo cambiar otra pestaña o el iPhone. Con freno, para que ir y venir
+// entre pestañas no pida la lista cada vez.
+if (typeof document !== 'undefined') {
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') return;
+    if (Date.now() - ultimaCarga < FRENO_VISIBLE_MS) return;
+    recargarFavoritos();
+  });
 }
 
 // Encuentra o CREA "Mis favoritos" (un solo vuelo).
@@ -126,7 +192,7 @@ function ensurePlaylist(owner) {
 }
 
 async function send(owner, trackId, on) {
-  const run = async (id) => (on ? agregarPista(id, trackId) : api.removeFromPlaylist(id, trackId));
+  const run = async (id) => (on ? agregarPista(id, trackId) : quitarPista(id, trackId));
   const id = await ensurePlaylist(owner);
   try {
     await run(id);
@@ -200,5 +266,6 @@ export function useFavorites() {
 export function _resetFavorites() {
   state = { owner: null, ids: new Set(), playlistId: null, loaded: false };
   loading = null; resolving = null; pendingByTrack.clear(); chain = Promise.resolve();
+  enCurso = false; repetir = false; ultimaCarga = 0; avisosEnCarga.clear();
   emit();
 }

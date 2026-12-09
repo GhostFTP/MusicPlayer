@@ -18,6 +18,7 @@ import {
   vistaSinCanciones, renglonSinCanciones, contadorDeLista, avisoVideosOmitidos,
 } from '../utils/playlistVideos.js';
 import { quitarVideo } from '../utils/videoPlaylistActions.js';
+import { quitarPista } from '../utils/playlistActions.js';
 import SearchBox from './SearchBox.jsx';
 import { useListFilter } from '../utils/useListFilter.js';
 
@@ -219,12 +220,13 @@ export default function Playlists({ target, clearTarget, setDetailOpen, navigate
     e?.stopPropagation();
     // En "Mis favoritos" quitar ES apagar el corazón: va por el store (optimista, con rollback y su
     // aviso) y la fila se va por el efecto de arriba. Si el store no la tiene por favorita (quedó
-    // viejo), sigue el camino directo de siempre.
+    // viejo), sigue el camino directo de siempre — que pasa por quitarPista para que el aviso de
+    // playlistActions.js también llegue al corazón (1.46.4).
     if (selected.esFav) {
       await loadFavorites();
       if (isFavorite(trackId)) { toggleFavorite(trackId, (msg) => toast(msg, { variant: 'warning' })); return; }
     }
-    await api.removeFromPlaylist(selected.playlist.id, trackId);
+    await quitarPista(selected.playlist.id, trackId);
     setSelected(s => ({ ...s, tracks: s.tracks.filter(t => t.id !== trackId) }));
     setPlaylists(prev => prev.map(p =>
       p.id === selected.playlist.id ? { ...p, track_count: Math.max(0, (p.track_count ?? 1) - 1) } : p
