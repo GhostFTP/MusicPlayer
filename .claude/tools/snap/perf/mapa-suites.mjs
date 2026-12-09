@@ -68,7 +68,7 @@ export const grupos = {
       `${S}api/playlists.js`,
     ],
     suites: [
-      'fav-func', 'fav-bar-desktop-func', 'fav-bar-apilado-func', 'fav-bar-mobile-func', 'fav-sync-func',
+      'fav-func', 'fav-bar-desktop-func', 'fav-bar-apilado-func', 'fav-bar-mobile-func', 'fav-sync-func', 'fav-caminos-func',
       'playlist-404-func', 'playlists-p0-func', 'pl-videos-func', 'search-lists-func', 'video-menu-func',
     ],
   },
