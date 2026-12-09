@@ -29,17 +29,47 @@ function esperaSiOcupada(e) {
   return s > 0 ? Math.min(s * 1000, ESPERA_MAX_MS) : ESPERA_MS;
 }
 
+// ── AVISOS DE CAMBIO (1.46.4) ──
+//
+// Toda alta y toda baja de una pista en una playlist pasa por agregarPista / quitarPista. Cuando el
+// servidor contestó BIEN —nunca antes— se avisa { playlistId, trackIds, on } a quien se suscribió.
+// Lo escucha utils/favorites.js: sin esto el corazón sólo se enteraba de sus propios toques, y
+// agregar a «Mis favoritos» con el "+" o el menú contextual lo dejaba apagado hasta recargar.
+// Un "ya está" ({ already: true }) también avisa: la pista ESTÁ en la playlist.
+// Un oyente que lanza no rompe la acción: el servidor ya la guardó.
+const oyentes = new Set();
+export function alCambiarPlaylist(fn) {
+  oyentes.add(fn);
+  return () => oyentes.delete(fn);
+}
+function avisar(playlistId, trackIds, on) {
+  for (const fn of oyentes) {
+    try { fn({ playlistId, trackIds, on }); } catch { /* el cambio ya quedó guardado */ }
+  }
+}
+
 export async function agregarPista(playlistId, trackId) {
   const owner = currentOwner();
+  let res;
   try {
-    return await api.addToPlaylist(playlistId, trackId);
+    res = await api.addToPlaylist(playlistId, trackId);
   } catch (e) {
     const ms = esperaSiOcupada(e);
     if (ms == null) throw e;
     await new Promise((r) => setTimeout(r, ms));
     if (currentOwner() !== owner) throw e;
-    return api.addToPlaylist(playlistId, trackId);
+    res = await api.addToPlaylist(playlistId, trackId);
   }
+  avisar(playlistId, [trackId], true);
+  return res;
+}
+
+// Quita una pista de una playlist. Lo usan el corazón (utils/favorites.js) y "Quitar de esta
+// playlist" (Playlists.jsx). Sin reintento por base ocupada: quitar nunca lo tuvo.
+export async function quitarPista(playlistId, trackId) {
+  const res = await api.removeFromPlaylist(playlistId, trackId);
+  avisar(playlistId, [trackId], false);
+  return res;
 }
 
 // Añade una pista a una playlist YA existente. Devuelve la respuesta del backend
