@@ -158,7 +158,8 @@ export function assertEmoji(raw) {
 const SELECT_PUBLIC = `
   SELECT u.id, u.username, u.email, u.role, u.created_at,
          u.avatar_emoji, u.avatar_updated_at,
-         (SELECT COUNT(*) FROM playlists p WHERE p.user_id = u.id) AS playlists,
+         -- Sin las de la papelera (src/playlists/papelera.js): para el panel, una borrada ya no está.
+         (SELECT COUNT(*) FROM playlists p WHERE p.user_id = u.id AND p.deleted_at IS NULL) AS playlists,
          (SELECT COUNT(*) FROM plays     y WHERE y.user_id = u.id) AS plays
   FROM users u
 `;

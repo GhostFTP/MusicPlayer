@@ -318,6 +318,47 @@ button, input, select, textarea { font-family: inherit; }
 }
 .srv-hace { font-variant-numeric: tabular-nums; }
 
+/* ── AJUSTES · PLAYLISTS BORRADAS (PapeleraPlaylists.jsx, PAPELERA-P2) ─────────────
+   Reusa .settings-section / .settings-card; las filas son suyas (.papelera-*). Restaurar es neutro
+   (como .settings-logout); «Borrar para siempre» usa el lenguaje danger de .pl-del-confirm-btn, y su
+   confirmación reusa los dos botones de esa pregunta. Sin movimiento → sin rama reduced-motion. */
+.papelera-lista { list-style: none; padding: 0; }
+.papelera-fila {
+  display: flex; align-items: center; gap: 12px;
+  padding: 12px 14px; font-size: 14px;
+}
+.papelera-fila + .papelera-fila { border-top: 1px solid rgba(255, 255, 255, .06); }
+.papelera-emoji { flex-shrink: 0; width: 28px; font-size: 22px; text-align: center; }
+.papelera-texto { flex: 1; min-width: 0; }
+.papelera-nombre { font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.papelera-meta, .papelera-fechas { font-size: 12.5px; color: var(--text-muted); }
+.papelera-fechas { display: flex; flex-wrap: wrap; gap: 2px 12px; margin-top: 2px; }
+.papelera-acciones { display: flex; flex-wrap: wrap; gap: 8px; flex-shrink: 0; }
+.papelera-btn {
+  min-height: 44px; padding: 0 14px;
+  background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px;
+  color: var(--text); font-size: 13.5px; font-weight: 600; cursor: pointer;
+  transition: background .15s, border-color .15s;
+}
+.papelera-btn:hover:not(:disabled) { background: var(--surface-hover); border-color: var(--surface-hover); }
+.papelera-btn:disabled { opacity: .55; cursor: default; }
+.papelera-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.papelera-btn--peligro { color: var(--q-lossy-low); border-color: rgba(251, 113, 133, .4); }
+.papelera-btn--peligro:hover:not(:disabled) { background: rgba(251, 113, 133, .12); border-color: rgba(251, 113, 133, .5); }
+.papelera-confirm { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; flex-shrink: 0; max-width: 46%; }
+.papelera-confirm-text { font-size: 13px; font-weight: 600; color: var(--text); text-align: right; }
+.papelera-vacia, .papelera-nota { margin: 0; padding: 14px; font-size: 14px; color: var(--text-muted); line-height: 1.5; }
+.papelera-error { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-right: 14px; }
+@media (max-width: 700px) {
+  .papelera-fila { flex-wrap: wrap; align-items: flex-start; }
+  .papelera-texto { flex-basis: calc(100% - 40px); }
+  .papelera-acciones, .papelera-confirm { width: 100%; max-width: none; align-items: stretch; }
+  .papelera-acciones > button { flex: 1; }
+  .papelera-confirm-text { text-align: left; }
+  .papelera-error { flex-direction: column; align-items: stretch; padding: 0 14px 14px; }
+  .papelera-error .papelera-nota { padding: 14px 0 0; }
+}
+
 /* Detalle de admin (3c): un <details> neutro bajo la tarjeta, cerrado de inicio. */
 .srv-admin { margin-top: 16px; }
 .srv-admin-resumen {
@@ -2614,6 +2655,13 @@ path.srv-linea-max { stroke-width: 4; }
 .pl-del-confirm--card .pl-del-confirm-text {
   overflow-wrap: anywhere;
 }
+/* «Se guarda 30 días en Ajustes → Playlists borradas» (PAPELERA-P2): debajo de la pregunta, en el
+   tono de las notas. Va FUERA de .pl-del-confirm-text (hermana, dentro de .pl-del-confirm-cuerpo): la
+   pregunta sigue siendo sólo la pregunta, que es lo que mide playlists-p0-func. */
+.pl-del-confirm-cuerpo { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.pl-del-confirm-nota {
+  font-size: 12.5px; font-weight: 400; color: var(--text-muted);
+}
 
 /* prefers-reduced-motion: sin entrada escalonada ni desplazamiento en hover;
    se conservan color/degradado/borde (cambios de color, no de movimiento). */
@@ -2849,6 +2897,10 @@ path.srv-linea-max { stroke-width: 4; }
   font-size: 12.5px; color: var(--text);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
+/* MERGE-1470: la pregunta del «+» lleva debajo «Se guarda 30 días en Ajustes → Playlists borradas»,
+   como la tarjeta y el detalle. La pregunta sigue en una línea (con «…»); la nota sí se parte. */
+.ptp-confirm-cuerpo { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.ptp-confirm-nota { padding-left: 4px; font-size: 11px; line-height: 1.3; color: var(--text-muted); }
 
 /* Estado vacío del menú: sin playlists todavía (con carácter, no un hueco). */
 .ptp-empty { text-align: center; padding: 20px 12px 14px; }
@@ -6156,6 +6208,15 @@ input[type="range"]:active::-webkit-slider-thumb { opacity: 1; }
   padding: 16px 24px;
 }
 .toast.warning .toast-icon { font-size: 19px; }
+/* Botón dentro del aviso («Deshacer», PAPELERA-P2): lo único de la capa que recibe el puntero. */
+.toast-action {
+  pointer-events: auto;
+  flex-shrink: 0; min-height: 36px; margin-left: 6px; padding: 0 12px;
+  background: rgba(255, 255, 255, .08); border: 1px solid rgba(255, 255, 255, .18); border-radius: 8px;
+  color: var(--text); font-size: 13.5px; font-weight: 700; cursor: pointer;
+  transition: background .15s;
+}
+.toast-action:hover { background: rgba(255, 255, 255, .16); }
 @keyframes toast-in { from { opacity: 0; transform: scale(.9) translateY(6px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) {
   .toast { animation: none; }

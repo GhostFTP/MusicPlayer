@@ -2,7 +2,8 @@
 // la consola y en el .md, la tabla de las 10 más lentas y el MENSAJE de cada caso que falla. Corre el runner de verdad
 // (--sin-build, sus puertos 3100/4173, su copia de la base) con un baseline temporal de tres scripts fixture que se
 // escriben en un directorio temporal: uno lento que pasa, uno rápido que pasa y uno que falla a propósito (un caso
-// con detalle, uno que sólo guarda false y uno tolerado). Necesita los puertos libres y, si el worktree no tiene base,
+// con detalle, uno que sólo guarda false y uno tolerado), y uno que anota qué le llega en SNAP_DB_COPIA (la ruta de la
+// copia de la base, PAPELERA-P1b). Necesita los puertos libres y, si el worktree no tiene base,
 // MUSIC_DB_PATH (como regresion.mjs). Uso: node regresion-informe-test.mjs   (última línea «regresion-informe-test: n/m»)
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -27,10 +28,18 @@ const CAE = fixture('fx-cae', `for (let i = 1; i <= 60; i++) console.log('LINEA-
 console.log('auth eyJhbGciOiJIUzI1NiJ9.eyJpZCI6MX0.firmaDeMentira');
 throw new Error('CAIDA-DE-PRUEBA');
 `);
+// Anota lo que recibe en SNAP_DB_COPIA (y si ese archivo existe MIENTRAS corre la suite) en un JSON del temporal.
+const COPIA_JSON = join(dir, 'copia.json');
+const COPIA = fixture('fx-copia', `import { existsSync, writeFileSync } from 'node:fs';
+const v = process.env.SNAP_DB_COPIA ?? null;
+writeFileSync(${JSON.stringify(COPIA_JSON)}, JSON.stringify({ v, existe: !!v && existsSync(v) }));
+console.log(JSON.stringify({ a: !!v }, null, 1)); console.log('\\nfx-copia: ' + (v ? 1 : 0) + '/1');
+`);
 const base = join(dir, 'baseline.json');
 writeFileSync(base, JSON.stringify({ build: { exit: 0 }, scripts: [
   { nombre: 'fx-rapida', archivo: RAPIDA, modo: 'name-line', esperado: { ok: 1, total: 1 } },
   { nombre: 'fx-lenta', archivo: LENTA, modo: 'name-line', esperado: { ok: 1, total: 1 } },
+  { nombre: 'fx-copia', archivo: COPIA, modo: 'name-line', esperado: { ok: 1, total: 1 } },
   { nombre: 'fx-cae', archivo: CAE, modo: 'name-line', esperado: { ok: 1, total: 1 } },
   { nombre: 'fx-falla', archivo: FALLA, modo: 'name-line', esperado: { ok: 4, total: 4 }, tolerados: ['tolerada'] },
 ] }, null, 1));
@@ -67,6 +76,13 @@ try {
     { lineas: lineasBloque.length, primeras: lineasBloque.slice(0, 3) });
   ok('md_cae_token_tapado', bloque.includes('‹token›') && !bloque.includes('eyJhbGciOiJIUzI1NiJ9'));
   ok('md_salida_solo_de_las_que_cayeron', !/### fx-(falla|lenta|rapida)/.test(salida) && /fx-cae\s+NO CORRIÓ/.test(out));
+  // SNAP_DB_COPIA: la suite recibe la ruta EXACTA de la copia que el runner anunció («base COPIA:»), el archivo existe
+  // mientras corre, y no es la base de origen («base ORIGEN:»).
+  const anunciada = out.match(/base COPIA:\s+(.+?) \(se borra al cerrar\)/)?.[1] ?? null;
+  const origen = out.match(/base ORIGEN:\s+(.+?) \(\d+ bytes\)/)?.[1] ?? null;
+  const recibida = existsSync(COPIA_JSON) ? JSON.parse(readFileSync(COPIA_JSON, 'utf8')) : null;
+  ok('suite_recibe_snap_db_copia', !!recibida?.v && recibida.v === anunciada && recibida.existe && !!origen && recibida.v.toLowerCase() !== origen.toLowerCase() && /fx-copia\s+PASA/.test(out),
+    { recibida, anunciada, origen });
   ok('md_solo_los_que_fallan', !/fx-lenta|fx-rapida/.test(fallos) && /### fx-falla/.test(fallos));
 } finally {
   rmSync(dir, { recursive: true, force: true });

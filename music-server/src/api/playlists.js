@@ -4,6 +4,9 @@ import { authMiddleware } from '../auth/jwt.js';
 import { estadoIndice, obtenerIndice } from '../videos/index.js';
 import { contarBusy, esBusy } from '../estado/contadores.js';
 import { reintentarSiOcupada } from '../estado/ocupada.js';
+import {
+  NOMBRE_RESTAURADA, RETENCION_DIAS, esNombreFavoritos, playlistViva,
+} from '../playlists/papelera.js';
 
 const router = Router();
 router.use(authMiddleware);
@@ -40,27 +43,109 @@ router.get('/', (req, res) => {
            -- JOIN, a propósito: un segundo join multiplicaría las filas del GROUP BY y
            -- track_count contaría canciones × videos. Va al final: ningún campo de antes
            -- cambia de valor ni de orden. Lee la PK (playlist_id, video_id) como índice.
-           (SELECT COUNT(*) FROM playlist_videos pv WHERE pv.playlist_id = p.id) AS video_count
+           (SELECT COUNT(*) FROM playlist_videos pv WHERE pv.playlist_id = p.id) AS video_count,
+           -- 1 = es «Mis favoritos» de la cuenta (papelera). Al final, como video_count.
+           p.es_favoritos
     FROM playlists p
     LEFT JOIN playlist_tracks pt ON pt.playlist_id = p.id
-    WHERE p.user_id = ?
+    WHERE p.user_id = ? AND p.deleted_at IS NULL
     GROUP BY p.id
     ORDER BY p.created_at, p.id
   `).all(req.user.id));
 });
 
-// POST /api/playlists
-router.post('/', (req, res) => {
+// La «Mis favoritos» VIVA de la cuenta, o undefined.
+const favoritosViva = (userId) =>
+  db.prepare('SELECT id FROM playlists WHERE user_id = ? AND es_favoritos = 1 AND deleted_at IS NULL').get(userId);
+
+const NO_FAVORITOS = (verbo) => ({ error: `«Mis favoritos» no se puede ${verbo}.`, motivo: 'favoritos' });
+
+// POST /api/playlists — la respuesta no cambia. Crear «Mis favoritos» sin tener ninguna viva la
+// deja marcada (es_favoritos); con otra ya marcada, es una playlist más con ese nombre.
+router.post('/', (req, res, next) => {
+  reintentarSiOcupada(() => crearPlaylist(req, res), res).catch(next);
+});
+
+function crearPlaylist(req, res) {
   const { name, emoji } = req.body ?? {};
   if (!name) return res.status(400).json({ error: 'name required' });
-  const result = db.prepare('INSERT INTO playlists (name, user_id, emoji) VALUES (?, ?, ?)')
-    .run(name, req.user.id, emoji ?? null);
+  const fav = esNombreFavoritos(name) && !favoritosViva(req.user.id) ? 1 : 0;
+  const result = db.prepare('INSERT INTO playlists (name, user_id, emoji, es_favoritos) VALUES (?, ?, ?, ?)')
+    .run(name, req.user.id, emoji ?? null, fav);
   res.status(201).json({ id: result.lastInsertRowid, name, emoji: emoji ?? null });
+}
+
+// ---- PAPELERA ----
+// Solo las del dueño, como todo acá. Contrato: { version: 1, retencion_dias, playlists: [...] }.
+// Las fechas, en el formato de created_at (UTC, 'AAAA-MM-DD HH:MM:SS'). purga_at = deleted_at + la
+// retención: la limpieza la borra en su primera pasada después de esa hora (src/playlists/papelera.js),
+// y mientras no pase se sigue listando y se puede restaurar.
+const CAMPOS_PAPELERA = `
+  p.id, p.name, p.emoji, p.created_at, p.deleted_at,
+  datetime(p.deleted_at, '+${RETENCION_DIAS} days') AS purga_at,
+  (SELECT COUNT(*) FROM playlist_tracks pt WHERE pt.playlist_id = p.id) AS track_count,
+  (SELECT COUNT(*) FROM playlist_videos pv WHERE pv.playlist_id = p.id) AS video_count
+`;
+
+// GET /api/playlists/papelera — la más recién borrada primero.
+router.get('/papelera', (req, res) => {
+  const playlists = db.prepare(`
+    SELECT ${CAMPOS_PAPELERA}
+    FROM playlists p
+    WHERE p.user_id = ? AND p.deleted_at IS NOT NULL
+    ORDER BY p.deleted_at DESC, p.id DESC
+  `).all(req.user.id);
+  res.json({ version: 1, retencion_dias: RETENCION_DIAS, playlists });
 });
+
+// POST /api/playlists/papelera/:id/restaurar → la playlist, con sus canciones, sus videos y su
+// created_at de siempre. Conserva el nombre aunque se repita con otra viva, SALVO «Mis favoritos»:
+// si la cuenta ya tiene otra marcada, vuelve como «Mis favoritos (restaurada)», sin marca y con
+// `renombrada: true` (dos favoritas vivas romperían el índice único y a las dos apps). Si no tiene
+// ninguna, vuelve como su «Mis favoritos».
+router.post('/papelera/:id/restaurar', (req, res, next) => {
+  reintentarSiOcupada(() => restaurar(req, res), res).catch(next);
+});
+
+function restaurar(req, res) {
+  const pl = db.prepare('SELECT * FROM playlists WHERE id = ? AND user_id = ? AND deleted_at IS NOT NULL')
+    .get(req.params.id, req.user.id);
+  if (!pl) return res.status(404).json({ error: 'Playlist not found' });
+
+  let name = pl.name, fav = 0, renombrada = false;
+  if (pl.es_favoritos || esNombreFavoritos(pl.name)) {
+    if (favoritosViva(req.user.id)) { name = NOMBRE_RESTAURADA; renombrada = true; }
+    else fav = 1;
+  }
+  db.prepare('UPDATE playlists SET deleted_at = NULL, name = ?, es_favoritos = ? WHERE id = ? AND user_id = ? AND deleted_at IS NOT NULL')
+    .run(name, fav, pl.id, req.user.id);
+
+  const vuelta = db.prepare(`SELECT ${CAMPOS_PAPELERA} FROM playlists p WHERE p.id = ? AND p.user_id = ?`)
+    .get(pl.id, req.user.id);
+  res.json({
+    id: vuelta.id, name: vuelta.name, emoji: vuelta.emoji, created_at: vuelta.created_at,
+    track_count: vuelta.track_count, video_count: vuelta.video_count, renombrada,
+  });
+}
+
+// DELETE /api/playlists/papelera/:id → 204, borrada para siempre (con sus canciones y videos, por
+// la cascada). 404 si no está en la papelera de esta cuenta: una viva no se borra por acá.
+router.delete('/papelera/:id', (req, res, next) => {
+  reintentarSiOcupada(() => borrarParaSiempre(req, res), res).catch(next);
+});
+
+function borrarParaSiempre(req, res) {
+  const r = db.prepare('DELETE FROM playlists WHERE id = ? AND user_id = ? AND deleted_at IS NOT NULL')
+    .run(req.params.id, req.user.id);
+  if (!r.changes) return res.status(404).json({ error: 'Playlist not found' });
+  // Id y cuenta, nunca el nombre.
+  console.log(`[playlists] borrada para siempre: playlist ${req.params.id} de la cuenta ${req.user.id}`);
+  res.status(204).send();
+}
 
 // GET /api/playlists/:id/tracks
 router.get('/:id/tracks', (req, res) => {
-  const pl = db.prepare('SELECT * FROM playlists WHERE id = ? AND user_id = ?').get(req.params.id, req.user.id);
+  const pl = playlistViva(req.params.id, req.user.id);
   if (!pl) return res.status(404).json({ error: 'Playlist not found' });
 
   const tracks = db.prepare(`
@@ -93,7 +178,7 @@ function agregarPistas(req, res) {
   const bulk = Array.isArray(body.track_ids);
   const ids  = bulk ? body.track_ids : [body.track_id];
 
-  const pl = db.prepare('SELECT * FROM playlists WHERE id = ? AND user_id = ?').get(req.params.id, req.user.id);
+  const pl = playlistViva(req.params.id, req.user.id);
   if (!pl) return res.status(404).json({ error: 'Playlist not found' });
 
   // Enteros, sin nulos y SIN REPETIDOS. El dedupe no es cosmético: dos ids iguales
@@ -156,7 +241,7 @@ function agregarPistas(req, res) {
 
 // DELETE /api/playlists/:id/tracks/:trackId
 router.delete('/:id/tracks/:trackId', (req, res) => {
-  const pl = db.prepare('SELECT * FROM playlists WHERE id = ? AND user_id = ?').get(req.params.id, req.user.id);
+  const pl = playlistViva(req.params.id, req.user.id);
   if (!pl) return res.status(404).json({ error: 'Playlist not found' });
 
   db.prepare('DELETE FROM playlist_tracks WHERE playlist_id = ? AND track_id = ?').run(req.params.id, req.params.trackId);
@@ -180,19 +265,38 @@ router.patch('/:id', (req, res) => {
   if (hasEmoji) { sets.push('emoji = ?'); vals.push(body.emoji || null); }
   vals.push(req.params.id, req.user.id);
 
-  const result = db.prepare(`UPDATE playlists SET ${sets.join(', ')} WHERE id = ? AND user_id = ?`).run(...vals);
+  // «Mis favoritos» no se renombra (409, también con el mismo nombre: la regla es "sin name"); el
+  // emoji solo, sí.
+  const antes = playlistViva(req.params.id, req.user.id);
+  if (!antes) return res.status(404).json({ error: 'Playlist not found' });
+  if (hasName && antes.es_favoritos) return res.status(409).json(NO_FAVORITOS('renombrar'));
+
+  const result = db.prepare(`UPDATE playlists SET ${sets.join(', ')} WHERE id = ? AND user_id = ? AND deleted_at IS NULL`).run(...vals);
   if (result.changes === 0) return res.status(404).json({ error: 'Playlist not found' });
 
-  const pl = db.prepare('SELECT id, name, emoji FROM playlists WHERE id = ? AND user_id = ?')
-    .get(req.params.id, req.user.id);
-  res.json(pl);
+  const { id, name, emoji } = playlistViva(req.params.id, req.user.id);
+  res.json({ id, name, emoji });
 });
 
-// DELETE /api/playlists/:id
-router.delete('/:id', (req, res) => {
-  db.prepare('DELETE FROM playlists WHERE id = ? AND user_id = ?').run(req.params.id, req.user.id);
-  res.status(204).send();
+// DELETE /api/playlists/:id → 204, como siempre (también si no existía), pero ya no borra: la manda
+// a la PAPELERA (deleted_at), de donde se restaura o se borra para siempre (rutas /papelera de
+// arriba). Para quien la borró —la app vieja incluida— desaparece igual de su lista. «Mis
+// favoritos» no se borra: 409 con motivo "favoritos".
+router.delete('/:id', (req, res, next) => {
+  reintentarSiOcupada(() => mandarAPapelera(req, res), res).catch(next);
 });
+
+function mandarAPapelera(req, res) {
+  const pl = playlistViva(req.params.id, req.user.id);
+  if (pl?.es_favoritos) return res.status(409).json(NO_FAVORITOS('borrar'));
+  if (pl) {
+    db.prepare("UPDATE playlists SET deleted_at = datetime('now') WHERE id = ? AND user_id = ? AND deleted_at IS NULL")
+      .run(pl.id, req.user.id);
+    // Id y cuenta, nunca el nombre.
+    console.log(`[playlists] a la papelera: playlist ${pl.id} de la cuenta ${req.user.id}`);
+  }
+  res.status(204).send();
+}
 
 // ---- VIDEOS EN PLAYLISTS (1.21.0) ----
 // Rutas NUEVAS: nada de lo de arriba cambió, y GET /api/playlists no gana ningún campo.
@@ -231,7 +335,7 @@ function protegido(ruta, fn) {
 // `year` (1.21.1) sale del índice, así que solo lo tiene un video disponible; la fila no
 // guarda el año al agregar (no hay columna), y sin índice no se sabe: en los dos casos, null.
 router.get('/:id/videos', protegido('GET /:id/videos', async (req, res) => {
-  const pl = db.prepare('SELECT id FROM playlists WHERE id = ? AND user_id = ?').get(req.params.id, req.user.id);
+  const pl = playlistViva(req.params.id, req.user.id);
   if (!pl) return res.status(404).json({ error: 'Playlist not found' });
 
   const indice = await obtenerIndice();
@@ -271,7 +375,7 @@ router.post('/:id/videos', protegido('POST /:id/videos', async (req, res) => {
   const bulk = Array.isArray(body.video_ids);
   const ids  = bulk ? body.video_ids : [body.video_id];
 
-  const pl = db.prepare('SELECT id FROM playlists WHERE id = ? AND user_id = ?').get(req.params.id, req.user.id);
+  const pl = playlistViva(req.params.id, req.user.id);
   if (!pl) return res.status(404).json({ error: 'Playlist not found' });
 
   // Solo strings con forma de id, y sin repetidos (dos iguales gastarían dos `position`).
@@ -287,7 +391,7 @@ router.post('/:id/videos', protegido('POST /:id/videos', async (req, res) => {
   // De acá en adelante TODO es síncrono: entre la cuenta del tope y el COMMIT no hay
   // ningún await, así que dos POST no pueden pasarse del tope intercalándose. Y se vuelve
   // a comprobar la playlist, porque durante el await la pudieron borrar.
-  if (!db.prepare('SELECT id FROM playlists WHERE id = ? AND user_id = ?').get(req.params.id, req.user.id)) {
+  if (!playlistViva(req.params.id, req.user.id)) {
     return res.status(404).json({ error: 'Playlist not found' });
   }
 
@@ -342,7 +446,7 @@ router.post('/:id/videos', protegido('POST /:id/videos', async (req, res) => {
 
 // DELETE /api/playlists/:id/videos/:videoId → 204, también si no estaba (como /tracks).
 router.delete('/:id/videos/:videoId', (req, res) => {
-  const pl = db.prepare('SELECT id FROM playlists WHERE id = ? AND user_id = ?').get(req.params.id, req.user.id);
+  const pl = playlistViva(req.params.id, req.user.id);
   if (!pl) return res.status(404).json({ error: 'Playlist not found' });
 
   db.prepare('DELETE FROM playlist_videos WHERE playlist_id = ? AND video_id = ?').run(req.params.id, req.params.videoId);

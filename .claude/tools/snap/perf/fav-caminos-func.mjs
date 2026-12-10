@@ -19,11 +19,13 @@
 //   G  freno: volver al frente dentro de los 30 s (y dos veces seguidas) no pide la lista otra vez.
 //   H  agregar a OTRA playlist no enciende el corazón.
 //   I  sí/no rápido con el servidor lento: después del «no» el corazón no vuelve a encenderse nunca.
-// ⚠️ ESCRIBE (crea/borra «Mis favoritos» y «Caminos otra» en la cuenta de prueba): sólo contra la COPIA.
+// ⚠️ ESCRIBE (vacía «Mis favoritos» y borra «Caminos otra» en la cuenta de prueba; para D quita «Mis
+// favoritos» directo en la COPIA del runner, ver fav-limpieza.mjs): sólo con regresion.mjs.
 // Capturas sólo con FAV_SHOTS=<carpeta> (prefijo despues-). FAV_SALIDA=<archivo> guarda ahí el JSON de los
 // casos (el runner sólo imprime el conteo).
 // Uso: SNAP_BASE=http://localhost:4173 [FAV_SHOTS=C:/Dev/herramientas/fav-corazon] node fav-caminos-func.mjs
 import { getToken, preflight, loadPlaywright, BASE } from '../session.mjs';
+import { clienteApi, limpiarFavoritos, favoritaVacia, sinFavoritos } from './fav-limpieza.mjs';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -46,13 +48,15 @@ function wav(sec = 120, sr = 8000) {
   return b;
 }
 const WAV = wav();
-const H = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
-const apiJ = async (path, opts = {}) => { const r = await fetch(BASE + path, { ...opts, headers: H }); return r.status === 204 ? null : r.json().catch(() => null); };
+const API = clienteApi(BASE, token);
 const FAV = 'Mis favoritos', OTRA = 'Caminos otra';
-const listas = async (name) => (await apiJ('/api/playlists')).filter((p) => p.name.trim() === name);
-const wipe = async () => { for (const n of [FAV, OTRA]) for (const p of await listas(n)) await apiJ(`/api/playlists/${p.id}`, { method: 'DELETE' }); };
-const crear = async (name) => (await apiJ('/api/playlists', { method: 'POST', body: JSON.stringify({ name }) })).id;
-const idsDe = async (name) => { const [p] = await listas(name); return p ? (await apiJ(`/api/playlists/${p.id}/tracks`)).map((t) => t.id) : []; };
+const listas = async (name, api = API) => (await api.j('/api/playlists')).body.filter((p) => p.name.trim() === name);
+// «Mis favoritos» ya no se borra (409 desde la papelera): se VACÍA; «Caminos otra» sí se borra
+// (papelera y para siempre). Ver fav-limpieza.mjs.
+const wipe = () => limpiarFavoritos(API, { otras: [OTRA] });
+const crear = async (name) => (name === FAV ? favoritaVacia(API)
+  : (await API.j('/api/playlists', { method: 'POST', body: JSON.stringify({ name }) })).body.id);
+const idsDe = async (name, api = API) => { const [p] = await listas(name, api); return p ? (await api.j(`/api/playlists/${p.id}/tracks`)).body.map((t) => t.id) : []; };
 const LIB = '.library-tracks .track-row';
 const RE_TRACKS = /\/api\/playlists\/\d+\/tracks$/;
 
@@ -268,7 +272,10 @@ await bloque(['B_menu_contextual_enciende'], async () => {
 await wipe();
 
 // ── D: sin «Mis favoritos», crearla desde el «+» (Nueva playlist…) ──
+// La API ya no la deja borrar (409): para que la cuenta quede SIN ella se quita directo en la COPIA.
 await bloque(['D_crear_desde_el_mas_enciende'], async () => {
+  await sinFavoritos(API);
+  const antes = (await listas(FAV)).length;
   const ctx = await contexto(); const u = await pagina(ctx); const N = u.id();
   await u.wait(500);   // la carga de favoritos (sin playlist) ya terminó
   await u.p.locator('.player-bar .ptp-player .ptp-btn').click();
@@ -278,7 +285,9 @@ await bloque(['D_crear_desde_el_mas_enciende'], async () => {
   const toast = await u.esperarToast(/Añadida a «Mis favoritos»/);
   const enc = await u.hasta('true', 3000);
   await shot(u.p, 'D-crear-desde-el-mas');
-  ok('D_crear_desde_el_mas_enciende', !!toast && enc && (await idsDe(FAV)).includes(N) && (await listas(FAV)).length === 1, { toast: !!toast, barra: await u.corazon(), listas: (await listas(FAV)).length });
+  const despues = await listas(FAV);
+  ok('D_crear_desde_el_mas_enciende', antes === 0 && !!toast && enc && (await idsDe(FAV)).includes(N) && despues.length === 1,
+    { antes, toast: !!toast, barra: await u.corazon(), listas: despues.length, marcada: despues[0]?.es_favoritos ?? null });
   await ctx.close();
 });
 await wipe();

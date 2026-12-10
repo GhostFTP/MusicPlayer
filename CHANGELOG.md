@@ -3,6 +3,16 @@
 Novedades destacables de **SonoraRev**. El formato sigue
 [Keep a Changelog](https://keepachangelog.com/es/1.1.0/).
 
+## [1.47.0] - 2026-12-10
+
+### Nuevo
+- **Playlists borradas en Ajustes: lo que borras se guarda 30 días y lo puedes restaurar o borrar para siempre.**
+- **Al borrar una playlist sale un aviso con «Deshacer».**
+
+### Corregido
+- **Si borrar o restaurar una playlist falla, ahora te avisa en vez de quedarse callado.**
+- **«Mis favoritos» no se puede borrar ni renombrar desde ningún lado, tampoco desde la app.**
+
 ## [1.46.4] - 2026-12-09
 
 ### Corregido

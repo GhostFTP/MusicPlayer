@@ -37,6 +37,7 @@
 // ⚠️ ESCRIBE (crea/borra "Mis favoritos" de la cuenta de prueba): correr contra la COPIA de la base.
 // Uso: SNAP_BASE=http://localhost:4173 [SNAP_REF=http://localhost:4174] node fav-bar-mobile-func.mjs
 import { getToken, preflight, loadPlaywright, BASE } from '../session.mjs';
+import { clienteApi, limpiarFavoritos } from './fav-limpieza.mjs';
 
 const REF = process.env.SNAP_REF ?? null;
 await preflight();
@@ -61,7 +62,9 @@ const apiJ = async (path, opts = {}) => {
 const FAV = 'Mis favoritos';
 const favLists = async () => (await apiJ('/api/playlists')).body.filter((p) => p.name.trim() === FAV);
 const favTitles = async () => { const l = await favLists(); return l.length ? (await apiJ(`/api/playlists/${l[0].id}/tracks`)).body.map((t) => t.title) : []; };
-async function wipeFavs() { for (const p of await favLists()) await apiJ(`/api/playlists/${p.id}`, { method: 'DELETE' }); }
+// «Mis favoritos» ya no se borra (409 desde la papelera): se VACÍA (fav-limpieza.mjs). Si quedó una
+// canción de una suite anterior, «antes» del tap la daría por favorita.
+const wipeFavs = () => limpiarFavoritos(clienteApi(BASE, token));
 
 const R = {};
 const ok = (k, v, extra) => { R[k] = extra === undefined ? v : { ok: v, ...extra }; };

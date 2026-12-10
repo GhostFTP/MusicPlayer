@@ -714,7 +714,15 @@ try {
     const { ctx, p } = await abrir({ responder: pubAdmin, responderAdmin: () => json(adminJson()) });
     await hasta(p, 'Funciona con normalidad');
     await p.waitForSelector('.srv-admin', { timeout: 3000 }).catch(() => {});
-    await p.evaluate(() => [...document.querySelectorAll('.settings-logout')].find((b) => b.textContent.includes('Abrir Radio'))?.focus());
+    // El foco arranca en el ÚLTIMO control antes de la tarjeta (era «Abrir Radio»; desde PAPELERA-P2, si hay
+    // playlists borradas, son los botones de «Playlists borradas», que va justo antes). Lo que se mide no cambia:
+    // el Tab siguiente entra a la tarjeta por «Copiar diagnóstico».
+    await p.evaluate(() => {
+      const srv = document.querySelector('.srv');
+      const antes = [...document.querySelectorAll('button, a[href], summary, input, select, textarea, [tabindex]:not([tabindex="-1"])')]
+        .filter((e) => !e.disabled && e.offsetParent !== null && !srv.contains(e) && (srv.compareDocumentPosition(e) & Node.DOCUMENT_POSITION_PRECEDING));
+      antes.at(-1)?.focus();
+    });
     await p.keyboard.press('Tab'); const f1 = await enfocado(p); const a1 = await anillo(p);
     await p.keyboard.press('Tab'); const f2 = await enfocado(p); const a2 = await anillo(p);
     await p.keyboard.press('Enter'); await esperar(300); const tras1 = await enfocado(p);

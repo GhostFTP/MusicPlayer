@@ -153,6 +153,44 @@ try {
 const playlistCols = new Set(db.prepare('PRAGMA table_info(playlists)').all().map(c => c.name));
 if (!playlistCols.has('emoji')) db.exec('ALTER TABLE playlists ADD COLUMN emoji TEXT');
 
+// Migración de playlists: PAPELERA y «Mis favoritos» marcada por el servidor (src/playlists/papelera.js).
+//   · deleted_at: NULL = viva; con fecha = en la papelera desde entonces (UTC, el formato de
+//     created_at). TODA lectura de playlists filtra `deleted_at IS NULL`.
+//   · es_favoritos: 1 = es «Mis favoritos» de esa cuenta, que no se borra ni se renombra.
+//
+// MARCADO INICIAL, una sola vez (va dentro del if, como el backfill del email): de cada cuenta, la
+// más vieja viva (created_at, id) cuyo nombre recortado es «Mis favoritos». Es el mismo criterio con
+// que la eligen la web (utils/favorites.js) y la app iOS, así que la marcada es la que ya usan. Una
+// por cuenta como máximo, por construcción: el índice único de abajo no puede fallar por esto.
+// ALTER y UPDATE en UNA transacción: si el UPDATE fallara con la columna ya agregada, el próximo
+// arranque no volvería a entrar acá y nadie quedaría marcado.
+if (!playlistCols.has('deleted_at')) db.exec('ALTER TABLE playlists ADD COLUMN deleted_at TEXT');
+if (!playlistCols.has('es_favoritos')) {
+  db.exec('BEGIN');
+  try {
+    db.exec('ALTER TABLE playlists ADD COLUMN es_favoritos INTEGER DEFAULT 0');
+    const info = db.prepare(`
+      UPDATE playlists SET es_favoritos = 1
+      WHERE id IN (
+        SELECT (SELECT p2.id FROM playlists p2
+                WHERE p2.user_id = c.user_id AND trim(p2.name) = 'Mis favoritos' AND p2.deleted_at IS NULL
+                ORDER BY p2.created_at, p2.id
+                LIMIT 1)
+        FROM (SELECT DISTINCT user_id FROM playlists
+              WHERE trim(name) = 'Mis favoritos' AND deleted_at IS NULL) c
+      )
+    `).run();
+    db.exec('COMMIT');
+    console.log(`[migración] es_favoritos: ${info.changes} «Mis favoritos» marcada(s).`);
+  } catch (e) {
+    try { db.exec('ROLLBACK'); } catch { /* el error que importa es el de arriba */ }
+    throw e;
+  }
+}
+// Como mucho UNA «Mis favoritos» viva por cuenta. Parcial: las de la papelera y las demás no cuentan.
+db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS playlists_favoritos_viva
+         ON playlists(user_id) WHERE es_favoritos = 1 AND deleted_at IS NULL`);
+
 // Migración de usuarios: ROL, para separar quién puede administrar (bases ya existentes).
 //
 // Valores válidos: 'user' y 'admin'. Se validan EN CÓDIGO, no con un CHECK, y no es

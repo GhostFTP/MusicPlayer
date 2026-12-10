@@ -65,10 +65,12 @@ export const grupos = {
       `${C}components/EmojiPicker.jsx`, `${C}components/PlaylistCover.jsx`,
       `${C}utils/favorites.js`, `${C}utils/playlistActions.js`, `${C}utils/emojiHue.js`,
       `${C}utils/playlistVideos.js`, `${C}utils/videoPlaylistActions.js`,
-      `${S}api/playlists.js`,
+      `${C}components/PapeleraPlaylists.jsx`, `${C}utils/papelera.js`,
+      `${S}api/playlists.js`, `${S}playlists/`,
     ],
     suites: [
-      'fav-func', 'fav-bar-desktop-func', 'fav-bar-apilado-func', 'fav-bar-mobile-func', 'fav-sync-func', 'fav-caminos-func',
+      'papelera-unit', 'papelera-web-func',
+      'fav-func', 'fav-bar-desktop-func', 'fav-bar-apilado-func', 'fav-bar-mobile-func', 'fav-sync-func', 'fav-caminos-func', 'fav-limpieza-unit',
       'playlist-404-func', 'playlists-p0-func', 'pl-videos-func', 'search-lists-func', 'video-menu-func',
     ],
   },
@@ -165,9 +167,14 @@ export const grupos = {
     archivos: [`${C}utils/useLongPress.js`, `${C}components/ContextMenu.jsx`],
     suites: ['tablet-longpress-func', 'inputs-16-func', 'drag-touch-func', 'touch-areas-func', 'share-func'],
   },
+  // El conteo de playlists del panel de admin (sin las de la papelera). El resto de users/ sigue en «sin-suites».
+  'conteo-admin': {
+    archivos: [`${S}users/service.js`],
+    suites: ['papelera-unit'],
+  },
   avisos: {
     archivos: [`${C}components/Toast.jsx`],
-    suites: ['playlist-404-func', 'fav-func', 'radio-oyente-avisos-func', 'mix-a11y', 'albums-filter-func'],
+    suites: ['playlist-404-func', 'fav-func', 'radio-oyente-avisos-func', 'mix-a11y', 'albums-filter-func', 'papelera-web-func'],
   },
   // Lo que NINGUNA suite ejercita (servidor: usuarios/CLI, locutor, IA, scanner; los scripts smoke/test propios del
   // servidor; estáticos de public/ como íconos y manifest): sólo el humo, y rapida.mjs lo avisa. Están mapeados para
