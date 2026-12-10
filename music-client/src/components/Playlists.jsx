@@ -18,8 +18,8 @@ import {
   vistaSinCanciones, renglonSinCanciones, contadorDeLista, avisoVideosOmitidos,
 } from '../utils/playlistVideos.js';
 import { quitarVideo } from '../utils/videoPlaylistActions.js';
-import { quitarPista } from '../utils/playlistActions.js';
-import { AVISO_GUARDADA, DESHACER_MS, avisoDeFallo, avisoRestaurada, enSuLugar, filaRestaurada } from '../utils/papelera.js';
+import { quitarPista, borrarConDeshacer } from '../utils/playlistActions.js';
+import { AVISO_GUARDADA, enSuLugar } from '../utils/papelera.js';
 import SearchBox from './SearchBox.jsx';
 import { useListFilter } from '../utils/useListFilter.js';
 
@@ -142,38 +142,21 @@ export default function Playlists({ target, clearTarget, setDetailOpen, navigate
     setListQuery('');   // con el buscador puesto, la nueva podía no coincidir y no verse: se limpia
   }
 
-  // Borrar = mandar a la PAPELERA (PAPELERA-P1): se guarda RETENCION_DIAS días en Ajustes → Playlists
-  // borradas. Si falla (500, base ocupada, sin red, o el 409 de «Mis favoritos» desde una pestaña vieja)
-  // se avisa y la lista NO cambia. Si sale bien, el aviso trae «Deshacer», que la restaura y la vuelve a
-  // poner en su lugar (created_at) sin recargar.
+  // Borrar = mandar a la PAPELERA: el flujo (aviso con «Deshacer», errores visibles sin tocar la lista)
+  // es el de utils/playlistActions.js (borrarConDeshacer), el mismo que usa el «+». Acá, lo de esta vista.
   async function remove(id, e) {
     e?.stopPropagation();
     const antes = playlists.find(p => p.id === id) ?? (selected?.playlist.id === id ? selected.playlist : null);
-    try {
-      await api.deletePlaylist(id);
-    } catch (err) {
-      setConfirmCardId(null);
-      setConfirmDelete(false);
-      toast(avisoDeFallo(err, 'borrar', antes?.name), { variant: 'warning' });
-      return;
-    }
-    setConfirmCardId(null);
-    setPlaylists(prev => prev.filter(p => p.id !== id));
-    if (selected?.playlist.id === id) window.history.back();   // F1.3b: borrar la abierta = pop de ruta
-    toast('Playlist borrada', { duration: DESHACER_MS, action: { label: 'Deshacer', onClick: () => deshacerBorrado(id, antes) } });
-  }
-
-  async function deshacerBorrado(id, antes) {
-    let vuelta;
-    try {
-      vuelta = await api.restaurarPlaylist(id);
-    } catch (err) {
-      toast(avisoDeFallo(err, 'restaurar', antes?.name), { variant: 'warning' });
-      if (err?.status === 404) loadPlaylists();   // ya no está en la papelera: la lista, como la tiene el servidor
-      return;
-    }
-    setPlaylists(prev => enSuLugar(prev, filaRestaurada(vuelta, antes)));
-    toast(avisoRestaurada(vuelta), vuelta.renombrada ? { variant: 'warning' } : undefined);
+    await borrarConDeshacer(id, antes, toast, {
+      alFallar: () => { setConfirmCardId(null); setConfirmDelete(false); },
+      alBorrar: () => {
+        setConfirmCardId(null);
+        setPlaylists(prev => prev.filter(p => p.id !== id));
+        if (selected?.playlist.id === id) window.history.back();   // F1.3b: borrar la abierta = pop de ruta
+      },
+      alRestaurar: (fila) => setPlaylists(prev => enSuLugar(prev, fila)),
+      alPerderla: () => loadPlaylists(),   // ya no está en la papelera: la lista, como la tiene el servidor
+    });
   }
 
   // VIDEOS DE LA PLAYLIST (V8b): se piden EN PARALELO con las canciones y no las frenan; si fallan,

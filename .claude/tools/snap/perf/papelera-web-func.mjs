@@ -267,6 +267,48 @@ await bloque(['restaurar_favoritos_vieja_avisa_renombrada'], async () => {
   await purgar(vieja);
 });
 
+// 10b) El «+» de la barra (MERGE-1470): borrar desde ahí pregunta con los 30 días, avisa con «Deshacer» (que
+//      la restaura) y un 500 avisa sin tocar la lista. Es el mismo flujo que la tarjeta (borrarConDeshacer).
+await asegurar(['C'], false);
+await bloque(['mas_borra_con_30_dias_y_deshacer', 'mas_500_avisa_y_nada_cambia'], async () => {
+  await espera(p, 3600);   // que se vayan los avisos del bloque anterior
+  await p.goto(BASE + '/'); await p.waitForSelector('.library-tracks .track-row');
+  await p.locator('.library-tracks .track-row').first().click(); await espera(p, 900);   // el «+» de la barra pide una pista
+  const menu = '.player-bar .ptp-menu';
+  const abrirMas = async () => { await p.locator('.player-bar .ptp-btn').click(); await p.locator(`${menu} .ptp-item-name`, { hasText: NOMBRES.C }).waitFor(); };
+  const itemMas = (name) => p.locator(`${menu} .ptp-item`).filter({ has: p.locator('.ptp-item-name', { hasText: new RegExp(`^${name}$`) }) });
+  const nombresMas = () => p.locator(`${menu} .ptp-item-name`).allTextContents();
+  const borrarDesdeMas = async (foto) => {
+    await itemMas(NOMBRES.C).hover(); await itemMas(NOMBRES.C).locator('[title="Borrar"]').click();
+    const pregunta = await p.locator(`${menu} .ptp-item-confirm`).textContent();
+    if (foto) await shot(p, foto);
+    await p.locator(`${menu} .ptp-item-confirm [title="Sí, borrar"]`).click(); await espera(p, 600);
+    return pregunta;
+  };
+  await abrirMas();
+  const preguntaMas = await borrarDesdeMas('mas-pregunta-1280');
+  const enMenu = await nombresMas();
+  const t1 = await toasts(p);
+  const borrada = await enPapelera(ids.C) && !(await viva(ids.C));
+  await shot(p, 'mas-deshacer-1280');
+  await p.locator('.toast .toast-action', { hasText: 'Deshacer' }).click(); await espera(p, 800);
+  const t2 = await toasts(p);
+  ok('mas_borra_con_30_dias_y_deshacer', preguntaMas.includes(`«${NOMBRES.C}»`) && preguntaMas.includes(AVISO_30) && !enMenu.includes(NOMBRES.C)
+    && t1.some((t) => t.includes('Playlist borrada')) && borrada && await viva(ids.C) && !(await enPapelera(ids.C))
+    && t2.some((t) => t.includes(`«${NOMBRES.C}» volvió a Playlists`)),
+  { preguntaMas, enMenu: enMenu.filter((n) => n.startsWith(P)), toasts1: t1, toasts2: t2, borrada });
+  await espera(p, 3600);
+  if (!(await p.locator(menu).count())) await abrirMas();   // tocar el aviso cerró el menú (clic afuera)
+  falla = { metodo: 'DELETE', re: new RegExp(`^/api/playlists/${ids.C}$`), status: 500 };
+  await borrarDesdeMas();
+  const t3 = await toasts(p);
+  const enMenu3 = await nombresMas();
+  ok('mas_500_avisa_y_nada_cambia', t3.some((t) => t.includes(`No se pudo borrar «${NOMBRES.C}»`)) && !t3.some((t) => t.includes('Playlist borrada'))
+    && enMenu3.includes(NOMBRES.C) && await viva(ids.C), { toasts: t3, enMenu: enMenu3.filter((n) => n.startsWith(P)) });
+  falla = null;
+  await p.keyboard.press('Escape');
+});
+
 // 11) Estado vacío (purga TODA la papelera de la cuenta: es la copia del runner).
 await bloque(['estado_vacio'], async () => {
   for (const x of (await papelera()).playlists) await j(`/api/playlists/papelera/${x.id}`, { method: 'DELETE' });

@@ -6,6 +6,8 @@
 const PL = 'music-client/src/components/Playlists.jsx';
 const PP = 'music-client/src/components/PapeleraPlaylists.jsx';
 const FV = 'music-client/src/utils/favorites.js';
+const PA = 'music-client/src/utils/playlistActions.js';   // borrarConDeshacer: el flujo de tarjeta, detalle y «+» (MERGE-1470)
+const AM = 'music-client/src/components/AddToPlaylistMenu.jsx';
 const prueba = { solo: ['papelera-web-func'], build: true };
 
 export const mutaciones = [
@@ -13,7 +15,7 @@ export const mutaciones = [
     id: 'W1a',
     que: 'restaurar sin refrescar la lista: Deshacer restaura en el servidor pero la tarjeta no vuelve a Playlists',
     prueba,
-    cambios: [{ archivo: PL, ancla: '    setPlaylists(prev => enSuLugar(prev, filaRestaurada(vuelta, antes)));', reemplazo: '    void enSuLugar; void filaRestaurada;' }],
+    cambios: [{ archivo: PL, ancla: '      alRestaurar: (fila) => setPlaylists(prev => enSuLugar(prev, fila)),', reemplazo: '      alRestaurar: () => {},' }],
     esperados: ['deshacer_restaura_en_su_lugar'],
   },
   {
@@ -27,8 +29,8 @@ export const mutaciones = [
     id: 'W2',
     que: 'Deshacer que no restaura: el botón del aviso cierra el aviso y nada más',
     prueba,
-    cambios: [{ archivo: PL, ancla: 'onClick: () => deshacerBorrado(id, antes)', reemplazo: 'onClick: () => {}' }],
-    esperados: ['deshacer_restaura_en_su_lugar'],
+    cambios: [{ archivo: PA, ancla: 'onClick: () => deshacerBorrado(id, antes, toast, { alRestaurar, alPerderla })', reemplazo: 'onClick: () => {}' }],
+    esperados: ['deshacer_restaura_en_su_lugar', 'mas_borra_con_30_dias_y_deshacer'],
   },
   {
     id: 'W3',
@@ -41,8 +43,8 @@ export const mutaciones = [
     id: 'W4a',
     que: 'tragarse el error 500 al borrar: el catch no avisa',
     prueba,
-    cambios: [{ archivo: PL, ancla: "      toast(avisoDeFallo(err, 'borrar', antes?.name), { variant: 'warning' });", reemplazo: '      void err;' }],
-    esperados: ['borrar_500_avisa_y_nada_cambia'],
+    cambios: [{ archivo: PA, ancla: "    toast(avisoDeFallo(err, 'borrar', antes?.name), { variant: 'warning' });", reemplazo: '    void err;' }],
+    esperados: ['borrar_500_avisa_y_nada_cambia', 'mas_500_avisa_y_nada_cambia'],
   },
   {
     id: 'W4b',
@@ -55,7 +57,7 @@ export const mutaciones = [
     id: 'W5',
     que: 'tragarse el 409 de «Mis favoritos» al borrar (los demás errores siguen avisando)',
     prueba,
-    cambios: [{ archivo: PL, ancla: "      toast(avisoDeFallo(err, 'borrar', antes?.name), { variant: 'warning' });", reemplazo: "      if (err?.status === 409) return;\n      toast(avisoDeFallo(err, 'borrar', antes?.name), { variant: 'warning' });" }],
+    cambios: [{ archivo: PA, ancla: "    toast(avisoDeFallo(err, 'borrar', antes?.name), { variant: 'warning' });", reemplazo: "    if (err?.status === 409) return false;\n    toast(avisoDeFallo(err, 'borrar', antes?.name), { variant: 'warning' });" }],
     esperados: ['favoritos_409_avisa_y_nada_cambia'],
   },
   {
@@ -69,7 +71,29 @@ export const mutaciones = [
     id: 'W7',
     que: 'mostrar las borradas en la lista de Playlists: tras borrar, la tarjeta se queda',
     prueba,
-    cambios: [{ archivo: PL, ancla: '    setPlaylists(prev => prev.filter(p => p.id !== id));', reemplazo: '    void 0;' }],
+    cambios: [{ archivo: PL, ancla: '        setPlaylists(prev => prev.filter(p => p.id !== id));', reemplazo: '        void 0;' }],
     esperados: ['borrar_avisa_con_deshacer_y_sale_de_la_lista'],
+  },
+  // ── El «+» (MERGE-1470) ──
+  {
+    id: 'W8',
+    que: 'el «+» borra como antes (directo a la API): sin aviso «Playlist borrada» ni «Deshacer»',
+    prueba,
+    cambios: [{ archivo: AM, ancla: '      await borrarConDeshacer(pl.id, pl, toast, {', reemplazo: '      await api.deletePlaylist(pl.id); setPlaylists(prev => prev.filter(p => p.id !== pl.id)); setConfirmId(null);\n      if (false) await borrarConDeshacer(pl.id, pl, toast, {' }],
+    esperados: ['mas_borra_con_30_dias_y_deshacer'],
+  },
+  {
+    id: 'W9',
+    que: 'el «+» se traga el 500: los avisos de fallo (warning) no se muestran',
+    prueba,
+    cambios: [{ archivo: AM, ancla: '      await borrarConDeshacer(pl.id, pl, toast, {', reemplazo: "      await borrarConDeshacer(pl.id, pl, (t, o) => { if (o?.variant !== 'warning') toast(t, o); }, {" }],
+    esperados: ['mas_500_avisa_y_nada_cambia'],
+  },
+  {
+    id: 'W9b',
+    que: 'el «+» saca la playlist de su lista ANTES de saber si se borró: tras un 500 ya no está',
+    prueba,
+    cambios: [{ archivo: AM, ancla: '      await borrarConDeshacer(pl.id, pl, toast, {', reemplazo: '      setPlaylists(prev => prev.filter(p => p.id !== pl.id));\n      await borrarConDeshacer(pl.id, pl, toast, {' }],
+    esperados: ['mas_500_avisa_y_nada_cambia'],
   },
 ];

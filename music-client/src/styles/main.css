@@ -2897,6 +2897,10 @@ path.srv-linea-max { stroke-width: 4; }
   font-size: 12.5px; color: var(--text);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
+/* MERGE-1470: la pregunta del «+» lleva debajo «Se guarda 30 días en Ajustes → Playlists borradas»,
+   como la tarjeta y el detalle. La pregunta sigue en una línea (con «…»); la nota sí se parte. */
+.ptp-confirm-cuerpo { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.ptp-confirm-nota { padding-left: 4px; font-size: 11px; line-height: 1.3; color: var(--text-muted); }
 
 /* Estado vacío del menú: sin playlists todavía (con carácter, no un hueco). */
 .ptp-empty { text-align: center; padding: 20px 12px 14px; }
