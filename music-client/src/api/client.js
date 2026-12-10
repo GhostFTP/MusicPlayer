@@ -205,7 +205,13 @@ export const api = {
   createPlaylist:  (name, emoji)=> request('/api/playlists',                  { method: 'POST',   body: JSON.stringify({ name, emoji }) }),
   renamePlaylist:  (id, name)   => request(`/api/playlists/${id}`,            { method: 'PATCH',  body: JSON.stringify({ name }) }),
   updatePlaylist:  (id, fields) => request(`/api/playlists/${id}`,            { method: 'PATCH',  body: JSON.stringify(fields) }),  // { name?, emoji? }
-  deletePlaylist:  (id)         => request(`/api/playlists/${id}`,            { method: 'DELETE' }),
+  deletePlaylist:  (id)         => request(`/api/playlists/${id}`,            { method: 'DELETE' }),   // → a la papelera (409 motivo 'favoritos' si es la marcada)
+  // Papelera (PAPELERA-P1, music-server/src/api/playlists.js): GET → { version, retencion_dias,
+  // playlists: [{ id, name, emoji, created_at, deleted_at, purga_at, track_count, video_count }] }, la
+  // más recién borrada primero. Restaurar → la playlist (+ `renombrada`); 404 si ya no está en la papelera.
+  papelera:          ()   => request('/api/playlists/papelera'),
+  restaurarPlaylist: (id) => request(`/api/playlists/papelera/${id}/restaurar`, { method: 'POST' }),
+  borrarParaSiempre: (id) => request(`/api/playlists/papelera/${id}`,           { method: 'DELETE' }),
   playlistTracks:  (id)         => request(`/api/playlists/${id}/tracks`),
   addToPlaylist:   (id, trackId)=> request(`/api/playlists/${id}/tracks`,     { method: 'POST', body: JSON.stringify({ track_id: trackId }) }),
   removeFromPlaylist: (id, tid) => request(`/api/playlists/${id}/tracks/${tid}`, { method: 'DELETE' }),

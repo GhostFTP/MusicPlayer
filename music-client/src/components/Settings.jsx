@@ -1,5 +1,6 @@
 import { useAuth } from '../context/AuthContext.jsx';
 import EstadoServidor from './EstadoServidor.jsx';
+import PapeleraPlaylists from './PapeleraPlaylists.jsx';
 
 // Método de acceso legible + su etiqueta corta para el chip. 'sso' = Cloudflare
 // Access + Google (auto-login); 'password' = login tradicional de red local. Si
@@ -84,6 +85,10 @@ export default function Settings({ navigate }) {
           Abrir Radio
         </button>
       </section>
+
+      {/* Playlists borradas (PAPELERA-P2): la papelera de la cuenta, con Restaurar y Borrar para
+          siempre. Otra tarjeta, no otra pantalla; pide su lista al montarse y nada más. */}
+      <PapeleraPlaylists />
 
       {/* Servidor: estado, versión y tiempo encendido (GET /api/servidor), con su propio sondeo
           que vive y muere con esta vista. Misma forma que las de arriba. */}

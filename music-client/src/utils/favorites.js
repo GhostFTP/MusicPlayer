@@ -72,9 +72,16 @@ function current() {
   return state;
 }
 
-// La elección de iOS: id guardado si existe; si no, la más vieja con el nombre exacto.
+// Desde la papelera (PAPELERA-P1) el servidor MARCA la «Mis favoritos» de cada cuenta (es_favoritos = 1
+// en GET /api/playlists) y ésa manda: aunque este navegador tenga guardado el id de otra, o la marcada
+// se llame distinto. Si el servidor manda el campo y ninguna está marcada, no hay todavía (se crea al
+// primer corazón y el servidor la marca). Sin el campo (servidor viejo), la elección de iOS de siempre:
+// id guardado si existe; si no, la más vieja con el nombre exacto.
 export function pickFavorites(playlists, savedId) {
   const list = Array.isArray(playlists) ? playlists : [];
+  if (list.some((p) => p && Object.prototype.hasOwnProperty.call(p, 'es_favoritos'))) {
+    return list.find((p) => Number(p?.es_favoritos) === 1) ?? null;
+  }
   if (savedId != null) {
     const s = list.find((p) => p.id === savedId);
     if (s) return s;
