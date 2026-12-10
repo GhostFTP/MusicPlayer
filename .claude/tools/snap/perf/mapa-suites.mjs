@@ -69,7 +69,7 @@ export const grupos = {
     ],
     suites: [
       'papelera-unit',
-      'fav-func', 'fav-bar-desktop-func', 'fav-bar-apilado-func', 'fav-bar-mobile-func', 'fav-sync-func', 'fav-caminos-func',
+      'fav-func', 'fav-bar-desktop-func', 'fav-bar-apilado-func', 'fav-bar-mobile-func', 'fav-sync-func', 'fav-caminos-func', 'fav-limpieza-unit',
       'playlist-404-func', 'playlists-p0-func', 'pl-videos-func', 'search-lists-func', 'video-menu-func',
     ],
   },
