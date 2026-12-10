@@ -65,9 +65,10 @@ export const grupos = {
       `${C}components/EmojiPicker.jsx`, `${C}components/PlaylistCover.jsx`,
       `${C}utils/favorites.js`, `${C}utils/playlistActions.js`, `${C}utils/emojiHue.js`,
       `${C}utils/playlistVideos.js`, `${C}utils/videoPlaylistActions.js`,
-      `${S}api/playlists.js`,
+      `${S}api/playlists.js`, `${S}playlists/`,
     ],
     suites: [
+      'papelera-unit',
       'fav-func', 'fav-bar-desktop-func', 'fav-bar-apilado-func', 'fav-bar-mobile-func', 'fav-sync-func', 'fav-caminos-func',
       'playlist-404-func', 'playlists-p0-func', 'pl-videos-func', 'search-lists-func', 'video-menu-func',
     ],
@@ -164,6 +165,11 @@ export const grupos = {
   tactil: {
     archivos: [`${C}utils/useLongPress.js`, `${C}components/ContextMenu.jsx`],
     suites: ['tablet-longpress-func', 'inputs-16-func', 'drag-touch-func', 'touch-areas-func', 'share-func'],
+  },
+  // El conteo de playlists del panel de admin (sin las de la papelera). El resto de users/ sigue en «sin-suites».
+  'conteo-admin': {
+    archivos: [`${S}users/service.js`],
+    suites: ['papelera-unit'],
   },
   avisos: {
     archivos: [`${C}components/Toast.jsx`],
