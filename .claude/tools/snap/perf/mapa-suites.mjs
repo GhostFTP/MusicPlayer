@@ -65,10 +65,11 @@ export const grupos = {
       `${C}components/EmojiPicker.jsx`, `${C}components/PlaylistCover.jsx`,
       `${C}utils/favorites.js`, `${C}utils/playlistActions.js`, `${C}utils/emojiHue.js`,
       `${C}utils/playlistVideos.js`, `${C}utils/videoPlaylistActions.js`,
+      `${C}components/PapeleraPlaylists.jsx`, `${C}utils/papelera.js`,
       `${S}api/playlists.js`, `${S}playlists/`,
     ],
     suites: [
-      'papelera-unit',
+      'papelera-unit', 'papelera-web-func',
       'fav-func', 'fav-bar-desktop-func', 'fav-bar-apilado-func', 'fav-bar-mobile-func', 'fav-sync-func', 'fav-caminos-func', 'fav-limpieza-unit',
       'playlist-404-func', 'playlists-p0-func', 'pl-videos-func', 'search-lists-func', 'video-menu-func',
     ],
@@ -173,7 +174,7 @@ export const grupos = {
   },
   avisos: {
     archivos: [`${C}components/Toast.jsx`],
-    suites: ['playlist-404-func', 'fav-func', 'radio-oyente-avisos-func', 'mix-a11y', 'albums-filter-func'],
+    suites: ['playlist-404-func', 'fav-func', 'radio-oyente-avisos-func', 'mix-a11y', 'albums-filter-func', 'papelera-web-func'],
   },
   // Lo que NINGUNA suite ejercita (servidor: usuarios/CLI, locutor, IA, scanner; los scripts smoke/test propios del
   // servidor; estáticos de public/ como íconos y manifest): sólo el humo, y rapida.mjs lo avisa. Están mapeados para

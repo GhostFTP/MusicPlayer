@@ -25,11 +25,12 @@
 // acciones vacía no gasta los 40 px). Soltar un arrastre sobre la barra sigue encolando, también si
 // se suelta justo sobre el corazón (y entonces NO lo alterna).
 //
-// ⚠️ ESCRIBE (crea/borra "Mis favoritos" de la cuenta de prueba): correr contra la COPIA de la base.
+// ⚠️ ESCRIBE (crea/vacía "Mis favoritos" de la cuenta de prueba): correr contra la COPIA de la base.
 // Los videos son los fixtures sintéticos de video-fixtures.mjs (regresion.mjs los arma).
 // Uso: SNAP_BASE=http://localhost:4173 [SNAP_REF=http://localhost:4174] node fav-bar-apilado-func.mjs
 import { preflight, BASE } from '../session.mjs';
 import { preparar, sleep } from './tablet-util.mjs';
+import { clienteApi, limpiarFavoritos } from './fav-limpieza.mjs';
 
 const REF = process.env.SNAP_REF ?? null;
 await preflight();
@@ -43,7 +44,9 @@ const apiJ = async (path, opts = {}) => {
 const FAV = 'Mis favoritos';
 const favLists = async () => (await apiJ('/api/playlists')).body.filter((p) => p.name.trim() === FAV);
 const favTrackIds = async () => { const l = await favLists(); return l.length ? (await apiJ(`/api/playlists/${l[0].id}/tracks`)).body.map((t) => t.id) : []; };
-async function wipeFavs() { for (const p of await favLists()) await apiJ(`/api/playlists/${p.id}`, { method: 'DELETE' }); }
+// «Mis favoritos» ya no se borra (409 desde la papelera): se VACÍA con el ayudante compartido
+// (fav-limpieza.mjs), que además falla en voz alta si la API contesta otra cosa.
+const wipeFavs = () => limpiarFavoritos(clienteApi(BASE, token));
 
 // Las dos pistas salen de la base: el título más corto y el más largo (únicos, para hallar la fila).
 const tracksAll = (await apiJ('/api/tracks?limit=10000')).body.filter((t) => (t.title ?? '').trim());
