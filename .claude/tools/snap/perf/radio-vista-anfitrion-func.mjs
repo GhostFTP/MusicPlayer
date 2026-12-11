@@ -48,6 +48,11 @@
 //        «Terminar radio» adentro y arriba a la derecha (en la fila del título), botones de ícono de ≥44 px, el código de 17 a 20 px y sin scroll horizontal; las caras
 //        son hasta 5 y «+N» (con 7: cinco caras y «+2», «7 escuchando»).
 //   VA_390_terminar                  desde la pestaña Radio, terminar cierra la radio (DELETE) y vuelve a «Inicia tu radio».
+//   VA_layout_no_se_redibuja_con_la_radio   (Modo DJ, m2) a 1440 y con Sonia moderando (lecturas cada 2 s): tres
+//        cambios de oyentes (4, 6 y 3) con la canción sonando NO redibujan el Layout (contador de radio-anfitrion-comun),
+//        y la vista de la radio SÍ (≥ 3: el control de que los cambios llegaron a React; se ESPERA con tope de 4 s, ver
+//        abajo); el avance corre. Y al terminar
+//        la radio (la fase cambia; contado desde «Sí, terminar», sin navegar) el Layout SÍ se redibuja.
 //   VA_sin_errores_de_pagina
 //
 // CONTROL NEGATIVO (a mano): volviendo a poner la fila «Tú · Anfitrión» cae VA_sin_oyentes / VA_con_oyentes; con la
@@ -356,6 +361,23 @@ try {
   const g1440 = { ...(await leer(p)).gente, cuantos: (await leer(p)).hero?.cuantos };
   await foto(p, '2-con-oyentes-y-moderador');
 
+  // ── m2 (Modo DJ): oyentes y avance no redibujan el Layout; la vista de la radio sí. La fase, al terminar (abajo). ──
+  await p.evaluate(() => { window.__renders = { layout: 0, vista: 0 }; window.__contar = true; });
+  const m2Avance0 = (await leer(p)).avance;
+  const m2Pasos = [];
+  for (const lista of [[9002, 9003, 9005, 9006], [9002, 9003, 9005, 9006, 9007, 9008], [9002, 9003, 9005]]) {
+    F.oyentes = lista;
+    const x = await esperar(async () => { const y = await leer(p); return y.oyentes === `${lista.length} oyentes` ? y : null; }, 8000, 100);
+    m2Pasos.push(x.v?.oyentes ?? null);
+  }
+  const m2Avance1 = (await leer(p)).avance;
+  // El contador de la vista NO cuenta al instante: lee la fibra de <main> que guarda el DOM, y desde m2 (Layout ya no se
+  // redibuja) ésa puede ser la alterna vieja, así que un render de la vista se ve recién en un commit posterior (de ahí el
+  // 2 en vez de 3, a veces). El control positivo espera, con tope, a que llegue a 3; Layout se lee DESPUÉS de esa espera,
+  // así que un render suyo contado tarde también entra (lo que protege no se afloja).
+  const m2Espera = await esperar(() => p.evaluate(() => window.__renders.vista >= 3), 4000, 100);
+  const m2Oyentes = await p.evaluate(() => { window.__contar = false; return { ...window.__renders }; });
+
   // ── La fila: una petición de Sonia (orden REAL del motor, como el servidor) y una tuya (el menú local) ──
   const cola = await p.evaluate(() => { const v = window.__player(); return { idx: v.queueIndex, q: v.queue.map(({ _qid, ...t }) => t) }; });
   // Dos canciones DISTINTAS de la que suena (por id): la que pide Sonia y la tuya. De las últimas, que no sean la siguiente.
@@ -513,10 +535,18 @@ try {
     && unRenglon(cT.v?.linea) && cT.v.linea.cortada && cT.v.linea.puntos === 'ellipsis' && cT.v.linea.veces === null && cT.v.regionViva.texto === cT.v.linea.texto && cT.v.ancho <= 390,
     { conOcho: cL.v && { linea: cL.v.linea, region: cL.v.regionViva }, largo: cT.v && { linea: cT.v.linea, region: cT.v.regionViva, ancho: cT.v.ancho } });
 
-  const fin = await terminarUI(p);
+  // terminarUI paso por paso: el contador de m2 arranca en «Sí, terminar», así lo único que cambia es la fase.
+  await p.getByRole('button', { name: 'Terminar radio' }).click(); await sleep(250);
+  await p.evaluate(() => { window.__renders = { layout: 0, vista: 0 }; window.__contar = true; });
+  await p.getByRole('button', { name: 'Sí, terminar' }).click();
+  const fin = await esperar(async () => !(await vista(p)).anfitrion, 5000);
   const del = F.log.some((r) => r.m === 'DELETE');
   const sinRadio = await esperar(async () => ((await p.locator('.radio-inicio').count()) === 1 ? true : null), 4000, 100);
+  const m2Fase = await p.evaluate(() => { window.__contar = false; return { ...window.__renders }; });
   ok('VA_390_terminar', !!fin.v && del && !!sinRadio.v && !(await vista(p)).anfitrion, { cerro: !!fin.v, delete: del, inicio: !!sinRadio.v });
+  ok('VA_layout_no_se_redibuja_con_la_radio', m2Pasos.join('|') === '4 oyentes|6 oyentes|3 oyentes' && m2Oyentes.layout === 0 && m2Oyentes.vista >= 3
+    && m2Avance1 > m2Avance0 && !!fin.v && m2Fase.layout >= 1,
+    { pasos: m2Pasos, oyentes: m2Oyentes, esperaVistaMs: m2Espera.ms, avance: [m2Avance0, m2Avance1], fase: m2Fase });
 } catch (e) {
   ok('VA_excepcion', false, { error: String(e?.message ?? e).split('\n')[0].slice(0, 300) });
 }

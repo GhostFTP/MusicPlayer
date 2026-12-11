@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react';
 import Sidebar   from './Sidebar.jsx';
 import Library   from './Library.jsx';
 import Albums    from './Albums.jsx';
@@ -11,9 +11,12 @@ import Settings  from './Settings.jsx';
 import Videos    from './Videos.jsx';
 import Search    from './Search.jsx';
 import Radio     from './Radio.jsx';
+import DjPage    from './DjDiferido.jsx';   // p0: el Modo DJ se descarga al abrir /dj (ver DjDiferido)
 import Player    from './Player.jsx';
 import QueueOverlay from './QueueOverlay.jsx';
 import { DragQueueProvider } from '../context/DragQueueContext.jsx';
+import { usePlayer } from '../context/PlayerContext.jsx';
+import { useRadio } from '../context/RadioContext.jsx';
 import { pathToState, stateToPath } from '../utils/routes.js';
 import { clearViewCache } from '../api/viewCache.js';
 import { clearSavedSearch } from '../utils/searchAll.js';
@@ -144,6 +147,9 @@ export default function Layout() {
   // (album/artist/genre para ir al detalle, o { reset:true } para volver a la lista)
   // y llama a clearTarget → consumo único. Al cambiar de `view` la vista destino se
   // monta de cero (reset natural de su estado).
+  // Modo DJ (f1): ¿el freno paró un intento del reproductor normal en /dj? DjPage lo muestra como aviso (ver FrenoDj).
+  const [djFrenado, setDjFrenado] = useState(false);
+  const alFrenarDj = useCallback(() => setDjFrenado(true), []);
   const viewProps = { target: navTarget, clearTarget, setDetailOpen, navigate };
   const VIEWS = {
     library:   <Library   {...viewProps} />,
@@ -157,7 +163,26 @@ export default function Layout() {
     videos:    <Videos    {...viewProps} />,
     search:    <Search    {...viewProps} />,
     radio:     <Radio     {...viewProps} />,
+    dj:        <DjPage    {...viewProps} frenado={djFrenado} />,
   };
+
+  // Modo DJ: con /dj abierto y SIN radio, la barra del reproductor se oculta por CSS (.layout--dj, ver
+  // main.css). Se oculta y NO se desmonta: Player es también el dueño del popstate (el «atrás» de toda
+  // la app), del Esc, del registerHost del menú contextual y de los huecos del <video>. Con radio
+  // activa DjPage no toma nada (ni pausa) y la barra sigue visible.
+  // De la radio, Layout sólo necesita saber SI HAY UNA (m2). No llama a useRadio(): el valor de la radio cambia con
+  // cada lectura que trae otros oyentes, eventos u órdenes (cada 2 s con moderadores, cada 5 s sin ellos) y cada
+  // cambio redibujaba el Layout entero, Player incluido. Lo lee <HayRadio/> (abajo), que avisa sólo cuando cambia.
+  const [conRadio, setConRadio] = useState(false);
+  const djActivo = view === 'dj' && !conRadio;
+  // f1: al activarse el Modo DJ (entrar a /dj sin radio, o terminar la radio estando ahí) se cierra la cola: con la barra
+  // oculta no queda botón para cerrarla, y un clic en una fila arrancaba el reproductor normal encima del DJ. Al dejar
+  // de estar activo se borra el aviso del freno (la próxima visita empieza sin él). Antes de pintar: la cola no se ve
+  // ni un frame en /dj.
+  useLayoutEffect(() => {
+    if (djActivo) setShowQueue(false);
+    else setDjFrenado(false);
+  }, [djActivo]);
 
   // ── Gesto "atrás" (móvil): ver banner de comentario arriba del archivo ──
   const [navDrag, setNavDrag] = useState({ mode: 'idle', x: 0 }); // idle | drag | settle
@@ -252,7 +277,9 @@ export default function Layout() {
       {/* Registro de escuchas (POST /api/plays): componente sin UI, aparte para que el tiempo del
           player no re-renderice el Layout entero. Ver utils/usePlayLogger.js. */}
       <PlayLogger />
-      <div className={`layout${showQueue ? ' layout--queue' : ''}`}>
+      <HayRadio alCambiar={setConRadio} />
+      <FrenoDj activo={djActivo} alFrenar={alFrenarDj} />
+      <div className={`layout${showQueue ? ' layout--queue' : ''}${djActivo ? ' layout--dj' : ''}`}>
         <Sidebar view={view} navigate={navigate} />
 
         <main
@@ -295,6 +322,40 @@ const NAV_ITEMS = [
   { id: 'playlists', label: 'Playlists',  icon: <PlaylistIcon /> },
   { id: 'videos',    label: 'Videos',     icon: <VideoIcon /> },
 ];
+
+// ── Si hay radio, para el Layout (m2) ──
+// Sin UI, como PlayLogger: es lo ÚNICO de este archivo que llama a useRadio(), así que cuando cambian los oyentes,
+// los eventos o las órdenes de una radio abierta sólo se redibuja él, que no pinta nada. Al Layout le avisa «hay
+// radio» (fase distinta de 'sin-radio') y sólo cuando cambia. useLayoutEffect y no useEffect: el aviso llega antes
+// de pintar, así que .layout--dj nunca se ve un frame tarde (ni al montar con una radio ya abierta, ni al empezar o
+// terminar una estando en /dj).
+function HayRadio({ alCambiar }) {
+  const { fase } = useRadio();
+  const hay = fase !== 'sin-radio';
+  useLayoutEffect(() => { alCambiar(hay); }, [hay, alCambiar]);
+  return null;
+}
+
+// ── Freno del reproductor normal en el Modo DJ (f1) ──
+// Sin UI, como HayRadio: lee usePlayer() él y no Layout, que así no se redibuja con cada cambio del reproductor.
+// `activo` es djActivo (/dj abierto y SIN radio). Si ahí el reproductor normal EMPIEZA a sonar por cualquier camino (una
+// fila de la cola, la tecla multimedia play o siguiente vía MediaSession), lo pausa en cuanto isPlaying pasa a true y
+// avisa (DjPage muestra el aviso). Sólo mira el PASO a sonar (antesRef): lo que ya
+// sonaba al entrar lo pausa DjPage, que es el que recuerda si sonaba para el «Reanuda con play» al salir. useLayoutEffect:
+// la pausa sale en el mismo commit que vio el cambio, sin esperar al pintado. Con radio o fuera de /dj no hace nada.
+// Usa sólo lo que PlayerContext ya expone (isPlaying y pause).
+function FrenoDj({ activo, alFrenar }) {
+  const { isPlaying, pause } = usePlayer();
+  const antesRef = useRef(isPlaying);
+  useLayoutEffect(() => {
+    const antes = antesRef.current;
+    antesRef.current = isPlaying;
+    if (!activo || !isPlaying || antes) return;
+    pause();
+    alFrenar();
+  }, [activo, isPlaying, pause, alFrenar]);
+  return null;
+}
 
 function BottomNav({ view, navigate }) {
   return (

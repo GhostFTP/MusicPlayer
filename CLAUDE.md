@@ -19,6 +19,13 @@ obtenida legítimamente. Uso interno, equipo autorizado. Repo base de **GhostFTP
 3. **Siempre** mostrar el diff antes de commitear (`git-commiter` lo incluye en su reporte). **Push:** a ramas de feature (`perf/*`, `feat/*`, `fix/*`, `chore/*`, `feature/*`) lo hace `git-commiter` con OK permanente del usuario; a `main`/`master` **NUNCA** sin OK explícito del usuario.
 4. Excluir de los commits salvo indicación: `package-lock.json`. (`.claude/settings.local.json` ya está en `.gitignore`.)
 5. **No tocar backend ni scanner** salvo decisión explícita; la mayoría de las tareas son frontend.
+6. **Commits locales de Claude Code (regla de Oscar, 2026-12-02; manda sobre la 3 donde choquen).** Claude Code hace
+   los commits LOCALES en ramas de trabajo (`feat/*`, `fix/*`), solo si el checkpoint del sub-paso pasó completo.
+   Antes de cada commit: rama correcta, HEAD esperado, solo los archivos esperados (ninguno de más), `node --check` en
+   los `.js`/`.mjs` tocados, `baseline.json` parsea, y 0 cambios en `config.ts`, `.env`, `package-lock`,
+   `PlayerContext` o `music-server` salvo que el sub-paso los pida. Mensaje en español que cierra con las líneas
+   `Co-Authored-By` y `Claude-Session` de la sesión. Merge y tag en `main`: solo con OK explícito de Oscar en el
+   prompt. **NUNCA push**, ni a `main` ni a ramas. Si algo no cuadra, parar y avisar en vez de commitear.
 
 ## Flujo de trabajo
 Incremental con aprobación: proponer → explicar el porqué → esperar visto bueno.

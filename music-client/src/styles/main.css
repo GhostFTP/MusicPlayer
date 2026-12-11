@@ -6839,3 +6839,236 @@ input[type="range"]:active::-webkit-slider-thumb { opacity: 1; }
      libres (antes Ajustes ya los rozaba por 3px). Sólo la Biblioteca tiene esta fila de chips en la cabecera. */
   .lib-stats { margin-top: 13px; }
 }
+
+/* ── MODO DJ (V1, sub-paso a) ─────────────────
+   Página mínima: título y avisos. La barra del reproductor se OCULTA con .layout--dj (lo pone Layout
+   sólo con /dj abierto y sin radio) y no se desmonta: Player es el dueño del popstate, del Esc, del
+   menú contextual y de los huecos del <video>. Sólo a ≥701 px: en el teléfono el grid tiene otra
+   forma (mini player + menú inferior) y el Modo DJ no es para ese ancho. La cola de escritorio es la
+   columna 3 de la FILA 1, así que quitar la fila 2 no la mueve. */
+.dj-page { padding-bottom: 32px; }
+.dj-aviso {
+  margin: 16px 0 0;
+  padding: 12px 16px;
+  border-radius: 10px;
+  background: rgba(245, 158, 11, .1);
+  border: 1px solid rgba(245, 158, 11, .35);
+  color: #fcd34d;
+  font-size: 15px;
+}
+/* f1: el freno del reproductor normal (FrenoDj en Layout.jsx). Nota neutra, no ámbar (es informativa), en la misma fila
+   del título (.section-header es flex con space-between): no agrega alto ni mueve los decks ni la lista. */
+.dj-nota-normal { margin: 0 0 0 16px; color: var(--text-muted); font-size: 14px; text-align: right; }
+.dj-solo-escritorio { display: none; }
+@media (max-width: 899px) {
+  .dj-solo-escritorio { display: block; }
+}
+@media (min-width: 701px) {
+  .layout--dj { grid-template-rows: 1fr; }
+  .layout--dj .player-bar { display: none; }
+}
+
+/* ── MODO DJ (V1, sub-paso b): decks y biblioteca ─────────────────
+   Dos decks lado a lado y, debajo, la biblioteca con su buscador. La lista de la biblioteca scrollea
+   en su PROPIA caja (.dj-lista-scroll, el scroller de useWindowedRows): los decks quedan siempre a la
+   vista. Las filas tienen alto fijo (lo mide useWindowedRows, no se escribe en JS). */
+.dj-decks {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin-top: 16px;
+}
+@media (max-width: 899px) { .dj-decks { grid-template-columns: 1fr; } }
+.dj-deck {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.dj-deck[data-estado="sonando"] { border-color: rgba(167, 139, 250, .55); }
+.dj-deck-cabeza { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.dj-deck-lado {
+  flex: none;
+  width: 32px; height: 32px;
+  border-radius: 8px;
+  display: grid; place-items: center;
+  font-weight: 700;
+  background: var(--accent-dim);
+  color: var(--accent);
+}
+.dj-deck-pista { flex: 1; min-width: 0; }
+.dj-deck-titulo, .dj-deck-artista { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dj-deck-titulo { font-weight: 600; }
+.dj-deck-artista { color: var(--text-muted); font-size: 13px; }
+.dj-deck-tiempos {
+  display: flex; justify-content: space-between;
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+  color: var(--text-time);
+}
+.dj-deck-transcurrido { color: var(--time-elapsed); }
+.dj-deck-seek { width: 100%; }
+.dj-deck-controles { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.dj-btn {
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface-hover);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+.dj-btn:hover:not(:disabled) { border-color: var(--accent); }
+.dj-btn:disabled { opacity: .45; cursor: default; }
+.dj-play { min-width: 76px; }
+.dj-deck-estado { margin-left: auto; color: var(--text-muted); font-size: 13px; }
+.dj-deck-registro { margin: 0; color: var(--text-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+/* Sub-paso e3b: el botón «Cue» de cada deck. Activo = la identidad del deck (la letra A/B): fondo accent-dim,
+   borde y texto accent. Inactivo, el .dj-btn de siempre; deshabilitado, su opacity. La nota del límite de V1
+   va con el gris del registro. Sin colores nuevos ni animación. */
+.dj-cue-btn[aria-pressed="true"] { background: var(--accent-dim); border-color: var(--accent); color: var(--accent); }
+.dj-deck-cue-nota, .dj-deck-cue-motivo { margin: 0; color: var(--text-muted); font-size: 12px; }
+.dj-deck-aviso, .dj-cue-aviso {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(245, 158, 11, .1);
+  border: 1px solid rgba(245, 158, 11, .35);
+  color: #fcd34d;
+  font-size: 14px;
+}
+.dj-deck-aviso p, .dj-cue-aviso p { margin: 0 0 8px; }
+.dj-deck-aviso-acciones { display: flex; gap: 8px; }
+
+/* Sub-paso c: la sección «Mezcla» entre los decks y la biblioteca. Mismo panel que un deck; cuatro
+   controles en fila (dos por fila por debajo de 900 px). */
+.dj-mezcla, .dj-cue {
+  margin-top: 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 12px 16px 14px;
+}
+.dj-mezcla-titulo { margin: 0 0 8px; font-size: 14px; font-weight: 600; color: var(--text-muted); }
+/* Sub-paso d: título de la mezcla y, a la derecha, el botón y el estado del DDJ-400 (Web MIDI). */
+.dj-mezcla-cabeza { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 32px; margin-bottom: 8px; }
+.dj-mezcla-cabeza .dj-mezcla-titulo { margin: 0; }
+.dj-midi { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 13px; color: var(--text-muted); }
+.dj-midi[data-estado="conectado"] .dj-midi-estado { color: var(--text); }
+.dj-midi-estado { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dj-mezcla-controles {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px 24px;
+}
+@media (max-width: 899px) { .dj-mezcla-controles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.dj-control, .dj-cue-control { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.dj-control-cabeza { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 13px; min-width: 0; }
+.dj-control-nombre { color: var(--text-muted); white-space: nowrap; }
+.dj-control-valor { font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dj-control-rango { width: 100%; }
+.dj-page input[type="range"]::-webkit-slider-thumb { opacity: 1; }
+.dj-control-extremos { display: flex; justify-content: space-between; color: var(--text-muted); font-size: 12px; }
+
+/* Sub-paso e3a: «Audífonos (cue)», entre la mezcla y la biblioteca. El panel es el de .dj-mezcla y los
+   avisos, el ámbar de .dj-deck-aviso (los dos por selector agregado arriba). Una sola fila compacta
+   (salida, canales, «Usar», «Quitar») que se parte sola cuando no entra. Sin colores nuevos ni animación. */
+.dj-cue-cabeza { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 32px; margin-bottom: 8px; }
+.dj-cue-titulo { margin: 0; font-size: 14px; font-weight: 600; color: var(--text-muted); }
+.dj-cue-estado { min-width: 0; font-size: 13px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dj-cue[data-contexto="1"] .dj-cue-estado { color: var(--text); }
+.dj-cue-fila { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.dj-cue-salida {
+  flex: 1 1 260px;
+  max-width: 420px;
+  min-width: 0;
+  min-height: 36px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+}
+.dj-cue-canales { display: flex; align-items: center; gap: 12px; margin: 0; padding: 0; border: 0; min-width: 0; font-size: 14px; }
+.dj-cue-leyenda { float: left; padding: 0; margin-right: 4px; color: var(--text-muted); font-size: 13px; }
+.dj-cue-canal { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; white-space: nowrap; }
+.dj-cue-ayuda { margin: 8px 0 0; color: var(--text-muted); font-size: 12px; }
+.dj-cue-fila .dj-cue-ayuda { margin: 0; font-size: 13px; flex: 1 1 320px; }
+.dj-cue-ojo { color: #fcd34d; }
+.dj-cue-aviso { margin-top: 10px; }
+/* Sub-paso e3b: volumen y desfase del cue, con el grid de la Mezcla (dos columnas). Los ±1 y la ayuda del
+   desfase en una fila debajo de su control. */
+.dj-cue-ajustes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 24px; margin-top: 12px; }
+.dj-cue-desfase-caja { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.dj-cue-pasos { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.dj-cue-paso { min-height: 28px; padding: 0 10px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.dj-cue-ayuda-desfase { min-width: 0; color: var(--text-muted); font-size: 12px; }
+
+.dj-biblioteca { margin-top: 20px; }
+.dj-buscar {
+  width: 100%;
+  max-width: 420px;
+  min-height: 38px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 16px;
+}
+.dj-biblioteca-nota { color: var(--text-muted); font-size: 14px; }
+.dj-lista-scroll {
+  margin-top: 10px;
+  /* 807: medido con dj-func (cs12) a 1280 px de ancho, con los decks cargados (con su registro), «Mezcla» y
+     «Audífonos (cue)» con una salida lista, el aviso de 3-4 y la fila de volumen y desfase (e3b): es lo que
+     ocupa la página fuera de la lista. Sin las notas de cue de los decks (con ellas, 825: ver dj-func). */
+  height: max(240px, calc(100vh - 807px));
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.dj-lista { list-style: none; margin: 0; padding: 0; }
+.dj-gap { list-style: none; }
+.dj-fila {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 52px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--border);
+  box-sizing: border-box;
+}
+.dj-fila:hover { background: var(--surface-hover); }
+.dj-fila-texto { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.dj-fila-titulo, .dj-fila-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dj-fila-sub { color: var(--text-muted); font-size: 13px; }
+.dj-fila-dur { flex: none; width: 44px; text-align: right; color: var(--text-time); font-size: 13px; font-variant-numeric: tabular-nums; }
+.dj-cargar {
+  flex: none;
+  width: 36px; height: 32px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.dj-cargar:hover { background: var(--accent-dim); border-color: var(--accent); }
+
+/* ── MODO DJ (p0): mientras llega el chunk ─────────────────
+   DjDiferido.jsx muestra «Cargando el Modo DJ…» (.spinner) mientras se descarga la página. Aparece a los 300 ms: con el
+   chunk en caché o una red rápida no se llega a ver y no parpadea. Es un salto de visibilidad, no movimiento: no hay
+   nada que apagar con prefers-reduced-motion. */
+.dj-cargando { animation: dj-cargando-aparece 0s linear 300ms both; }
+@keyframes dj-cargando-aparece {
+  from { visibility: hidden; }
+  to   { visibility: visible; }
+}
