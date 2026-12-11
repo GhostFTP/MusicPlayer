@@ -176,6 +176,12 @@ export const grupos = {
     archivos: [`${C}components/Toast.jsx`],
     suites: ['playlist-404-func', 'fav-func', 'radio-oyente-avisos-func', 'mix-a11y', 'albums-filter-func', 'papelera-web-func'],
   },
+  // Modo DJ (/dj): su carpeta, la carga diferida y lo que lo pone en el menú y en la URL. Layout.jsx y main.css, que
+  // también tienen su parte, ya son COMPARTIDOS (completa).
+  dj: {
+    archivos: [`${C}dj/`, `${C}components/DjDiferido.jsx`, `${C}utils/routes.js`, `${C}components/Sidebar.jsx`],
+    suites: ['dj-unit', 'dj-func', 'dj-matriz'],
+  },
   // Lo que NINGUNA suite ejercita (servidor: usuarios/CLI, locutor, IA, scanner; los scripts smoke/test propios del
   // servidor; estáticos de public/ como íconos y manifest): sólo el humo, y rapida.mjs lo avisa. Están mapeados para
   // que no caigan en «código sin grupo ⇒ completa».
