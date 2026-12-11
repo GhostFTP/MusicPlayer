@@ -24,10 +24,11 @@
 //   echo "export default { preview: { proxy: { '/api': 'http://localhost:3100', '/stream': 'http://localhost:3100' } } };" > ref.config.mjs
 //   node node_modules/vite/bin/vite.js preview --config ref.config.mjs --port 4174 --strictPort
 // Esperado: sin SNAP_REF 16/16 · con SNAP_REF=http://localhost:4174 (9f8bfca) 27/27.
-// ⚠️ ESCRIBE (crea/borra «Mis favoritos» y «Sync otra» en la cuenta de prueba): sólo contra la COPIA.
+// ⚠️ ESCRIBE (crea/vacía «Mis favoritos» y borra «Sync otra» en la cuenta de prueba): sólo contra la COPIA.
 // Uso: SNAP_BASE=http://localhost:4173 [SNAP_REF=http://localhost:4174] node fav-sync-func.mjs
 import { getToken, preflight, loadPlaywright, BASE } from '../session.mjs';
 import { instalarTraza, recogerTraza, imprimirTraza } from './traza-pista.mjs';
+import { clienteApi, limpiarFavoritos, favoritaVacia } from './fav-limpieza.mjs';
 
 const REF = process.env.SNAP_REF ?? null;
 await preflight();
@@ -47,11 +48,15 @@ const H = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`
 const apiJ = async (path, opts = {}) => { const r = await fetch(BASE + path, { ...opts, headers: H }); return r.status === 204 ? null : r.json().catch(() => null); };
 const FAV = 'Mis favoritos', OTRA = 'Sync otra';
 const listas = async (name) => (await apiJ('/api/playlists')).filter((p) => p.name.trim() === name);
-const wipe = async () => { for (const n of [FAV, OTRA]) for (const p of await listas(n)) await apiJ(`/api/playlists/${p.id}`, { method: 'DELETE' }); };
+// «Mis favoritos» ya no se borra (409 desde la papelera): se VACÍA y se vuelve a llenar; «Sync otra»
+// sí se borra (papelera y para siempre). Ver fav-limpieza.mjs.
+const API = clienteApi(BASE, token);
+const wipe = () => limpiarFavoritos(API, { otras: [OTRA] });
 const crear = async (name, ids) => {
-  const pl = await apiJ('/api/playlists', { method: 'POST', body: JSON.stringify({ name }) });
-  for (const id of ids) await apiJ(`/api/playlists/${pl.id}/tracks`, { method: 'POST', body: JSON.stringify({ track_id: id }) });
-  return pl.id;
+  const id = name === FAV ? await favoritaVacia(API)
+    : (await apiJ('/api/playlists', { method: 'POST', body: JSON.stringify({ name }) })).id;
+  for (const t of ids) await apiJ(`/api/playlists/${id}/tracks`, { method: 'POST', body: JSON.stringify({ track_id: t }) });
+  return id;
 };
 const enServidor = async (name) => { const [p] = await listas(name); return p ? (await apiJ(`/api/playlists/${p.id}/tracks`)) : []; };
 const idsServidor = async (name) => (await enServidor(name)).map((t) => t.id).sort((a, b) => a - b);

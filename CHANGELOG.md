@@ -3,7 +3,7 @@
 Novedades destacables de **SonoraRev**. El formato sigue
 [Keep a Changelog](https://keepachangelog.com/es/1.1.0/).
 
-## [1.47.0] - 2026-12-06
+## [1.48.0] - 2026-12-10
 
 ### Nuevo
 - **Modo DJ.** En el menú hay una opción nueva, «Modo DJ», para mezclar canciones de tu biblioteca como en una
@@ -26,6 +26,30 @@ Novedades destacables de **SonoraRev**. El formato sigue
   avisa que es para escritorio.
 - **No se usa con una radio abierta.** Si estás transmitiendo o escuchando una radio, el Modo DJ te pide que
   salgas de la radio primero.
+
+## [1.47.0] - 2026-12-10
+
+### Nuevo
+- **Playlists borradas en Ajustes: lo que borras se guarda 30 días y lo puedes restaurar o borrar para siempre.**
+- **Al borrar una playlist sale un aviso con «Deshacer».**
+
+### Corregido
+- **Si borrar o restaurar una playlist falla, ahora te avisa en vez de quedarse callado.**
+- **«Mis favoritos» no se puede borrar ni renombrar desde ningún lado, tampoco desde la app.**
+
+## [1.46.4] - 2026-12-09
+
+### Corregido
+- **El corazón se enciende al instante al agregar una canción a «Mis favoritos» desde el «+» o desde el menú, y se
+  apaga al quitarla desde la playlist.**
+- **Si cambias tus favoritos en otra pestaña o en el teléfono, la web se pone al día al volver a ella.**
+
+## [1.46.3] - 2026-12-07
+
+### Corregido
+- **Borrar una playlist desde su tarjeta ahora pide confirmación.** Antes bastaba tocar el bote de la tarjeta
+  para borrarla. Ahora te pregunta, con el nombre de la playlist, y «Cancelar» no borra nada.
+- **«Mis favoritos» ya no se puede borrar ni renombrar; su emoji sí se puede cambiar desde el detalle.**
 
 ## [1.46.2] - 2026-12-02
 

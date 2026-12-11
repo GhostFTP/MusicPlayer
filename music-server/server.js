@@ -11,6 +11,7 @@ import locutorRoutes, { iniciarLocutor } from './src/api/locutor.js';
 import albumsRoutes    from './src/api/albums.js';
 import browseRoutes    from './src/api/browse.js';
 import playlistRoutes  from './src/api/playlists.js';
+import { iniciarLimpiezaPapelera } from './src/playlists/papelera.js';
 import changelogRoutes from './src/api/changelog.js';
 import infoRoutes      from './src/api/info.js';
 import playsRoutes     from './src/api/plays.js';
@@ -98,4 +99,7 @@ muestreador.iniciar();
 app.listen(PORT, () => {
   console.log(`Music server running on http://localhost:${PORT}`);
   iniciarLocutor();
+  // Papelera de playlists: borra para siempre las de más de 30 días (a los 60 s y cada día a las
+  // 04:15 de México, en tandas que no detienen el event loop). Timers con unref.
+  iniciarLimpiezaPapelera();
 });

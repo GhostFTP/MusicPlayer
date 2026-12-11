@@ -63,9 +63,9 @@ const E = [  // [archivo, línea, texto que tiene que estar en esa línea]
   ['DjPage.jsx', 73, 'usePlayer()'], ['carga.js', 20, 'MAX_SEG = 900'], ['motor.js', 85, 'TASA_DJ = 44100'], ['DjPage.jsx', 138, 'Sal de la radio para usar el Modo DJ'], ['DjPage.jsx', 87, 'if (radioActiva) return undefined;'],
   ['dj-unit.mjs', 1, 'unitaria del Modo DJ'], ['dj-unit.mjs', 10, 'salida recordada y avisos'], ['dj-func.mjs', 63, 'NO se prueba: el sonido, el corte al resincronizar, clics'],
   ['dj-func.mjs', 51, 'NO se prueba'], ['dj-func.mjs', 72, 'NO se prueba: el getter de'], ['dj-func.mjs', 73, 'dos pestañas'], ['regresion.mjs', 22, 'vite preview en 4173'],
-  ['regresion.mjs', 334, "'vite', 'preview'"], ['tablet-util.mjs', 26, '--autoplay-policy=no-user-gesture-required'], ['dj-func.mjs', 1691, 'no-user-gesture-required'],
+  ['regresion.mjs', 377, "'vite', 'preview'"], ['tablet-util.mjs', 26, '--autoplay-policy=no-user-gesture-required'], ['dj-func.mjs', 1691, 'no-user-gesture-required'],
   ['main.jsx', 10, '<StrictMode>'], ['mutar.mjs', 4, 'node mutar.mjs mutaciones/<sub-paso>.mjs'], ['mutar.mjs', 5, 'node mutar.mjs --restaurar'], ['mutar.mjs', 27, '--revisar:'],
-  ['mutar.mjs', 31, 'ESTADOS:'], ['mutar.mjs', 37, 'CÓDIGO:'], ['mutar.mjs', 22, 'Ctrl+C (o SIGTERM): restaura YA'], ['regresion.mjs', 9, ':3000 (otro proyecto: no se toca)'], ['regresion.mjs', 49, 'PORT_API = 3100'], ['regresion.mjs', 50, 'PORT_WEB = 4173'],
+  ['mutar.mjs', 31, 'ESTADOS:'], ['mutar.mjs', 37, 'CÓDIGO:'], ['mutar.mjs', 22, 'Ctrl+C (o SIGTERM): restaura YA'], ['regresion.mjs', 9, ':3000 (otro proyecto: no se toca)'], ['regresion.mjs', 50, 'PORT_API = 3100'], ['regresion.mjs', 51, 'PORT_WEB = 4173'],
   ['CueDj.jsx', 75, 'Cada cambio corta el cue un instante'], ['cue.js', 28, 'medido por Oscar en Edge 157'], ['motor.js', 674, 'derivaMs'], ['motor.js', 697, 'derivaMs:'],
   // h4 · regla 4.4 (el motivo del botón Cue, exacto):
   ['cue.js', 279, "estado === 'abriendo' || estado === 'lista'"], ['DjPage.jsx', 396, 'className="dj-deck-cue-motivo" id={idMotivo}'],
@@ -87,8 +87,8 @@ const E = [  // [archivo, línea, texto que tiene que estar en esa línea]
   // h5f · sección 7 (mutar --suites) y sección 9 (la matriz visual):
   ['mutar.mjs', 39, '--suites a,b (h5a): corre ESAS suites'], ['mutar.mjs', 43, 'SOBREVIVE · POR EXCEPCIÓN'],
   ['mutar.mjs', 192, "['regresion.mjs', '--solo', 'dj-matriz']"],
-  ['baseline.json', 98, '"nombre": "dj-matriz", "archivo": "dj-matriz.mjs", "modo": "name-line", "esperado": { "ok": 739, "total": 739 }'],
-  ['regresion.mjs', 253, "--solo con scripts que no están en el baseline"], ['regresion.mjs', 322, 'if (!SIN_BUILD) {'],
+  ['baseline.json', 102, '"nombre": "dj-matriz", "archivo": "dj-matriz.mjs", "modo": "name-line", "esperado": { "ok": 739, "total": 739 }'],
+  ['regresion.mjs', 296, "--solo con scripts que no están en el baseline"], ['regresion.mjs', 365, 'if (!SIN_BUILD) {'],
   ['dj-biblioteca-fija.mjs', 48, 'Array.from({ length: 40 }'], ['dj-falsos.mjs', 42, "const SINK_FALSO = { 'sb-0001': null"],
   ['dj-matriz.mjs', 147, "const CAPT = process.env.DJ_MATRIZ_CAPTURAS === '1'"], ['dj-matriz.mjs', 149, "process.env.DJ_MATRIZ_CAPTURAS_TODAS === '1'"],
   ['dj-matriz.mjs', 158, "spawnSync('git', ['check-ignore', '-q'"],
@@ -111,12 +111,12 @@ const E = [  // [archivo, línea, texto que tiene que estar en esa línea]
   ['dj-matriz.mjs', 251, 'return w < 24 || h < 24;'], ['dj-matriz.mjs', 443, 'm.ctrl.medidos === m.ctrl.contados && m.ctrl.chicos.length === 0'],
   ['dj-matriz.mjs', 261, 'const colapsados ='], ['dj-matriz.mjs', 445, '_sin_colapsados`, medido && m.colapsados.length === 0'],
   ['dj-matriz.mjs', 447, 'if (!cola && h >= 768) ok(`${e}_${v}_decks_a_la_vista`'],
-  ['main.css', 6795, 'La lista de la biblioteca scrollea'], ['main.css', 6797, 'vista. Las filas tienen alto fijo'],
+  ['main.css', 6872, 'La lista de la biblioteca scrollea'], ['main.css', 6874, 'vista. Las filas tienen alto fijo'],
   ['dj-matriz.mjs', 508, 'con el clic de Playwright: armar con el dedo'],
   ['h5.mjs', 22, 'id: "D1"'], ['h5.mjs', 33, 'id: "D2"'], ['h5.mjs', 44, 'id: "D3"'], ['h5.mjs', 55, 'id: "D4"'], ['h5.mjs', 66, 'id: "D5"'], ['h5.mjs', 77, 'id: "D6"'],
-  ['main.css', 6908, '.dj-cue-salida {'], ['main.css', 6911, 'min-width: 0;'],   // 6911 = el min-width del select (ancla débil: la 6908 fija el bloque)
-  ['main.css', 6921, '.dj-cue-canales { display: flex; align-items: center; gap: 12px; margin: 0; padding: 0; border: 0; min-width: 0;'],
-  ['DjPage.jsx', 135, 'El Modo DJ es solo para escritorio'], ['main.css', 6786, '@media (max-width: 899px) {'], ['main.css', 6787, '.dj-solo-escritorio { display: block; }'],
+  ['main.css', 6985, '.dj-cue-salida {'], ['main.css', 6988, 'min-width: 0;'],   // 6911 = el min-width del select (ancla débil: la 6908 fija el bloque)
+  ['main.css', 6998, '.dj-cue-canales { display: flex; align-items: center; gap: 12px; margin: 0; padding: 0; border: 0; min-width: 0;'],
+  ['DjPage.jsx', 135, 'El Modo DJ es solo para escritorio'], ['main.css', 6863, '@media (max-width: 899px) {'], ['main.css', 6864, '.dj-solo-escritorio { display: block; }'],
   // m0 (DJ-M1): los canales falsos del cue y su caso en la página.
   ['dj-falsos.mjs', 59, 'const POR_DEFECTO = 4;'], ['dj-falsos.mjs', 75, "'IndexSizeError'"], ['dj-falsos.mjs', 56, 'COPIA de simularCanales'],
   ['dj-falsos.mjs', 57, 'export const instalarCanales'], ['dj-func.mjs', 2067, 'function simularCanales(c)'], ['dj-func.mjs', 189, 'await simularCanales(ctx);'],
@@ -127,7 +127,7 @@ const E = [  // [archivo, línea, texto que tiene que estar en esa línea]
   // f1 (DJ-F1): el freno del reproductor normal y su nota.
   ['Layout.jsx', 347, 'function FrenoDj({ activo, alFrenar })'], ['Layout.jsx', 281, '<FrenoDj activo={djActivo}'],
   ['Layout.jsx', 183, 'if (djActivo) setShowQueue(false);'], ['DjPage.jsx', 131, 'className="dj-nota-normal"'],
-  ['main.css', 6784, '.dj-nota-normal { margin: 0 0 0 16px; color: var(--text-muted);'],
+  ['main.css', 6861, '.dj-nota-normal { margin: 0 0 0 16px; color: var(--text-muted);'],
   ['dj-matriz.mjs', 122, 'const CONOCIDOS_ENV = (() => {'], ['DjPage.jsx', 497, "useWindowedRows(filtered.length, { overscan: 8, scroller: '.dj-lista-scroll' })"],
 ];
 const lineas = {};

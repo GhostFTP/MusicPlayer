@@ -28,6 +28,9 @@ import {
   BASE
 } from './radio-oyente-comun.mjs';
 
+// G: cuánto por delante del "ahora" de la página se congela el reloj falso (ver el pauseAt de G).
+const MARGEN_PAUSA_MS = 1000;
+
 try {
   await p.goto(BASE + '/');
   await p.waitForSelector('.player-bar', { timeout: 15000 });
@@ -172,7 +175,12 @@ try {
       await q.waitForSelector('.radio-btn--escuchar:not([disabled])', { timeout: 15000 });
       await q.click('.radio-btn--escuchar');
       await q.waitForSelector('.radio-btn--orden', { timeout: 10000 });
-      await q.clock.pauseAt((await q.evaluate(() => Date.now())) + 50);
+      // pauseAt adelanta el reloj falso hasta ese instante y lo congela, así que el instante tiene que seguir en el
+      // FUTURO cuando la orden llega al navegador. Con +50 ms una máquina cargada ya lo había pasado ("Cannot
+      // fast-forward to the past": G_excepcion intermitente). Lo que el caso mide va después, con runFor sobre el
+      // reloj ya congelado, así que el margen no cambia ninguna de sus cuentas.
+      const ahoraQ = await q.evaluate(() => Date.now());
+      await q.clock.pauseAt(ahoraQ + MARGEN_PAUSA_MS);
       const lineaQ = () => q.evaluate(() => document.querySelector('.radio-orden-estado')?.textContent ?? null);
       const offQ = () => q.evaluate(() => [...document.querySelectorAll('.radio-btn--orden')].map((b) => b.getAttribute('aria-disabled')));
       const llegaQ = (t, ms = 4000) => esperar(async () => ((await lineaQ()) === t ? true : null), ms, 40);

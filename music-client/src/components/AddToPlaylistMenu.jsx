@@ -3,9 +3,12 @@ import { api } from '../api/client.js';
 import EmojiPicker, { isEmojiPickerTarget } from './EmojiPicker.jsx';
 import { useToast } from './Toast.jsx';
 import { emojiHue } from '../utils/emojiHue.js';
+import { favoritesIdIn } from '../utils/favorites.js';
 import {
   addTrackToPlaylist, createPlaylistWithTrack, avisoFalloAgregar, avisoFalloCrearYAgregar, motivoFalloAgregar,
+  borrarConDeshacer,
 } from '../utils/playlistActions.js';
+import { AVISO_GUARDADA, enSuLugar } from '../utils/papelera.js';
 
 // Botón "+" por pista: abre un menú para añadirla a una playlist existente
 // o crear una nueva al vuelo. Desde aquí también se pueden RENOMBRAR (con cambio
@@ -117,13 +120,18 @@ export default function AddToPlaylistMenu({ trackId, placement = 'down', classNa
   }
 
   // ── Borrar (con confirmación inline) ──
+  // Igual que la tarjeta y el detalle (MERGE-1470): la pregunta dice que se guarda 30 días, el aviso trae
+  // «Deshacer» y un fallo avisa sin tocar la lista. El flujo es borrarConDeshacer (utils/playlistActions.js).
   async function doDelete(pl) {
     if (busy) return;
     setBusy(true);
     try {
-      await api.deletePlaylist(pl.id);
-      setPlaylists(prev => prev.filter(p => p.id !== pl.id));
-      setConfirmId(null);
+      await borrarConDeshacer(pl.id, pl, toast, {
+        alFallar: () => setConfirmId(null),
+        alBorrar: () => { setPlaylists(prev => prev.filter(p => p.id !== pl.id)); setConfirmId(null); },
+        alRestaurar: (fila) => setPlaylists(prev => enSuLugar(prev, fila)),
+        alPerderla: recargarLista,
+      });
     } finally {
       setBusy(false);
     }
@@ -131,6 +139,8 @@ export default function AddToPlaylistMenu({ trackId, placement = 'down', classNa
 
   const cls = ['ptp', open && 'active', placement === 'up' && 'ptp-up', className]
     .filter(Boolean).join(' ');
+  // "Mis favoritos" (la misma regla que el corazón) no se renombra ni se borra desde acá.
+  const favId = favoritesIdIn(playlists);
 
   return (
     <div className={cls} ref={ref} onClick={e => e.stopPropagation()}>
@@ -166,7 +176,10 @@ export default function AddToPlaylistMenu({ trackId, placement = 'down', classNa
                     </form>
                   ) : confirmId === pl.id ? (
                     <div className="ptp-item-confirm">
-                      <span className="ptp-confirm-text">¿Borrar «{pl.name}»?</span>
+                      <span className="ptp-confirm-cuerpo">
+                        <span className="ptp-confirm-text">¿Borrar «{pl.name}»?</span>
+                        <span className="ptp-confirm-nota">{AVISO_GUARDADA}</span>
+                      </span>
                       <button className="ptp-mini-btn danger" title="Sí, borrar" onClick={() => doDelete(pl)} disabled={busy}>Sí</button>
                       <button className="ptp-mini-btn" title="No" onClick={() => setConfirmId(null)}>No</button>
                     </div>
@@ -179,10 +192,12 @@ export default function AddToPlaylistMenu({ trackId, placement = 'down', classNa
                           <span className="ptp-item-sub">{pl.track_count ?? 0} {pl.track_count === 1 ? 'canción' : 'canciones'}</span>
                         </span>
                       </button>
-                      <div className="ptp-item-actions">
-                        <button className="ptp-mini-btn" title="Renombrar" onClick={() => startEdit(pl)}><PencilIcon /></button>
-                        <button className="ptp-mini-btn danger-hint" title="Borrar" onClick={() => { setEditingId(null); setConfirmId(pl.id); }}><TrashIcon /></button>
-                      </div>
+                      {pl.id !== favId && (
+                        <div className="ptp-item-actions">
+                          <button className="ptp-mini-btn" title="Renombrar" onClick={() => startEdit(pl)}><PencilIcon /></button>
+                          <button className="ptp-mini-btn danger-hint" title="Borrar" onClick={() => { setEditingId(null); setConfirmId(pl.id); }}><TrashIcon /></button>
+                        </div>
+                      )}
                     </>
                   )}
                 </li>

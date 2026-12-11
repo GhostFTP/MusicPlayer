@@ -18,6 +18,8 @@ import {
   vistaSinCanciones, renglonSinCanciones, contadorDeLista, avisoVideosOmitidos,
 } from '../utils/playlistVideos.js';
 import { quitarVideo } from '../utils/videoPlaylistActions.js';
+import { quitarPista, borrarConDeshacer } from '../utils/playlistActions.js';
+import { AVISO_GUARDADA, enSuLugar } from '../utils/papelera.js';
 import SearchBox from './SearchBox.jsx';
 import { useListFilter } from '../utils/useListFilter.js';
 
@@ -33,6 +35,7 @@ export default function Playlists({ target, clearTarget, setDetailOpen, navigate
   const toast = useToast();
   const [renaming,  setRenaming]  = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false); // paso extra antes de borrar la playlist
+  const [confirmCardId, setConfirmCardId] = useState(null);  // la tarjeta de la lista que pregunta antes de borrar
   const [renameVal, setRenameVal] = useState('');
   const [renameEmoji, setRenameEmoji] = useState('🎵');
   const [sortMode,  setSortMode]  = useState('added'); // 'added' | 'title' | 'artist' | 'album'
@@ -139,11 +142,21 @@ export default function Playlists({ target, clearTarget, setDetailOpen, navigate
     setListQuery('');   // con el buscador puesto, la nueva podía no coincidir y no verse: se limpia
   }
 
+  // Borrar = mandar a la PAPELERA: el flujo (aviso con «Deshacer», errores visibles sin tocar la lista)
+  // es el de utils/playlistActions.js (borrarConDeshacer), el mismo que usa el «+». Acá, lo de esta vista.
   async function remove(id, e) {
     e?.stopPropagation();
-    await api.deletePlaylist(id);
-    setPlaylists(prev => prev.filter(p => p.id !== id));
-    if (selected?.playlist.id === id) window.history.back();   // F1.3b: borrar la abierta = pop de ruta
+    const antes = playlists.find(p => p.id === id) ?? (selected?.playlist.id === id ? selected.playlist : null);
+    await borrarConDeshacer(id, antes, toast, {
+      alFallar: () => { setConfirmCardId(null); setConfirmDelete(false); },
+      alBorrar: () => {
+        setConfirmCardId(null);
+        setPlaylists(prev => prev.filter(p => p.id !== id));
+        if (selected?.playlist.id === id) window.history.back();   // F1.3b: borrar la abierta = pop de ruta
+      },
+      alRestaurar: (fila) => setPlaylists(prev => enSuLugar(prev, fila)),
+      alPerderla: () => loadPlaylists(),   // ya no está en la papelera: la lista, como la tiene el servidor
+    });
   }
 
   // VIDEOS DE LA PLAYLIST (V8b): se piden EN PARALELO con las canciones y no las frenan; si fallan,
@@ -177,6 +190,7 @@ export default function Playlists({ target, clearTarget, setDetailOpen, navigate
     if (pendingVideos) applyVideos(playlist.id, pendingVideos);
     setRenaming(false);
     setConfirmDelete(false); // sin confirmación de borrado a medias al abrir otra playlist
+    setConfirmCardId(null);  // ni la de una tarjeta, al volver a la lista
     setSortMode('added');   // cada playlist abre en el default: Añadido ↓
     setSortDir('desc');
     setQuery('');           // y sin filtro (el buscador arranca vacío por playlist)
@@ -199,18 +213,30 @@ export default function Playlists({ target, clearTarget, setDetailOpen, navigate
     setRenaming(false);
   }
 
+  // "Mis favoritos" no se renombra ni se borra, pero su emoji se sigue pudiendo cambiar: antes vivía
+  // dentro del formulario de renombrar, así que acá queda el picker solo y se guarda SÓLO el emoji
+  // (el PATCH acepta { emoji } sin nombre). Si falla, el emoji se queda como estaba.
+  async function saveFavEmoji(next) {
+    const id = selected.playlist.id;
+    const updated = await api.updatePlaylist(id, { emoji: next }).catch(() => null);
+    if (!updated) return;
+    setSelected(s => (s && s.playlist.id === id ? { ...s, playlist: { ...s.playlist, emoji: updated.emoji } } : s));
+    setPlaylists(prev => prev.map(p => (p.id === id ? { ...p, emoji: updated.emoji } : p)));
+  }
+
   // `e` es opcional: cuando la corre el menú contextual no hay evento de fila que frenar (el
   // menú ya paró la propagación al abrirse); cuando la corría el botón "✕" de la fila, sí.
   async function removeTrack(trackId, e) {
     e?.stopPropagation();
     // En "Mis favoritos" quitar ES apagar el corazón: va por el store (optimista, con rollback y su
     // aviso) y la fila se va por el efecto de arriba. Si el store no la tiene por favorita (quedó
-    // viejo), sigue el camino directo de siempre.
+    // viejo), sigue el camino directo de siempre — que pasa por quitarPista para que el aviso de
+    // playlistActions.js también llegue al corazón (1.46.4).
     if (selected.esFav) {
       await loadFavorites();
       if (isFavorite(trackId)) { toggleFavorite(trackId, (msg) => toast(msg, { variant: 'warning' })); return; }
     }
-    await api.removeFromPlaylist(selected.playlist.id, trackId);
+    await quitarPista(selected.playlist.id, trackId);
     setSelected(s => ({ ...s, tracks: s.tracks.filter(t => t.id !== trackId) }));
     setPlaylists(prev => prev.map(p =>
       p.id === selected.playlist.id ? { ...p, track_count: Math.max(0, (p.track_count ?? 1) - 1) } : p
@@ -331,9 +357,13 @@ export default function Playlists({ target, clearTarget, setDetailOpen, navigate
                 <div className="detail-kicker pl-kicker">Playlist</div>
                 <h1 className="detail-title pl-detail-title">
                   {playlist.name}
-                  <button className="btn-icon pl-edit" title="Renombrar" onClick={startRename}>
-                    <EditIcon />
-                  </button>
+                  {esFav ? (
+                    <EmojiPicker value={playlist.emoji || '🎵'} onChange={saveFavEmoji} />
+                  ) : (
+                    <button className="btn-icon pl-edit" title="Renombrar" onClick={startRename}>
+                      <EditIcon />
+                    </button>
+                  )}
                 </h1>
                 <div className="detail-meta">
                   {contadorDeLista(tracks.length, nVideos)}
@@ -342,7 +372,10 @@ export default function Playlists({ target, clearTarget, setDetailOpen, navigate
                 <div className="pl-detail-actions">
                   {confirmDelete ? (
                     <div className="pl-del-confirm" role="alertdialog" aria-label="Confirmar borrado de la playlist">
-                      <span className="pl-del-confirm-text">¿Seguro que quieres borrar esta playlist?</span>
+                      <div className="pl-del-confirm-cuerpo">
+                        <span className="pl-del-confirm-text">¿Seguro que quieres borrar esta playlist?</span>
+                        <span className="pl-del-confirm-nota">{AVISO_GUARDADA}</span>
+                      </div>
                       <button
                         type="button"
                         className="pl-del-cancel"
@@ -372,13 +405,15 @@ export default function Playlists({ target, clearTarget, setDetailOpen, navigate
                           <ShuffleButton tracks={[...(query.trim() ? sortedTracks : tracks), ...itemsVideo]} onPlayed={avisarOmitidos} />
                         </>
                       )}
-                      <button
-                        className="btn-icon pl-del-action"
-                        title="Eliminar playlist"
-                        onClick={() => setConfirmDelete(true)}
-                      >
-                        <TrashIcon />
-                      </button>
+                      {!esFav && (
+                        <button
+                          className="btn-icon pl-del-action"
+                          title="Eliminar playlist"
+                          onClick={() => setConfirmDelete(true)}
+                        >
+                          <TrashIcon />
+                        </button>
+                      )}
                     </>
                   )}
                 </div>
@@ -556,6 +591,7 @@ export default function Playlists({ target, clearTarget, setDetailOpen, navigate
   }
 
   // ── Lista de playlists ───────────────────────────────────
+  const favId = favoritesIdIn(playlists);   // su tarjeta no lleva bote
   return (
     <div>
       <div className="section-header">
@@ -607,28 +643,56 @@ export default function Playlists({ target, clearTarget, setDetailOpen, navigate
         <ul className={listTouched ? 'playlist-list playlist-list--still' : 'playlist-list'}>
           {shownPlaylists.map((pl, idx) => {
             const n = pl.track_count ?? 0;
+            const confirmando = confirmCardId === pl.id;
             return (
               <li
                 key={pl.id}
-                className="playlist-item"
+                className={confirmando ? 'playlist-item playlist-item--confirm' : 'playlist-item'}
                 style={{ '--h': emojiHue(pl.emoji), '--i': idx }}
                 onClick={() => navigate('playlists', { id: pl.id })}
               >
-                <span className="playlist-medallion">
-                  <PlaylistCover ids={parseCovers(pl.sample_covers)} emoji={pl.emoji} lazy />
-                </span>
-                <div className="playlist-card-text">
-                  <div className="playlist-name">{pl.name}</div>
-                  <div className="playlist-meta">{contadorDeLista(n, pl.video_count)}</div>
-                </div>
-                <button
-                  className="playlist-del"
-                  title="Eliminar playlist"
-                  aria-label={`Eliminar playlist ${pl.name}`}
-                  onClick={e => remove(pl.id, e)}
-                >
-                  <TrashIcon />
-                </button>
+                {confirmando ? (
+                  // El bote de la tarjeta borraba de un clic. Ahora pregunta, con el mismo patrón que el
+                  // detalle y nombrando la playlist. Los clics de adentro no llegan a la tarjeta (no abren).
+                  <div
+                    className="pl-del-confirm pl-del-confirm--card"
+                    role="alertdialog"
+                    aria-label={`Confirmar borrado de la playlist ${pl.name}`}
+                    onClick={e => e.stopPropagation()}
+                  >
+                    <div className="pl-del-confirm-cuerpo">
+                      <span className="pl-del-confirm-text">¿Seguro que quieres borrar «{pl.name}»?</span>
+                      <span className="pl-del-confirm-nota">{AVISO_GUARDADA}</span>
+                    </div>
+                    <button type="button" className="pl-del-cancel" onClick={() => setConfirmCardId(null)}>
+                      Cancelar
+                    </button>
+                    <button type="button" className="pl-del-confirm-btn" onClick={() => remove(pl.id)}>
+                      Borrar
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    <span className="playlist-medallion">
+                      <PlaylistCover ids={parseCovers(pl.sample_covers)} emoji={pl.emoji} lazy />
+                    </span>
+                    <div className="playlist-card-text">
+                      <div className="playlist-name">{pl.name}</div>
+                      <div className="playlist-meta">{contadorDeLista(n, pl.video_count)}</div>
+                    </div>
+                    {/* "Mis favoritos" no se borra (la misma regla que el corazón: utils/favorites.js). */}
+                    {pl.id !== favId && (
+                      <button
+                        className="playlist-del"
+                        title="Eliminar playlist"
+                        aria-label={`Eliminar playlist ${pl.name}`}
+                        onClick={e => { e.stopPropagation(); setConfirmCardId(pl.id); }}
+                      >
+                        <TrashIcon />
+                      </button>
+                    )}
+                  </>
+                )}
               </li>
             );
           })}

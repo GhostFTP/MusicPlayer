@@ -31,6 +31,8 @@
 //   e2e_sin_scroll_horizontal_a_390px  moderador y tercero, en cada paso.
 //   e2e_sin_errores_de_pagina          en las tres páginas.
 // Si el navegador no dispara pagehide al cerrar, e2e_5 no se puede probar: va a NO MEDIDO (sale 1), como 10c.
+// Desde TESTS-RAPIDOS-2, e2e_5 y 10c registran el DELETE de cierre (radio-cierre-comun.mjs): si fallan, su detalle
+// dice si NO SE ENVIÓ o si SE ENVIÓ Y NO SE APLICÓ.
 // e2e_5 ES INTERMITENTE CONOCIDA: falló 5 de 33 corridas y no se le encontró la causa. Probablemente es el mismo
 // mecanismo que hace intermitente a 10c (radio-func), pero eso es una SUPOSICIÓN, no está medido. Regla: si es la
 // ÚNICA falla de la suite, se repite una vez, igual que 10c; no se marca como tolerada. Ya descartado: Chromium, el
@@ -43,6 +45,7 @@
 import {
   BASE, R, ok, tokHost, tokOye, idOye, api, largas, WAV, browser, p, errores, esperar, salas, TXT_FIN,
 } from './radio-oyente-comun.mjs';
+import { registrarCierre, diagnosticoCierre } from './radio-cierre-comun.mjs';
 
 const T0 = Date.now();
 const NO_MEDIDO = [];
@@ -241,14 +244,17 @@ try {
   let vio = false;
   await H.pg.exposeFunction('__vioPagehideE2E', () => { vio = true; });
   await H.pg.evaluate(() => window.addEventListener('pagehide', () => window.__vioPagehideE2E()));
+  const cierre = await registrarCierre(H.ctx, H.pg, code);
   await H.pg.close({ runBeforeUnload: true });
   let ultima = null;
   const s5 = await esperar(async () => { const x = await api(tokHost, 'GET', `/api/radio/${code}`); ultima = { http: x.status, status: x.j?.status ?? null, razon: x.j?.endedReason ?? null, error: x.j?.error ?? null }; return x.j?.status === 'ended' ? x.j : null; }, 6000, 100);
   const fin = (pg) => esperar(async () => { const o = await oyente(pg); return o.estado === TXT_FIN && o.fin === TXT_FIN && o.fase === 'sin-radio' && !o.tarjeta ? o : null; }, 12_000, 100);
   const fM = await fin(p); const fT = await fin(T.pg);
   if (vio) {
-    ok('e2e_5_cerrar_la_pestana_termina_la_radio_para_los_dos_oyentes', s5?.v?.endedReason === 'anfitrion' && !!fM.v && !!fT.v,
-      { razon: s5.v?.endedReason ?? null, sala: ultima, moderador: fM.v ? fM.v.estado : await oyente(p), tercero: fT.v ? fT.v.estado : await oyente(T.pg) });
+    // El registro del cierre dice, si falla, si el DELETE no se envió o se envió y no se aplicó (radio-cierre-comun.mjs).
+    const terminada = s5?.v?.endedReason === 'anfitrion';
+    ok('e2e_5_cerrar_la_pestana_termina_la_radio_para_los_dos_oyentes', terminada && cierre.enviado && !!fM.v && !!fT.v,
+      { diagnostico: diagnosticoCierre(cierre, terminada, ultima?.status), cierre, razon: s5.v?.endedReason ?? null, sala: ultima, moderador: fM.v ? fM.v.estado : await oyente(p), tercero: fT.v ? fT.v.estado : await oyente(T.pg) });
     if (s5.v) code = null;
   } else NO_MEDIDO.push('e2e_5: page.close({ runBeforeUnload: true }) no disparó pagehide');
   await anotarAnchos('5');

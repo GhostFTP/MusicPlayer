@@ -1,10 +1,12 @@
 // fav-func.mjs — funcional de FAVORITOS ("Mis favoritos", la misma playlist que la app iOS):
 // creación perezosa y única, reuso de una creada desde el iPhone, corazón optimista con deshacer +
 // toast ámbar si el servidor falla, 404 (la borraron) y el ítem del menú contextual.
-// ⚠️ ESCRIBE en la base del backend al que apunta (crea/borra playlists de la cuenta de prueba):
-// correrlo SÓLO contra un backend con una COPIA de la base.
+// ⚠️ ESCRIBE en la base del backend al que apunta (crea/vacía playlists de la cuenta de prueba, y para
+// empezar SIN «Mis favoritos» la quita directo en la COPIA del runner, ver fav-limpieza.mjs): correrlo
+// SÓLO con regresion.mjs, que arma una COPIA de la base.
 // Uso: SNAP_BASE=http://localhost:4173 [SHOTS=1] node fav-func.mjs
 import { getToken, preflight, loadPlaywright, BASE } from '../session.mjs';
+import { clienteApi, limpiarFavoritos, sinFavoritos } from './fav-limpieza.mjs';
 import { mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -32,9 +34,13 @@ const apiJ = async (path, opts = {}) => {
   const r = await fetch(BASE + path, { ...opts, headers: H });
   return { status: r.status, body: r.status === 204 ? null : await r.json().catch(() => null) };
 };
+// Desde la papelera (PAPELERA-P1) «Mis favoritos» no se puede borrar por la API (409). Los tramos que
+// tienen que empezar SIN ella (1, 7 y 9) la quitan directo en la COPIA del runner; al final se VACÍA,
+// como en las demás suites de favoritos (fav-limpieza.mjs).
+const API = clienteApi(BASE, token);
+const sinFavs = () => sinFavoritos(API);
 const favLists = async () => (await apiJ('/api/playlists')).body.filter((p) => p.name.trim() === FAV);
 const favTrackIds = async (id) => (await apiJ(`/api/playlists/${id}/tracks`)).body.map((t) => t.id);
-async function wipeFavs() { for (const p of await favLists()) await apiJ(`/api/playlists/${p.id}`, { method: 'DELETE' }); }
 
 const R = {};
 const ok = (k, v, extra) => { R[k] = extra === undefined ? v : { ok: v, ...extra }; };
@@ -66,7 +72,7 @@ async function newCtx(opts = { viewport: { width: 1440, height: 900 } }) {
   return ctx;
 }
 
-await wipeFavs();
+await sinFavs();   // tramo 1-6: la app arranca sin «Mis favoritos»
 let ctx = await newCtx();
 let page = await ctx.newPage();
 const wait = (ms) => page.waitForTimeout(ms);
@@ -140,17 +146,39 @@ if (process.env.SHOTS) await page.screenshot({ path: join(OUT, 'toast-ambar-1440
 failTracks = false;
 await page.waitForFunction(() => !document.querySelector('.toast'), null, { timeout: 6000 }).catch(() => {});
 
-// 6) La borraron (desde otro lado): el próximo corazón re-resuelve y crea otra, sin error.
-await apiJ(`/api/playlists/${favId}`, { method: 'DELETE' });
+// 6) El navegador tiene GUARDADO un id de «Mis favoritos» que ya no existe: una «Mis favoritos» vieja
+//    (un duplicado sin la marca del servidor) que se mandó a la papelera. Al recargar, la web no la
+//    encuentra en la lista y elige la buena (la marcada, favId): el corazón agrega ahí, no crea otra,
+//    no avisa y guarda el id bueno. Y no le pide NADA a la vieja: si confiara en el id guardado sin
+//    mirar la lista, el POST a la vieja daría 404 y send() se recuperaría solo con una vuelta de más,
+//    así que el estado final no alcanza para verlo. (Antes de la papelera esto se probaba BORRANDO la
+//    buena; ya no se puede: DELETE de la marcada da 409.)
+const vieja = (await apiJ('/api/playlists', { method: 'POST', body: JSON.stringify({ name: FAV }) })).body;
+const aLaPapelera = (await apiJ(`/api/playlists/${vieja.id}`, { method: 'DELETE' })).status;
+const ownerGuardado = await page.evaluate(() => JSON.parse(localStorage.getItem('sonorarev.favoritos') ?? 'null')?.owner ?? null);
+await page.evaluate(([o, id]) => localStorage.setItem('sonorarev.favoritos', JSON.stringify({ owner: o, id })), [ownerGuardado, vieja.id]);
+creates.length = 0;
+const aLaVieja = [];
+const RE_VIEJA = new RegExp(`^/api/playlists/${vieja.id}(/|$)`);
+page.on('request', (r) => { const u = new URL(r.url()); if (RE_VIEJA.test(u.pathname)) aLaVieja.push(`${r.method()} ${u.pathname}`); });
+await page.reload(); await page.waitForSelector(LIB);
+await page.locator(LIB).nth(0).click(); await wait(1200);
+const t6 = (await page.locator('.player-bar .player-title').first().textContent()).trim();
+const id6 = idOfTitle(t6);
+const antes6 = { lleno: await heartOn(), enLaBuena: (await favTrackIds(favId)).includes(id6) };
 await heart().click(); await wait(1500);
 favs = await favLists();
-ok('borrada_re_resuelve', (await heartOn()) && favs.length === 1 && favs[0].id !== favId && (await favTrackIds(favs[0].id)).includes(id0) && (await page.locator('.toast.warning').count()) === 0, { nueva: favs[0]?.id });
+const guardado6 = await page.evaluate(() => JSON.parse(localStorage.getItem('sonorarev.favoritos') ?? 'null'));
+ok('borrada_re_resuelve', aLaPapelera === 204 && ownerGuardado != null && id6 != null && !antes6.lleno && !antes6.enLaBuena
+  && (await heartOn()) && creates.length === 0 && favs.length === 1 && favs[0].id === favId && (await favTrackIds(favId)).includes(id6)
+  && guardado6?.id === favId && (await page.locator('.toast.warning').count()) === 0 && aLaVieja.length === 0,
+  { vieja: vieja.id, aLaPapelera, favId, id6, antes6, creates: creates.length, favs: favs.map((f) => f.id), guardado: guardado6?.id ?? null, aLaVieja });
 await ctx.close();
 
 // 7) REUSO de la del iPhone: existen DOS "Mis favoritos" (la más vieja creada "desde iOS" con una
 //    pista); este navegador no tiene id guardado → elige la MÁS VIEJA, muestra su corazón lleno y
 //    agrega ahí, sin crear otra.
-await wipeFavs();
+await sinFavs();   // tramo 7-8: ninguna «Mis favoritos» antes de crear las dos
 const ios = (await apiJ('/api/playlists', { method: 'POST', body: JSON.stringify({ name: FAV }) })).body;
 await new Promise((r) => setTimeout(r, 1100));   // created_at tiene resolución de segundos
 const otra = (await apiJ('/api/playlists', { method: 'POST', body: JSON.stringify({ name: ' Mis favoritos ' }) })).body;
@@ -183,7 +211,7 @@ await page.locator(LIB).nth(idx).click(); await wait(1200);
 await ctx.close();
 
 // 9) VUELO ÚNICO: sin "Mis favoritos" y con la creación lenta, dos corazones seguidos crean UNA.
-await wipeFavs();
+await sinFavs();   // tramo 9-10 (el móvil de 10 usa la favorita que deja el 9)
 creates.length = 0; delayCreate = 900;
 ctx = await newCtx(); page = await ctx.newPage();
 await page.goto(BASE + '/'); await page.waitForSelector(LIB);
@@ -243,7 +271,7 @@ ok('movil_corazon_en_expandido', !barVisible && expVis && expOn, { barVisible, e
 if (process.env.SHOTS) await mp.screenshot({ path: join(OUT, 'expandido-390.png') });
 await m.close();
 
-await wipeFavs();
+await limpiarFavoritos(API);
 const fails = Object.entries(R).filter(([, v]) => (typeof v === 'object' ? !v.ok : !v));
 console.log(JSON.stringify(R, null, 1));
 console.log(`\nfav-func: ${Object.keys(R).length - fails.length}/${Object.keys(R).length}`);

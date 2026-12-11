@@ -1,5 +1,6 @@
 import { api } from '../api/client.js';
 import { currentOwner } from './playsOutbox.js';
+import { DESHACER_MS, avisoDeFallo, avisoRestaurada, filaRestaurada } from './papelera.js';
 
 // Acciones de "añadir a playlist", compartidas por las DOS superficies que las ofrecen:
 // el botón "+" (AddToPlaylistMenu) y el menú contextual (fase D). Vivían dentro del "+"
@@ -29,17 +30,47 @@ function esperaSiOcupada(e) {
   return s > 0 ? Math.min(s * 1000, ESPERA_MAX_MS) : ESPERA_MS;
 }
 
+// ── AVISOS DE CAMBIO (1.46.4) ──
+//
+// Toda alta y toda baja de una pista en una playlist pasa por agregarPista / quitarPista. Cuando el
+// servidor contestó BIEN —nunca antes— se avisa { playlistId, trackIds, on } a quien se suscribió.
+// Lo escucha utils/favorites.js: sin esto el corazón sólo se enteraba de sus propios toques, y
+// agregar a «Mis favoritos» con el "+" o el menú contextual lo dejaba apagado hasta recargar.
+// Un "ya está" ({ already: true }) también avisa: la pista ESTÁ en la playlist.
+// Un oyente que lanza no rompe la acción: el servidor ya la guardó.
+const oyentes = new Set();
+export function alCambiarPlaylist(fn) {
+  oyentes.add(fn);
+  return () => oyentes.delete(fn);
+}
+function avisar(playlistId, trackIds, on) {
+  for (const fn of oyentes) {
+    try { fn({ playlistId, trackIds, on }); } catch { /* el cambio ya quedó guardado */ }
+  }
+}
+
 export async function agregarPista(playlistId, trackId) {
   const owner = currentOwner();
+  let res;
   try {
-    return await api.addToPlaylist(playlistId, trackId);
+    res = await api.addToPlaylist(playlistId, trackId);
   } catch (e) {
     const ms = esperaSiOcupada(e);
     if (ms == null) throw e;
     await new Promise((r) => setTimeout(r, ms));
     if (currentOwner() !== owner) throw e;
-    return api.addToPlaylist(playlistId, trackId);
+    res = await api.addToPlaylist(playlistId, trackId);
   }
+  avisar(playlistId, [trackId], true);
+  return res;
+}
+
+// Quita una pista de una playlist. Lo usan el corazón (utils/favorites.js) y "Quitar de esta
+// playlist" (Playlists.jsx). Sin reintento por base ocupada: quitar nunca lo tuvo.
+export async function quitarPista(playlistId, trackId) {
+  const res = await api.removeFromPlaylist(playlistId, trackId);
+  avisar(playlistId, [trackId], false);
+  return res;
 }
 
 // Añade una pista a una playlist YA existente. Devuelve la respuesta del backend
@@ -95,3 +126,41 @@ export const avisoFalloAgregar = (e) => AVISOS[motivoFalloAgregar(e)];
 // "Crear y agregar": si ni siquiera se creó, es el aviso de crear; si se creó y falló agregar, el
 // de agregar.
 export const avisoFalloCrearYAgregar = (e) => (e?.creada ? avisoFalloAgregar(e) : AVISO_NO_SE_PUDO_CREAR);
+
+// ── BORRAR UNA PLAYLIST (PAPELERA-P2; el «+» desde MERGE-1470) ──
+//
+// Borrar = mandar a la PAPELERA: se guarda RETENCION_DIAS días en Ajustes → Playlists borradas. Lo
+// comparten la tarjeta y el detalle (Playlists.jsx) y el «+» (AddToPlaylistMenu.jsx), así los tres
+// avisan igual. Si falla (500, base ocupada, sin red, o el 409 de «Mis favoritos» desde una pestaña
+// vieja) se avisa y la lista NO cambia. Si sale bien, el aviso trae «Deshacer», que la restaura.
+// Cada vista pone sólo lo suyo:
+//   alFallar()         el borrado falló: cerrar la pregunta (la lista no se toca)
+//   alBorrar()         se borró: sacarla de la lista que muestra
+//   alRestaurar(fila)  «Deshacer» la devolvió: ponerla en su lugar (fila = lo de antes + lo nuevo)
+//   alPerderla()       «Deshacer» dio 404 (ya no está en la papelera): releer la lista
+// `antes` es la fila como estaba (para el nombre de los avisos y para rearmarla). Devuelve true si se borró.
+export async function borrarConDeshacer(id, antes, toast, { alFallar, alBorrar, alRestaurar, alPerderla } = {}) {
+  try {
+    await api.deletePlaylist(id);
+  } catch (err) {
+    alFallar?.();
+    toast(avisoDeFallo(err, 'borrar', antes?.name), { variant: 'warning' });
+    return false;
+  }
+  alBorrar?.();
+  toast('Playlist borrada', { duration: DESHACER_MS, action: { label: 'Deshacer', onClick: () => deshacerBorrado(id, antes, toast, { alRestaurar, alPerderla }) } });
+  return true;
+}
+
+export async function deshacerBorrado(id, antes, toast, { alRestaurar, alPerderla } = {}) {
+  let vuelta;
+  try {
+    vuelta = await api.restaurarPlaylist(id);
+  } catch (err) {
+    toast(avisoDeFallo(err, 'restaurar', antes?.name), { variant: 'warning' });
+    if (err?.status === 404) alPerderla?.();
+    return;
+  }
+  alRestaurar?.(filaRestaurada(vuelta, antes));
+  toast(avisoRestaurada(vuelta), vuelta.renombrada ? { variant: 'warning' } : undefined);
+}

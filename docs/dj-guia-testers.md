@@ -1,4 +1,4 @@
-# Modo DJ: guía para testers (V1.0, SonoraRev 1.47.0)
+# Modo DJ: guía para testers (V1.0, SonoraRev 1.48.0)
 
 Gracias por probarlo. Esta guía dice qué necesitas, cómo conectarte y qué contarnos si algo falla.
 
