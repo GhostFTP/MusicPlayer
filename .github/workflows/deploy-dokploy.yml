@@ -1,0 +1,47 @@
+# Despliega SonoraRev en Dokploy en cada push a main.
+# Dokploy vive en la red local; el aviso entra por deploy.revolution505.com,
+# una ruta del tunel de Cloudflare que solo deja pasar /api/deploy/compose/<token>.
+# El token vive en el secreto DOKPLOY_DEPLOY_URL (se puede pegar la URL que copia Dokploy tal cual).
+name: Deploy a Dokploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: deploy-sonorarev
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Avisar a Dokploy
+        env:
+          DOKPLOY_URL: ${{ secrets.DOKPLOY_DEPLOY_URL }}
+          EVENTO: ${{ toJson(github.event) }}
+        run: |
+          set -euo pipefail
+          TOKEN="${DOKPLOY_URL##*/}"
+          echo "::add-mask::$TOKEN"
+          if [[ ! "$TOKEN" =~ ^[A-Za-z0-9_-]{21}$ ]]; then
+            echo "::error::El secreto DOKPLOY_DEPLOY_URL no termina en un token valido de Dokploy"
+            exit 1
+          fi
+          if [ "$GITHUB_EVENT_NAME" = "push" ]; then
+            BODY="$EVENTO"
+          else
+            BODY='{"ref":"refs/heads/main","commits":[],"head_commit":{"message":"deploy manual desde Actions"}}'
+          fi
+          CODE=$(curl -sS -o respuesta.txt -w '%{http_code}' --max-time 60 \
+            -X POST -H 'Content-Type: application/json' -H 'X-GitHub-Event: push' \
+            --data "$BODY" "https://deploy.revolution505.com/api/deploy/compose/$TOKEN")
+          echo "Dokploy respondio $CODE: $(head -c 300 respuesta.txt)"
+          if [ "$CODE" -lt 200 ] || [ "$CODE" -ge 300 ]; then
+            echo "::error::Dokploy no acepto el deploy (HTTP $CODE)"
+            exit 1
+          fi
