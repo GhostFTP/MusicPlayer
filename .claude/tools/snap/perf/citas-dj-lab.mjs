@@ -22,6 +22,8 @@ const F = {
   'motor.js': 'music-client/src/djrev/motor/motor.js', 'cue.js': 'music-client/src/djrev/motor/cue.js', 'CueDj.jsx': 'music-client/src/djrev/CueDj.jsx',
   'DjPage.jsx': 'music-client/src/dj/DjPage.jsx', 'carga.js': 'music-client/src/djrev/motor/carga.js', 'midi.js': 'music-client/src/djrev/motor/midi.js',
   'salidas.js': 'music-client/src/djrev/motor/salidas.js',
+  // DJ-V2 0c2: la consola y la biblioteca salen de DjPage.jsx a djrev/.
+  'ConsolaDj.jsx': 'music-client/src/djrev/ConsolaDj.jsx', 'BibliotecaDj.jsx': 'music-client/src/djrev/BibliotecaDj.jsx',
   'main.jsx': 'music-client/src/main.jsx', 'dj-func.mjs': '.claude/tools/snap/perf/dj-func.mjs', 'dj-unit.mjs': '.claude/tools/snap/perf/dj-unit.mjs',
   'regresion.mjs': '.claude/tools/snap/perf/regresion.mjs', 'mutar.mjs': '.claude/tools/snap/perf/mutar.mjs', 'tablet-util.mjs': '.claude/tools/snap/perf/tablet-util.mjs',
   // h5f: la matriz visual (sección 9 de dj-lab) y lo que cita del CSS y del baseline.
@@ -36,12 +38,12 @@ const E = [  // [archivo, línea, texto que tiene que estar en esa línea]
   ['motor.js', 357, 'function crearCtxCue'], ['motor.js', 361, "sinkId: { type: 'none' }"], ['motor.js', 336, 'function esperarRunning'],
   ['motor.js', 99, 'ESPERA_CUE_MS = 2000'], ['motor.js', 50, "Si setSinkId falla, el contexto queda en 'none'"], ['motor.js', 52, 'sinkId que falla setSinkId'],
   ['motor.js', 482, 'asegurarContexto()'], ['motor.js', 587, 'fijarSalidaCue(deviceId'], ['motor.js', 632, 'fijarCue(lado, activo)'], ['motor.js', 625, 'abrirSalidaCue()'],
-  ['DjPage.jsx', 234, 'asegurarContexto()'], ['DjPage.jsx', 238, 'm.abrirSalidaCue()'], ['DjPage.jsx', 515, "onCargar('A', t)"], ['DjPage.jsx', 516, "onCargar('B', t)"],
-  ['DjPage.jsx', 413, 'Cargar igual'], ['DjPage.jsx', 268, 'm.fijarCue(lado'], ['DjPage.jsx', 390, 'onClick={() => onCue(lado)}'],
+  ['ConsolaDj.jsx', 95, 'asegurarContexto()'], ['ConsolaDj.jsx', 99, 'm.abrirSalidaCue()'], ['BibliotecaDj.jsx', 43, "onCargar('A', t)"], ['BibliotecaDj.jsx', 44, "onCargar('B', t)"],
+  ['ConsolaDj.jsx', 274, 'Cargar igual'], ['ConsolaDj.jsx', 129, 'm.fijarCue(lado'], ['ConsolaDj.jsx', 251, 'onClick={() => onCue(lado)}'],
   ['CueDj.jsx', 243, 'abrir: true'], ['CueDj.jsx', 257, 'const usar = (e)'], ['CueDj.jsx', 265, 'const usarIgual = (e)'],
   ['CueDj.jsx', 351, 'onClick={usar}>Usar'], ['CueDj.jsx', 389, 'onClick={usarIgual}>Usarla igual'],
   ['CueDj.jsx', 217, 'motor.fijarSalidaCue(d.salida.id, visible, { canales: d.canales })'], ['CueDj.jsx', 155, 'm.fijarSalidaCue(v.salida.id, visible, { canales: v.canales })'],
-  ['DjPage.jsx', 200, 'fijarSalidaCue: (deviceId'], ['DjPage.jsx', 201, 'fijarCue: (lado, activo)'], ['midi.js', 34, "MAPA_DDJ400 = Object.freeze({ '1:19': 'volA'"],
+  ['ConsolaDj.jsx', 61, 'fijarSalidaCue: (deviceId'], ['ConsolaDj.jsx', 62, 'fijarCue: (lado, activo)'], ['midi.js', 34, "MAPA_DDJ400 = Object.freeze({ '1:19': 'volA'"],
   ['motor.js', 55, 'Deck en pausa o terminado → sin fuente de cue'], ['motor.js', 279, 'if (!r.sonando || !r.buffer) return;'], ['cue.js', 288, 'NOTA_CUE_PAUSA'],
   ['CueDj.jsx', 246, 'desfaseAlUsar(leerGuardado()'], ['CueDj.jsx', 251, 'motor.fijarDesfaseCue(d)'], ['motor.js', 474, 'sincronizarCues();'], ['CueDj.jsx', 63, 'DESFASE AL «USAR»'],
   ['motor.js', 56, 'FALLOS'], ['motor.js', 329, 'function fallaCue'], ['motor.js', 375, "addEventListener('sinkchange'"],
@@ -57,10 +59,10 @@ const E = [  // [archivo, línea, texto que tiene que estar en esa línea]
   ['cue.js', 214, 'export function decidirEleccion'], ['cue.js', 217, "'confirmar-misma-salida'"], ['cue.js', 99, 'esMaster'], ['CueDj.jsx', 262, "'confirmar-misma-salida'"],
   ['cue.js', 514, 'export function decidirVuelta'], ['CueDj.jsx', 151, "v.accion === 'rearmar'"], ['CueDj.jsx', 156, "'volvio-lista'"], ['CueDj.jsx', 162, "textoAviso('volvio', visible)"],
   ['cue.js', 278, 'export function estadoBotonCue'],
-  ['DjPage.jsx', 68, "TECLAS_TAPADAS = new Set(['Space', 'ArrowLeft', 'ArrowRight', 'KeyM', 'KeyF'])"], ['DjPage.jsx', 116, 'e.preventDefault()'], ['DjPage.jsx', 118, "addEventListener('keydown', onKey, true)"],
-  ['dj-func.mjs', 1515, 'Espacio NO lo conmuta'], ['dj-func.mjs', 1516, 'Enter SÍ'], ['DjPage.jsx', 59, 'Enter sí lo'], ['DjPage.jsx', 70, "TAPADAS_EN_RANGO = new Set(['KeyM', 'KeyF'])"], ['DjPage.jsx', 111, "t.type === 'range'"],
-  ['DjPage.jsx', 112, 'TAPADAS_EN_RANGO.has'], ['DjPage.jsx', 113, 'closest?.(CAMPOS)'], ['DjPage.jsx', 109, 'e.ctrlKey || e.altKey || e.metaKey'], ['DjPage.jsx', 106, 'if (radioActiva) return undefined;'],
-  ['DjPage.jsx', 73, 'usePlayer()'], ['carga.js', 20, 'MAX_SEG = 900'], ['motor.js', 85, 'TASA_DJ = 44100'], ['DjPage.jsx', 138, 'Sal de la radio para usar el Modo DJ'], ['DjPage.jsx', 87, 'if (radioActiva) return undefined;'],
+  ['DjPage.jsx', 62, "TECLAS_TAPADAS = new Set(['Space', 'ArrowLeft', 'ArrowRight', 'KeyM', 'KeyF'])"], ['DjPage.jsx', 111, 'e.preventDefault()'], ['DjPage.jsx', 113, "addEventListener('keydown', onKey, true)"],
+  ['dj-func.mjs', 1515, 'Espacio NO lo conmuta'], ['dj-func.mjs', 1516, 'Enter SÍ'], ['DjPage.jsx', 53, 'Enter sí lo'], ['DjPage.jsx', 64, "TAPADAS_EN_RANGO = new Set(['KeyM', 'KeyF'])"], ['DjPage.jsx', 106, "t.type === 'range'"],
+  ['DjPage.jsx', 107, 'TAPADAS_EN_RANGO.has'], ['DjPage.jsx', 108, 'closest?.(CAMPOS)'], ['DjPage.jsx', 104, 'e.ctrlKey || e.altKey || e.metaKey'], ['DjPage.jsx', 101, 'if (radioActiva) return undefined;'],
+  ['DjPage.jsx', 67, 'usePlayer()'], ['carga.js', 20, 'MAX_SEG = 900'], ['motor.js', 85, 'TASA_DJ = 44100'], ['DjPage.jsx', 133, 'Sal de la radio para usar el Modo DJ'], ['DjPage.jsx', 82, 'if (radioActiva) return undefined;'],
   ['dj-unit.mjs', 1, 'unitaria del Modo DJ'], ['dj-unit.mjs', 10, 'salida recordada y avisos'], ['dj-func.mjs', 63, 'NO se prueba: el sonido, el corte al resincronizar, clics'],
   ['dj-func.mjs', 51, 'NO se prueba'], ['dj-func.mjs', 72, 'NO se prueba: el getter de'], ['dj-func.mjs', 73, 'dos pestañas'], ['regresion.mjs', 22, 'vite preview en 4173'],
   ['regresion.mjs', 377, "'vite', 'preview'"], ['tablet-util.mjs', 26, '--autoplay-policy=no-user-gesture-required'], ['dj-func.mjs', 1691, 'no-user-gesture-required'],
@@ -68,9 +70,9 @@ const E = [  // [archivo, línea, texto que tiene que estar en esa línea]
   ['mutar.mjs', 31, 'ESTADOS:'], ['mutar.mjs', 37, 'CÓDIGO:'], ['mutar.mjs', 22, 'Ctrl+C (o SIGTERM): restaura YA'], ['regresion.mjs', 9, ':3000 (otro proyecto: no se toca)'], ['regresion.mjs', 50, 'PORT_API = 3100'], ['regresion.mjs', 51, 'PORT_WEB = 4173'],
   ['CueDj.jsx', 75, 'Cada cambio corta el cue un instante'], ['cue.js', 28, 'medido por Oscar en Edge 157'], ['motor.js', 674, 'derivaMs'], ['motor.js', 697, 'derivaMs:'],
   // h4 · regla 4.4 (el motivo del botón Cue, exacto):
-  ['cue.js', 279, "estado === 'abriendo' || estado === 'lista'"], ['DjPage.jsx', 396, 'className="dj-deck-cue-motivo" id={idMotivo}'],
-  ['DjPage.jsx', 388, 'aria-describedby={botonCue.motivo ? idMotivo : undefined}'], ['DjPage.jsx', 350, 'estadoBotonCue(cueEstado, cueFalta)'],
-  ['CueDj.jsx', 103, 'alFaltar?.(falta)'], ['DjPage.jsx', 300, 'cueFalta={cueFalta}'],
+  ['cue.js', 279, "estado === 'abriendo' || estado === 'lista'"], ['ConsolaDj.jsx', 257, 'className="dj-deck-cue-motivo" id={idMotivo}'],
+  ['ConsolaDj.jsx', 249, 'aria-describedby={botonCue.motivo ? idMotivo : undefined}'], ['ConsolaDj.jsx', 211, 'estadoBotonCue(cueEstado, cueFalta)'],
+  ['CueDj.jsx', 103, 'alFaltar?.(falta)'], ['ConsolaDj.jsx', 161, 'cueFalta={cueFalta}'],
   ['cue.js', 277, 'motivoCueAusente = (nombre) => `Cue no disponible: conecta «${texto(nombre)}» o elige otra salida.`'],
   ['cue.js', 280, 'if (texto(ausente))'], ['cue.js', 276, "MOTIVO_CUE_ERROR = 'Cue no disponible: la salida de audífonos falló. Quítala o elige otra.'"],
   ['cue.js', 281, "if (estado === 'error') return { habilitado: false, titulo: TITULO_CUE_ERROR, motivo: MOTIVO_CUE_ERROR }"],
@@ -116,7 +118,7 @@ const E = [  // [archivo, línea, texto que tiene que estar en esa línea]
   ['h5.mjs', 22, 'id: "D1"'], ['h5.mjs', 33, 'id: "D2"'], ['h5.mjs', 44, 'id: "D3"'], ['h5.mjs', 55, 'id: "D4"'], ['h5.mjs', 66, 'id: "D5"'], ['h5.mjs', 77, 'id: "D6"'],
   ['main.css', 6985, '.dj-cue-salida {'], ['main.css', 6988, 'min-width: 0;'],   // 6911 = el min-width del select (ancla débil: la 6908 fija el bloque)
   ['main.css', 6998, '.dj-cue-canales { display: flex; align-items: center; gap: 12px; margin: 0; padding: 0; border: 0; min-width: 0;'],
-  ['DjPage.jsx', 135, 'El Modo DJ es solo para escritorio'], ['main.css', 6863, '@media (max-width: 899px) {'], ['main.css', 6864, '.dj-solo-escritorio { display: block; }'],
+  ['DjPage.jsx', 130, 'El Modo DJ es solo para escritorio'], ['main.css', 6863, '@media (max-width: 899px) {'], ['main.css', 6864, '.dj-solo-escritorio { display: block; }'],
   // m0 (DJ-M1): los canales falsos del cue y su caso en la página.
   ['dj-falsos.mjs', 59, 'const POR_DEFECTO = 4;'], ['dj-falsos.mjs', 75, "'IndexSizeError'"], ['dj-falsos.mjs', 56, 'COPIA de simularCanales'],
   ['dj-falsos.mjs', 57, 'export const instalarCanales'], ['dj-func.mjs', 2067, 'function simularCanales(c)'], ['dj-func.mjs', 189, 'await simularCanales(ctx);'],
@@ -126,9 +128,9 @@ const E = [  // [archivo, línea, texto que tiene que estar en esa línea]
   ['dj-matriz.mjs', 550, 'const cubre = (c, k) => !c.evidencia'], ['dj-matriz.mjs', 551, '`ARREGLADO ${c.id}`'], ['dj-matriz.mjs', 552, 'conocido_sin_caso_'],
   // f1 (DJ-F1): el freno del reproductor normal y su nota.
   ['Layout.jsx', 347, 'function FrenoDj({ activo, alFrenar })'], ['Layout.jsx', 281, '<FrenoDj activo={djActivo}'],
-  ['Layout.jsx', 183, 'if (djActivo) setShowQueue(false);'], ['DjPage.jsx', 131, 'className="dj-nota-normal"'],
+  ['Layout.jsx', 183, 'if (djActivo) setShowQueue(false);'], ['DjPage.jsx', 126, 'className="dj-nota-normal"'],
   ['main.css', 6861, '.dj-nota-normal { margin: 0 0 0 16px; color: var(--text-muted);'],
-  ['dj-matriz.mjs', 122, 'const CONOCIDOS_ENV = (() => {'], ['DjPage.jsx', 497, "useWindowedRows(filtered.length, { overscan: 8, scroller: '.dj-lista-scroll' })"],
+  ['dj-matriz.mjs', 122, 'const CONOCIDOS_ENV = (() => {'], ['BibliotecaDj.jsx', 25, "useWindowedRows(filtered.length, { overscan: 8, scroller: '.dj-lista-scroll' })"],
 ];
 const lineas = {};
 const leer = (k) => (lineas[k] ??= fs.readFileSync(path.join(R, F[k]), 'utf8').split('\n'));

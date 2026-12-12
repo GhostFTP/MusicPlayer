@@ -1,0 +1,340 @@
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { crearMotor, MEZCLA_INICIAL } from './motor/motor.js';
+import { antesDeBajar, cargarPista, mbTexto } from './motor/carga.js';
+import { filtroFrecuencias, LP_NEUTRA, HP_NEUTRA } from './motor/mezcla.js';
+import { crearConexionMidi } from './motor/midi.js';
+import CueDj from './CueDj.jsx';
+import ControlDj, { num } from './ControlDj.jsx';
+import { estadoBotonCue, textoNotaCue } from './motor/cue.js';
+import BibliotecaDj from './BibliotecaDj.jsx';
+import { mmss, khz } from './formato.js';
+
+// DJRev / la consola del Modo DJ: el motor, los dos decks, la Mezcla, el cue y la Biblioteca (DJ-V2 0c2: sale de
+// dj/DjPage.jsx tal cual; la cabecera de esa pagina sigue explicando su conducta). Lo del anfitrion llega por props:
+// token (la sesion para bajar), listar y suscribir (la biblioteca) e Insignia (el chip de calidad de cada pista).
+
+// ── Consola: el motor, los dos decks y la biblioteca ─────────────────────────────────────────────
+
+const LADOS = ['A', 'B'];
+const DECK_VACIO = Object.freeze({ cargando: null, aviso: null, confirmar: null });
+
+export default function ConsolaDj({ diag, token, listar, suscribir, Insignia }) {
+  const tokenRef = useRef(token);
+  tokenRef.current = token;
+
+  // El motor se crea al montar pero SIN AudioContext (lo crea el primer «Cargar»). Al desmontar se
+  // cierra: para lo que suena, suelta los buffers y cierra el contexto, y (alCerrar) la conexión MIDI
+  // quita sus oyentes.
+  const motorRef = useRef(null);
+  const midiRef = useRef(null);
+  const [midi, setMidi] = useState({ estado: 'inactivo', nombre: null });
+  const [, setVersion] = useState(0);
+  const refrescar = useCallback(() => setVersion((v) => v + 1), []);
+  // Avisos del motor → a lo sumo UN render por cuadro. `pendienteRef` se apaga en cada render ya pintado
+  // (useLayoutEffect de abajo): si el ratón ya forzó el render, el cuadro no repite otro.
+  const pendienteRef = useRef(false);
+  const controlesRef = useRef({ A: null, B: null });   // AbortController de la carga en curso por deck
+  useEffect(() => {
+    const m = crearMotor();
+    motorRef.current = m;
+    let cuadro = 0;
+    const quitar = m.suscribir(() => {
+      pendienteRef.current = true;
+      if (cuadro) return;
+      cuadro = requestAnimationFrame(() => { cuadro = 0; if (pendienteRef.current) setVersion((v) => v + 1); });
+    });
+    const conexion = crearConexionMidi({ motor: m, diag, alCambiar: () => setMidi(conexion.estado()) });
+    midiRef.current = conexion;
+    setMidi(conexion.estado());
+    conexion.autoConectar();
+    const expuesto = diag ? { stats: () => conexion.stats(), reiniciar: () => conexion.reiniciar() } : null;
+    if (expuesto) window.__djMidi = expuesto;
+    // Sub-paso e2b: el cue a audífonos desde la consola, antes de que exista el selector. Envoltorios finos
+    // del motor; sólo con ?diag=1. fijarCue(lado, true) crea el contexto de cue y NECESITA UN GESTO DEL
+    // USUARIO (si no, el contexto nace 'suspended'): desde la consola de Edge sirve porque la página ya
+    // tuvo clics (la activación del usuario queda pegada a la página). Ej.: tras «Cargar» y play en A,
+    //   const s = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audiooutput');
+    //   await __djCue.fijarSalidaCue(s[1].deviceId, s[1].label); __djCue.fijarCue('A', true); __djCue.diag();
+    // Con la DDJ-400 (audífonos en los canales 3-4): __djCue.fijarSalidaCue(id, nombre, { canales: '3-4' }).
+    // Abrir la salida sin activar un cue (e3a): __djCue.fijarSalidaCue(id, nombre, { canales: '3-4', abrir: true }).
+    const expuestoCue = diag ? {
+      fijarSalidaCue: (deviceId, nombre, opciones) => m.fijarSalidaCue(deviceId, nombre, opciones),
+      fijarCue: (lado, activo) => m.fijarCue(lado, activo),
+      fijarVolumenCue: (v) => m.fijarVolumenCue(v),
+      fijarDesfaseCue: (ms) => m.fijarDesfaseCue(ms),
+      cue: () => m.cue(),
+      diag: () => m.diagCue(),
+    } : null;
+    if (expuestoCue) window.__djCue = expuestoCue;
+    setVersion((v) => v + 1);
+    const controles = controlesRef.current;
+    return () => {
+      quitar();
+      cancelAnimationFrame(cuadro);
+      for (const lado of LADOS) { controles[lado]?.abort(); controles[lado] = null; }
+      m.cerrar();          // también cierra la conexión MIDI (alCerrar)
+      conexion.cerrar();   // idempotente
+      if (expuesto && window.__djMidi === expuesto) delete window.__djMidi;
+      if (expuestoCue && window.__djCue === expuestoCue) delete window.__djCue;
+      if (motorRef.current === m) motorRef.current = null;
+      if (midiRef.current === conexion) midiRef.current = null;
+    };
+  }, [diag]);
+  useLayoutEffect(() => { pendienteRef.current = false; });
+  const conectarMidi = useCallback(() => { midiRef.current?.conectar(); }, []);
+
+  const [ui, setUi] = useState({ A: DECK_VACIO, B: DECK_VACIO });
+  const ponerUi = useCallback((lado, cambios) => setUi((u) => ({ ...u, [lado]: { ...u[lado], ...cambios } })), []);
+
+  const cargar = useCallback(async (lado, pista, { forzar = false } = {}) => {
+    // El contexto se crea ANTES de revisar la pista, dentro del clic (el gesto que Chrome pide): así
+    // antesDeBajar estima la memoria con su sampleRate REAL (decodeAudioData remuestrea a esa tasa).
+    // Consecuencia: el primer clic en «A»/«B» crea el AudioContext aunque la pista se rechace (y, desde e4a,
+    // abre la salida de cue restaurada aunque la pista se rechace).
+    const m = motorRef.current;
+    const contexto = m?.asegurarContexto();
+    if (!contexto) return;
+    // Sub-paso e4a: la salida de audífonos restaurada (elegida sin contexto) se abre en este mismo clic, así un error
+    // de la salida se ve al cargar y no al primer Cue en plena mezcla. Sin salida pendiente no hace nada; no espera.
+    m.abrirSalidaCue();
+    const pre = antesDeBajar(pista, { tasa: contexto.sampleRate });
+    if (!pre.ok) { ponerUi(lado, { aviso: pre.error.mensaje, confirmar: null }); return; }
+    if (pre.aviso && !forzar) { ponerUi(lado, { aviso: pre.aviso, confirmar: pista }); return; }
+    controlesRef.current[lado]?.abort();
+    const ctrl = new AbortController();
+    controlesRef.current[lado] = ctrl;
+    ponerUi(lado, { cargando: { pista, pct: null }, aviso: null, confirmar: null });
+    let ultimoPct = -1;
+    const r = await cargarPista(pista, {
+      contexto, token: tokenRef.current, signal: ctrl.signal,
+      onProgreso: ({ recibidos, total }) => {
+        const pct = total ? Math.floor((recibidos / total) * 100) : null;
+        if (pct === ultimoPct) return;
+        ultimoPct = pct;
+        ponerUi(lado, { cargando: { pista, pct } });
+      },
+    });
+    if (ctrl.signal.aborted || controlesRef.current[lado] !== ctrl) return;   // otra carga o desmontaje
+    controlesRef.current[lado] = null;
+    // Si falla, el deck queda EXACTAMENTE como estaba (lo cargado antes sigue ahí): sólo sale el aviso.
+    if (!r.ok) { ponerUi(lado, { cargando: null, aviso: r.error.mensaje }); return; }
+    m.decks[lado].cargarBuffer(r.buffer, { pista, registro: r.registro });
+    ponerUi(lado, { cargando: null, aviso: null });
+  }, [ponerUi]);
+
+  const cancelarAviso = useCallback((lado) => ponerUi(lado, { aviso: null, confirmar: null }), [ponerUi]);
+  // Sub-paso e3b: el botón «Cue» de un deck. Dentro del clic (el primer cue puede crear el contexto de cue).
+  const alternarCue = useCallback((lado) => {
+    const m = motorRef.current;
+    if (m && m.fijarCue(lado, !m.cue().activo[lado])) refrescar();
+  }, [refrescar]);
+
+  // Tiempo de los decks: un rAF mientras la consola está montada, escribiendo sólo si cambió.
+  const vistasRef = useRef({ A: null, B: null });   // { tiempo, rango, arrastrando, ultimo, ultimoTxt }
+  useEffect(() => {
+    let id = 0;
+    const paso = () => {
+      const m = motorRef.current;
+      for (const lado of LADOS) {
+        const v = vistasRef.current[lado];
+        if (!m || !v?.tiempo || !v.rango) continue;
+        const pos = m.decks[lado].posicion();
+        const txt = mmss(pos);
+        if (txt !== v.ultimoTxt) { v.tiempo.textContent = txt; v.ultimoTxt = txt; }
+        if (!v.arrastrando && pos !== v.ultimo) { v.rango.value = String(pos); v.ultimo = pos; }
+      }
+      id = requestAnimationFrame(paso);
+    };
+    id = requestAnimationFrame(paso);
+    return () => cancelAnimationFrame(id);
+  }, []);
+
+  const motor = motorRef.current;
+  const cue = motor?.cue() ?? null;
+  const [cueFalta, setCueFalta] = useState(null);   // e4b: el nombre visible de la salida que falta (CueDj, alFaltar)
+  return (
+    <>
+      <div className="dj-decks">
+        {LADOS.map((lado) => (
+          <Deck key={lado} lado={lado} deck={motor?.decks[lado] ?? null} estado={motor?.decks[lado].estado() ?? null}
+            ui={ui[lado]} vistas={vistasRef.current} onCargar={cargar} onCancelar={cancelarAviso}
+            cueActivo={!!cue?.activo[lado]} cueEstado={cue?.estado ?? null} cueFalta={cueFalta} onCue={alternarCue} Insignia={Insignia} />
+        ))}
+      </div>
+      <MezclaDj motor={motor} refrescar={refrescar} midi={midi} onConectarMidi={conectarMidi} />
+      <CueDj motor={motor} refrescar={refrescar} alFaltar={setCueFalta} />
+      <BibliotecaDj onCargar={cargar} listar={listar} suscribir={suscribir} Insignia={Insignia} />
+    </>
+  );
+}
+
+function Deck({ lado, deck, estado, ui, vistas, onCargar, onCancelar, cueActivo, cueEstado, cueFalta, onCue, Insignia }) {
+  const cargado = !!estado?.cargado;
+  const pista = estado?.meta?.pista ?? null;
+  const registro = estado?.meta?.registro ?? null;
+  const duracion = estado?.duracion ?? 0;
+  const sonando = !!estado?.sonando;
+
+  // Refs por callback: el rAF de la consola escribe en estos nodos.
+  const vista = (vistas[lado] ??= { tiempo: null, rango: null, arrastrando: false, ultimo: null, ultimoTxt: null });
+  const refTiempo = useCallback((el) => { vista.tiempo = el; vista.ultimoTxt = null; }, [vista]);
+  const refRango = useCallback((el) => { vista.rango = el; vista.ultimo = null; }, [vista]);
+
+  // Barra de posición: arrastrando con el puntero sólo se mueve el número; el seek va al soltar (si
+  // no, cada píxel recrearía la fuente). Con el teclado (flechas) el seek es inmediato.
+  const alMover = (e) => {
+    const v = Number(e.target.value);
+    if (vista.arrastrando) { if (vista.tiempo) vista.tiempo.textContent = mmss(v); return; }
+    deck?.seek(v);
+  };
+  // El fin del arrastre se escucha en window: el puntero puede soltarse fuera de la barra.
+  const alApretar = (e) => {
+    const el = e.currentTarget;
+    vista.arrastrando = true;
+    const fin = () => {
+      window.removeEventListener('pointerup', fin);
+      window.removeEventListener('pointercancel', fin);
+      if (!vista.arrastrando) return;
+      vista.arrastrando = false;
+      deck?.seek(Number(el.value));
+    };
+    window.addEventListener('pointerup', fin);
+    window.addEventListener('pointercancel', fin);
+  };
+
+  const textoEstado = ui.cargando
+    ? `Cargando${ui.cargando.pct != null ? ` ${ui.cargando.pct} %` : '…'}`
+    : !cargado ? 'Vacío' : sonando ? 'Sonando' : 'En pausa';
+  const dataEstado = ui.cargando ? 'cargando' : !cargado ? 'vacio' : sonando ? 'sonando' : 'pausa';
+  // Sub-paso e3b: el botón «Cue» (estadoBotonCue) y la nota del límite de V1 (sin fuente de cue en pausa). e4b: con el
+  // botón deshabilitado, el motivo en lugar de la nota (una sola línea bajo los controles).
+  const botonCue = estadoBotonCue(cueEstado, cueFalta);
+  const notaCue = botonCue.habilitado ? textoNotaCue({ activo: cueActivo, cargado, sonando }) : null;
+  const idMotivo = `dj-deck-cue-motivo-${lado}`;
+
+  return (
+    <section className={`dj-deck dj-deck--${lado.toLowerCase()}`} data-lado={lado} data-estado={dataEstado} data-cue={cueActivo ? '1' : '0'} aria-label={`Deck ${lado}`}>
+      <div className="dj-deck-cabeza">
+        <span className="dj-deck-lado" aria-hidden="true">{lado}</span>
+        <div className="dj-deck-pista">
+          <div className="dj-deck-titulo">{pista ? pista.title : 'Sin pista'}</div>
+          <div className="dj-deck-artista">{pista ? (pista.artist ?? '') : 'Carga una canción con el botón ' + lado}</div>
+        </div>
+        {pista && Insignia && <Insignia track={pista} />}
+      </div>
+
+      <div className="dj-deck-tiempos">
+        <span className="dj-deck-transcurrido" ref={refTiempo}>0:00</span>
+        <span className="dj-deck-duracion">{mmss(duracion)}</span>
+      </div>
+      <input
+        type="range" className="dj-deck-seek" ref={refRango}
+        min="0" max={cargado ? duracion : 0} step="any" defaultValue="0"
+        disabled={!cargado} aria-label={`Posición del deck ${lado}`}
+        onPointerDown={alApretar}
+        onChange={alMover}
+      />
+
+      <div className="dj-deck-controles">
+        <button type="button" className="dj-btn dj-play" disabled={!cargado}
+          aria-label={`${sonando ? 'Pausar' : 'Reproducir'} el deck ${lado}`}
+          onClick={() => (sonando ? deck?.pausa() : deck?.play())}>
+          {sonando ? 'Pausa' : 'Play'}
+        </button>
+        <button type="button" className="dj-btn dj-inicio" disabled={!cargado}
+          aria-label={`Volver al inicio del deck ${lado}`} onClick={() => deck?.alInicio()}>
+          Al inicio
+        </button>
+        <button type="button" className="dj-btn dj-cue-btn" aria-pressed={cueActivo} disabled={!botonCue.habilitado}
+          aria-describedby={botonCue.motivo ? idMotivo : undefined}
+          aria-label={`Cue del deck ${lado}`} title={botonCue.titulo ?? `Preescuchar el deck ${lado} en los audífonos`}
+          onClick={() => onCue(lado)}>
+          Cue
+        </button>
+        <span className="dj-deck-estado">{textoEstado}</span>
+      </div>
+      {notaCue && <p className="dj-deck-cue-nota" role="status">{notaCue}</p>}
+      {botonCue.motivo && <p className="dj-deck-cue-motivo" id={idMotivo}>{botonCue.motivo}</p>}
+
+      {registro && (
+        <p className="dj-deck-registro"
+          data-bytes={registro.bytes} data-ms-bajada={registro.msBajada} data-ms-decodificacion={registro.msDecodificacion}
+          data-duracion={registro.duracion} data-sample-rate={registro.sampleRate} data-canales={registro.canales}
+          data-memoria={registro.memoriaBytes}>
+          Bajada {registro.msBajada} ms · decodificación {registro.msDecodificacion} ms · {khz(registro.sampleRate)} ·{' '}
+          {registro.canales === 1 ? '1 canal' : `${registro.canales} canales`} · {mbTexto(registro.memoriaBytes)} en memoria
+        </p>
+      )}
+
+      {ui.aviso && (
+        <div className="dj-deck-aviso" role="alert">
+          <p>{ui.aviso}</p>
+          {ui.confirmar ? (
+            <div className="dj-deck-aviso-acciones">
+              <button type="button" className="dj-btn dj-confirmar" onClick={() => onCargar(lado, ui.confirmar, { forzar: true })}>Cargar igual</button>
+              <button type="button" className="dj-btn dj-cancelar" onClick={() => onCancelar(lado)}>Cancelar</button>
+            </div>
+          ) : (
+            <button type="button" className="dj-btn dj-cancelar" onClick={() => onCancelar(lado)}>Cerrar</button>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
+
+// ── Mezcla: volumen A y B, crossfader y filtro ───────────────────────────────────────────────────
+// Los valores se leen del motor en cada render (la consola se re-renderiza con sus avisos, agrupados por
+// cuadro; con el ratón, al momento) y se cambian con sus setters, que llevan cada valor a su AudioParam
+// con una rampa. El DDJ-400 llama a los mismos setters desde midi.js. Antes del primer «Cargar» no
+// hay AudioContext: el setter sólo guarda el valor. Doble clic vuelve al valor por defecto.
+
+const hzTexto = (hz) => (hz >= 1000 ? `${String(Math.round(hz / 100) / 10).replace('.', ',')} kHz` : `${Math.round(hz)} Hz`);
+function textoFiltro(f) {
+  const fr = filtroFrecuencias(f);
+  if (fr.lp < LP_NEUTRA) return `${num(f)} · paso bajo ${hzTexto(fr.lp)}`;
+  if (fr.hp > HP_NEUTRA) return `+${num(f)} · paso alto ${hzTexto(fr.hp)}`;
+  return `${num(f)} · plano`;
+}
+
+// Estado de la conexión MIDI → texto corto. El botón sólo sale cuando hace falta un clic.
+const TEXTO_MIDI = {
+  'sin-soporte': 'Este navegador no tiene Web MIDI',
+  inactivo: '',
+  pidiendo: 'Pidiendo permiso de MIDI…',
+  denegado: 'Permiso de MIDI denegado',
+  error: 'No se pudo abrir MIDI',
+  esperando: 'Esperando el DDJ-400…',
+  desconectado: 'DDJ-400 desconectado',
+};
+const CON_BOTON = new Set(['inactivo', 'denegado', 'error']);
+
+function MezclaDj({ motor, refrescar, midi, onConectarMidi }) {
+  const m = motor?.mezcla() ?? MEZCLA_INICIAL;
+  // Con el ratón: el setter y el render en el MISMO evento (ver la cabecera: el <input> es controlado).
+  const con = (fijar) => (v) => { if (motor && fijar(motor, v)) refrescar(); };
+  const textoMidi = midi.estado === 'conectado' ? `Conectado: ${midi.nombre}` : TEXTO_MIDI[midi.estado] ?? '';
+  return (
+    <section className="dj-mezcla" aria-label="Mezcla">
+      <div className="dj-mezcla-cabeza">
+        <h2 className="dj-mezcla-titulo">Mezcla</h2>
+        <div className="dj-midi" data-estado={midi.estado}>
+          {CON_BOTON.has(midi.estado) && (
+            <button type="button" className="dj-btn dj-midi-conectar" onClick={onConectarMidi}>Conectar DDJ-400</button>
+          )}
+          {textoMidi && <span className="dj-midi-estado" role="status">{textoMidi}</span>}
+        </div>
+      </div>
+      <div className="dj-mezcla-controles">
+        <ControlDj clase="dj-vol-a" etiqueta="Volumen A" min={0} max={1} valor={m.volumen.A} porDefecto={1}
+          texto={num(m.volumen.A)} onCambio={con((mo, v) => mo.fijarVolumen('A', v))} />
+        <ControlDj clase="dj-vol-b" etiqueta="Volumen B" min={0} max={1} valor={m.volumen.B} porDefecto={1}
+          texto={num(m.volumen.B)} onCambio={con((mo, v) => mo.fijarVolumen('B', v))} />
+        <ControlDj clase="dj-crossfader" etiqueta="Crossfader" min={0} max={1} valor={m.crossfader} porDefecto={0.5}
+          texto={num(m.crossfader)} extremos={['A', 'B']} onCambio={con((mo, v) => mo.fijarCrossfader(v))} />
+        <ControlDj clase="dj-filtro" etiqueta="Filtro" min={-1} max={1} valor={m.filtro} porDefecto={0}
+          texto={textoFiltro(m.filtro)} extremos={['Paso bajo', 'Paso alto']} onCambio={con((mo, v) => mo.fijarFiltro(v))} />
+      </div>
+    </section>
+  );
+}

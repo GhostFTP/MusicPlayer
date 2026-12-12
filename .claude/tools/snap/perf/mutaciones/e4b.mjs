@@ -12,7 +12,7 @@ export const mutaciones = [
     que: "sin renglón de motivo bajo el deck",
     cambios: [
       {
-        archivo: "music-client/src/dj/DjPage.jsx",
+        archivo: "music-client/src/djrev/ConsolaDj.jsx",
         ancla: "      {botonCue.motivo && <p className=\"dj-deck-cue-motivo\" id={idMotivo}>{botonCue.motivo}</p>}\n",
         reemplazo: "",
       },
@@ -24,7 +24,7 @@ export const mutaciones = [
     que: "sin aria-describedby en el botón Cue",
     cambios: [
       {
-        archivo: "music-client/src/dj/DjPage.jsx",
+        archivo: "music-client/src/djrev/ConsolaDj.jsx",
         ancla: "          aria-describedby={botonCue.motivo ? idMotivo : undefined}\n",
         reemplazo: "",
       },
@@ -120,9 +120,9 @@ export const mutaciones = [
     que: "la página no pasa la salida que falta al deck (cueFalta=null): sin motivo «conecta X»",
     cambios: [
       {
-        archivo: "music-client/src/dj/DjPage.jsx",
-        ancla: "            cueActivo={!!cue?.activo[lado]} cueEstado={cue?.estado ?? null} cueFalta={cueFalta} onCue={alternarCue} />\n",
-        reemplazo: "            cueActivo={!!cue?.activo[lado]} cueEstado={cue?.estado ?? null} cueFalta={null} onCue={alternarCue} />\n",
+        archivo: "music-client/src/djrev/ConsolaDj.jsx",
+        ancla: "            cueActivo={!!cue?.activo[lado]} cueEstado={cue?.estado ?? null} cueFalta={cueFalta} onCue={alternarCue} Insignia={Insignia} />\n",
+        reemplazo: "            cueActivo={!!cue?.activo[lado]} cueEstado={cue?.estado ?? null} cueFalta={null} onCue={alternarCue} Insignia={Insignia} />\n",
       },
     ],
     esperados: ["cr13_motivo_visible_con_cue_deshabilitado"],
