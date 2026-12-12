@@ -23,7 +23,7 @@
 // ALMACEN: localStorage con las claves logicas de DJRev traducidas. 'cue' se sigue guardando en 'djCue' (la clave de
 // siempre: la salida de audifonos que ya guardo Oscar se sigue leyendo); cualquier clave nueva va a
 // 'djrev:sonorarev:<clave>'.
-import { crearAlmacen } from '../djrev/proveedor.js';
+// (0c3) Sin imports de djrev/: el almacen de localStorage es del anfitrion (crearAlmacenLocal, al final del archivo).
 
 const fallo = (tipo, mensaje, status) => ({ ok: false, error: status === undefined ? { tipo, mensaje } : { tipo, mensaje, status } });
 const CANCELADA = Object.freeze({ ok: false, error: Object.freeze({ tipo: 'cancelada', mensaje: 'Se canceló la carga.' }) });
@@ -134,7 +134,7 @@ export const CLAVES_GUARDADAS = Object.freeze({ cue: 'djCue' });
 export const PREFIJO_CLAVES = 'djrev:sonorarev:';
 export const claveReal = (clave) => (Object.prototype.hasOwnProperty.call(CLAVES_GUARDADAS, clave) ? CLAVES_GUARDADAS[clave] : PREFIJO_CLAVES + clave);
 export function crearAlmacenSonoraRev(obtener = () => globalThis.localStorage) {
-  const base = crearAlmacen(obtener);
+  const base = crearAlmacenLocal(obtener);
   return {
     leer: (clave) => base.leer(claveReal(clave)),
     escribir: (clave, valor) => base.escribir(claveReal(clave), valor),
@@ -154,5 +154,46 @@ export function crearProveedorSonoraRev({ obtenerToken, listar, suscribir, insig
     bajar: crearBajarSonoraRev({ obtenerToken }),
     almacen: crearAlmacenSonoraRev(obtenerStorage),
     anfitrion: { alActivar, alDesactivar, insignia },
+  };
+}
+
+// El almacen de localStorage de SonoraRev (0c3): COPIA de crearAlmacen de djrev/motor/cue.js, sin cambiar la conducta
+// (dj-unit lo compara caso por caso con el de djrev). Es copia y no import porque src/dj/ solo importa djrev/index.js,
+// y ese indice trae el componente (JSX), que node no carga: dj-unit importa este archivo con node.
+// leer(clave) -> string | null, escribir(clave, valor) y borrar(clave) -> true | false. NUNCA lanza: ni al obtener el
+// storage (con las cookies del sitio bloqueadas, leer window.localStorage lanza SecurityError), ni en getItem, ni en
+// setItem (QuotaExceededError con el almacenamiento lleno: la escritura se pierde en silencio).
+export function crearAlmacenLocal(obtener) {
+  const storage = () => {
+    try {
+      const s = obtener();
+      return s && typeof s.getItem === 'function' && typeof s.setItem === 'function' ? s : null;
+    } catch { return null; }
+  };
+  return {
+    leer(clave) {
+      try {
+        const s = storage();
+        if (!s) return null;
+        const v = s.getItem(clave);
+        return typeof v === 'string' ? v : null;
+      } catch { return null; }
+    },
+    escribir(clave, valor) {
+      try {
+        const s = storage();
+        if (!s) return false;
+        s.setItem(clave, valor);
+        return true;
+      } catch { return false; }
+    },
+    borrar(clave) {
+      try {
+        const s = storage();
+        if (!s || typeof s.removeItem !== 'function') return false;
+        s.removeItem(clave);
+        return true;
+      } catch { return false; }
+    },
   };
 }

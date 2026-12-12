@@ -18,7 +18,7 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..
 const desde = (p) => import(pathToFileURL(join(ROOT, p)).href);
 const { potenciaIgual, filtroBipolar, ZONA_MUERTA, PASO_BAJO, PASO_ALTO, gananciaVolumen, filtroFrecuencias, LP_NEUTRA, HP_NEUTRA } = await desde('music-client/src/djrev/motor/mezcla.js');
 const { antesDeBajar, cargarPista, MAX_SEG, MEMORIA_AVISO_B, TASA_PEOR_CASO } = await desde('music-client/src/djrev/motor/carga.js');
-const { clasificarRespuesta, crearBajarSonoraRev, aPistaDj, aPistasDj, crearAlmacenSonoraRev, claveReal, crearProveedorSonoraRev, CLAVES_GUARDADAS, PREFIJO_CLAVES } = await desde('music-client/src/dj/proveedorSonoraRev.js');
+const { clasificarRespuesta, crearBajarSonoraRev, aPistaDj, aPistasDj, crearAlmacenSonoraRev, claveReal, crearProveedorSonoraRev, CLAVES_GUARDADAS, PREFIJO_CLAVES, crearAlmacenLocal } = await desde('music-client/src/dj/proveedorSonoraRev.js');
 const { validarProveedor, almacenSeguro, llamarGancho } = await desde('music-client/src/djrev/proveedor.js');
 const { crearMotor, TASA_DJ, TAU, Q_FILTRO, GUARDA_CUE } = await desde('music-client/src/djrev/motor/motor.js');
 const { interpretar, crearCombinador, crearDeduplicador, valorParaMotor, aplicar, crearColector, crearConexionMidi, MAPA_DDJ400 } = await desde('music-client/src/djrev/motor/midi.js');
@@ -2125,6 +2125,123 @@ const motorFalso = (log = []) => ({
     noExiste: c(404, 'text/plain')?.mensaje, http: c(502, 'audio/flac')?.mensaje, sinToken: sinTok.error?.mensaje, red: red.error?.mensaje, corte: corte.error?.mensaje, cancelada: cancel.error?.mensaje };
   ok('prov_bajar_mismos_avisos_que_0c1', mismo(vistosAv, AV) && sinTok.error.tipo === 'sesion' && red.error.tipo === 'red' && corte.error.tipo === 'red' && cancel.error.tipo === 'cancelada',
     { distintos: Object.keys(AV).filter((k) => vistosAv[k] !== AV[k]).map((k) => ({ k, visto: vistosAv[k] })) });
+}
+
+// -- DJ-V2 0c3: GUARDA DE FRONTERA de DJRev (frontera-djrev.mjs; falla cerrada) --
+// djrev/ solo importa djrev/ (o react / react-dom) y no nombra nada del anfitrion ni hace red propia; en music-client/src
+// nadie fuera de src/dj/ importa djrev/ y src/dj/ solo importa djrev/index.js. Los controles prueban que lo que no se
+// puede leer o clasificar es FALLA, con archivos falsos en memoria.
+{
+  const { cargarEsbuild, revisarDjrev, revisarInversa, MINIMO_DJREV } = await import('./frontera-djrev.mjs');
+  const { sep } = await import('node:path');
+  let esb = null; let errEsb = null;
+  try { esb = await cargarEsbuild(ROOT); } catch (e) { errEsb = String(e?.message ?? e).split('\n')[0]; }
+  const NO_CADENA = (f) => f.regla !== 'cadena-prohibida' && f.regla !== 'excepcion-sin-uso';
+  let d = null; let inv = null; let lanzo = null;
+  try { d = revisarDjrev({ raiz: ROOT, esb }); inv = revisarInversa({ raiz: ROOT, esb }); } catch (e) { lanzo = String(e?.message ?? e).split('\n')[0]; }
+  ok('frontera_djrev_imports_dentro_o_lista_blanca', !lanzo && !errEsb && d.archivos >= MINIMO_DJREV && d.specs >= 30 && d.fallas.filter(NO_CADENA).length === 0,
+    { errEsb, lanzo, archivos: d?.archivos, specs: d?.specs, fallas: d?.fallas.filter(NO_CADENA) });
+  ok('frontera_djrev_sin_cadenas_del_anfitrion', !lanzo && !errEsb && d.archivos >= MINIMO_DJREV && d.fallas.filter((f) => !NO_CADENA(f)).length === 0,
+    { errEsb, lanzo, fallas: d?.fallas.filter((f) => !NO_CADENA(f)) });
+  const inversaOtras = inv?.fallas.filter((f) => f.regla !== 'dj-salta-el-indice') ?? null;
+  ok('frontera_inversa_fuera_de_dj_nadie_importa_djrev', !lanzo && !errEsb && inv.archivos >= 50 && inversaOtras.length === 0,
+    { lanzo, archivos: inv?.archivos, fallas: inversaOtras });
+  const hacia = inv?.haciaDjrev ?? [];
+  ok('frontera_inversa_dj_solo_el_indice', !lanzo && !errEsb && inv.fallas.every((f) => f.regla !== 'dj-salta-el-indice')
+    && JSON.stringify(hacia) === JSON.stringify([{ archivo: 'music-client/src/dj/DjPage.jsx', destino: 'music-client/src/djrev/index.js' }]),
+  { lanzo, haciaDjrev: hacia, fallas: inv?.fallas.filter((f) => f.regla === 'dj-salta-el-indice') });
+
+  // Controles: un arbol FALSO en memoria (raiz C:/falso) para cada caso; cada uno tiene que dar SU regla.
+  const RF = join('C:', 'falso');
+  const fsFalso = (archivos, { ilegibles = [] } = {}) => {
+    const m = new Map(Object.entries(archivos).map(([k, v]) => [join(RF, 'music-client', 'src', k), v]));
+    return {
+      listar: (dir) => [...m.keys()].filter((k) => k.startsWith(dir + sep)),
+      leer: (f) => { if (ilegibles.some((x) => f === join(RF, 'music-client', 'src', x))) throw Object.assign(new Error('EACCES'), { code: 'EACCES' }); return m.get(f); },
+      existe: (f) => m.has(f),
+    };
+  };
+  // 16 archivos validos de relleno: el minimo pasa y cada control solo agrega su archivo.
+  const relleno = Object.fromEntries(Array.from({ length: MINIMO_DJREV }, (_, i) => [`djrev/r${i}.js`, `export const r${i} = ${i};`]));
+  const djrev = (extra, op) => (esb ? revisarDjrev({ raiz: RF, esb, fs: fsFalso({ ...relleno, ...extra }, op) }) : null);
+  const reglas = (r) => (r ? [...new Set(r.fallas.map((f) => f.regla))].sort() : ['(sin esbuild)']);
+  const CTRL = {
+    template_literal: [djrev({ 'djrev/x.js': 'const n = "midi"; export const f = () => import(`./motor/${n}.js`);' }), ['no-clasificable']],
+    import_variable: [djrev({ 'djrev/x.js': 'const p = "./r1.js"; export const f = () => import(p);' }), ['no-clasificable']],
+    import_meta_env: [djrev({ 'djrev/x.js': 'export const m = import.meta.env;' }), ['no-clasificable']],
+    require: [djrev({ 'djrev/x.js': 'const a = require("./r1.js"); export { a };' }), ['no-clasificable']],
+    utils_de_sonorarev: [djrev({ 'djrev/x.js': 'import { useListFilter } from "../utils/useListFilter.js"; export { useListFilter };', 'utils/useListFilter.js': 'export const useListFilter = 1;' }), ['fuera-de-djrev']],
+    paquete_no_blanco: [djrev({ 'djrev/x.js': 'import x from "lodash"; export { x };' }), ['fuera-de-djrev']],
+    subruta_de_react: [djrev({ 'djrev/x.js': 'import { createRoot } from "react-dom/client"; export { createRoot };' }), ['fuera-de-djrev']],
+    export_estrella_afuera: [djrev({ 'djrev/x.js': 'export * from "../context/AuthContext.jsx";', 'context/AuthContext.jsx': 'export const a = 1;' }), ['fuera-de-djrev']],
+    new_url_afuera: [djrev({ 'djrev/x.js': 'export const u = new URL("../assets/logo.png", import.meta.url);' }), ['fuera-de-djrev']],
+    no_resuelve: [djrev({ 'djrev/x.js': 'import { a } from "./no-existe.js"; export { a };' }), ['no-resuelve']],
+    ilegible: [djrev({ 'djrev/x.js': 'export const a = 1;' }, { ilegibles: ['djrev/x.js'] }), ['ilegible']],
+    no_parsea: [djrev({ 'djrev/x.js': 'export const = ;' }), ['no-parsea']],
+    extension: [djrev({ 'djrev/estilo.css': '.a{}' }), ['extension-inesperada']],
+    carpeta_vacia: [esb ? revisarDjrev({ raiz: RF, esb, fs: fsFalso({}) }) : null, ['menos-archivos-que-el-minimo']],
+    menos_del_minimo: [esb ? revisarDjrev({ raiz: RF, esb, fs: fsFalso({ 'djrev/a.js': 'export {};' }) }) : null, ['menos-archivos-que-el-minimo']],
+    sin_esbuild: [revisarDjrev({ raiz: RF, esb: null, fs: fsFalso(relleno) }), ['sin-esbuild']],
+    api: [djrev({ 'djrev/x.js': 'export const u = "/api/tracks";' }), ['cadena-prohibida']],
+    stream_en_template: [djrev({ 'djrev/x.js': 'export const u = (id) => `/stream/${id}`;' }), ['cadena-prohibida']],
+    fetch_propio: [djrev({ 'djrev/x.js': 'export const b = (u) => fetch(u);' }), ['cadena-prohibida']],
+    window_location: [djrev({ 'djrev/x.js': 'export const h = () => window.location.href;' }), ['cadena-prohibida']],
+    session_storage: [djrev({ 'djrev/x.js': 'export const s = () => sessionStorage;' }), ['cadena-prohibida']],
+    bearer: [djrev({ 'djrev/x.js': 'export const h = (t) => "Bearer " + t;' }), ['cadena-prohibida']],
+    djcue_suelto: [djrev({ 'djrev/x.js': 'export const k = "djCue";' }), ['cadena-prohibida']],
+    localstorage_otro_archivo: [djrev({ 'djrev/x.js': 'export const s = () => globalThis.localStorage;' }), ['cadena-prohibida']],
+    localstorage_dos_en_cue: [djrev({ 'djrev/motor/cue.js': 'export function crearAlmacen(obtener = () => globalThis.localStorage) { return obtener; }\nexport const otra = () => localStorage;' }), ['cadena-prohibida']],
+    excepcion_sin_uso: [djrev({ 'djrev/motor/cue.js': 'export function crearAlmacen(obtener) { return obtener; }' }), ['excepcion-sin-uso']],
+    // Lo que SI pasa: la excepcion exacta, __djCue, comentarios (no son codigo), react, react-dom, export from interno,
+    // import() y new URL con literal adentro.
+    validos: [djrev({
+      'djrev/motor/cue.js': '// localStorage, /api/, fetch( en un comentario no es codigo\nexport function crearAlmacen(obtener = () => globalThis.localStorage) { return obtener; }',
+      'djrev/x.js': 'import { useState } from "react"; import { flushSync } from "react-dom"; export { r1 } from "./r1.js"; export * from "./r2.js";\n'
+        + '/* window.location */ export const a = () => import("./r3.js"); export const u = new URL("./r4.js", import.meta.url); export const g = () => { window.__djCue = 1; }; export { useState, flushSync };',
+    }), []],
+  };
+  const malos = Object.entries(CTRL).filter(([, [r, esperado]]) => JSON.stringify(reglas(r)) !== JSON.stringify(esperado)).map(([k, [r, esperado]]) => ({ k, esperado, visto: reglas(r), fallas: r?.fallas }));
+  ok('frontera_controles_djrev_falla_cerrada', !!esb && malos.length === 0, { controles: Object.keys(CTRL).length, malos });
+
+  const inversa = (archivos, op) => (esb ? revisarInversa({ raiz: RF, esb, fs: fsFalso(archivos, op) }) : null);
+  const base = { 'djrev/index.js': 'export const x = 1;', 'djrev/motor/motor.js': 'export const m = 1;', 'App.jsx': 'export default 1;' };
+  const CTRL_I = {
+    componente_importa_djrev: [inversa({ ...base, 'components/X.jsx': 'import { x } from "../djrev/index.js"; export { x };' }), ['importa-djrev-fuera-de-dj']],
+    dinamico_a_djrev: [inversa({ ...base, 'components/X.jsx': 'export const f = () => import("../djrev/index.js");' }), ['importa-djrev-fuera-de-dj']],
+    dj_salta_el_indice: [inversa({ ...base, 'dj/DjPage.jsx': 'import { m } from "../djrev/motor/motor.js"; export { m };' }), ['dj-salta-el-indice']],
+    dj_a_la_carpeta: [inversa({ ...base, 'dj/DjPage.jsx': 'import x from "../djrev"; export { x };' }), ['dj-salta-el-indice']],
+    template_en_la_app: [inversa({ ...base, 'components/X.jsx': 'const n = "index"; export const f = () => import(`../djrev/${n}.js`);' }), ['no-clasificable']],
+    ilegible: [inversa({ ...base, 'components/X.jsx': 'export {};' }, { ilegibles: ['components/X.jsx'] }), ['ilegible']],
+    sin_esbuild: [revisarInversa({ raiz: RF, esb: null, fs: fsFalso(base) }), ['sin-esbuild']],
+    vacia: [inversa({ 'djrev/index.js': 'export {};' }), ['menos-archivos-que-el-minimo']],
+    validos: [inversa({ ...base, 'dj/DjPage.jsx': 'import { x } from "../djrev/index.js"; import React from "react"; export { x, React };', 'components/Y.jsx': 'export const f = () => import("../dj/DjPage.jsx");' }), []],
+  };
+  const malosI = Object.entries(CTRL_I).filter(([, [r, esperado]]) => JSON.stringify(reglas(r)) !== JSON.stringify(esperado)).map(([k, [r, esperado]]) => ({ k, esperado, visto: reglas(r), fallas: r?.fallas }));
+  ok('frontera_controles_inversa_falla_cerrada', !!esb && malosI.length === 0, { controles: Object.keys(CTRL_I).length, malos: malosI });
+}
+
+// 0c3: el almacen de localStorage de SonoraRev es una COPIA (src/dj/ ya no importa djrev/proveedor.js): tiene que portarse
+// igual que crearAlmacen de djrev en cada caso que no lanza, incluido borrar.
+{
+  const lanza = (name) => () => { throw Object.assign(new Error(name), { name }); };
+  const storages = {
+    getterLanza: lanza('SecurityError'), sinStorage: () => undefined, noEsStorage: () => ({ getItem: 1 }),
+    getItemLanza: () => ({ getItem: lanza('SecurityError'), setItem: () => {}, removeItem: lanza('SecurityError') }),
+    setItemLanza: () => ({ getItem: () => 'x', setItem: lanza('QuotaExceededError') }),
+    noEsTexto: () => ({ getItem: () => 42, setItem: () => {}, removeItem: () => {} }),
+  };
+  const correr = (crear) => {
+    const out = {};
+    for (const [k, obt] of Object.entries(storages)) { const a = crear(obt); out[k] = [a.leer('cue'), a.escribir('cue', 'v'), a.borrar('cue')]; }
+    const mapa = new Map();
+    const a = crear(() => ({ getItem: (k) => (mapa.has(k) ? mapa.get(k) : null), setItem: (k, v) => { mapa.set(k, String(v)); }, removeItem: (k) => { mapa.delete(k); } }));
+    out.bueno = [a.escribir('djCue', '{"v":1}'), a.leer('djCue'), a.borrar('djCue'), a.leer('djCue'), [...mapa.keys()]];
+    return out;
+  };
+  let lanzo = null; let local = null; let djr = null;
+  try { local = correr(crearAlmacenLocal); djr = correr(crearAlmacen); } catch (e) { lanzo = String(e?.name ?? e); }
+  ok('prov_almacen_local_igual_al_de_djrev', lanzo === null && JSON.stringify(local) === JSON.stringify(djr) && local.bueno[1] === '{"v":1}' && local.bueno[3] === null,
+    { lanzo, local, djr });
 }
 
 const fails = Object.entries(R).filter(([, v]) => (typeof v === 'object' ? !v.ok : !v));
