@@ -7,13 +7,13 @@ import QualityChip from '../components/QualityChip.jsx';
 import { libraryTracks, onLibraryChange } from '../utils/viewTracks.js';
 import { useListFilter } from '../utils/useListFilter.js';
 import { useWindowedRows } from '../utils/useWindowedRows.js';
-import { crearMotor, MEZCLA_INICIAL } from './motor/motor.js';
-import { antesDeBajar, cargarPista, mbTexto } from './motor/carga.js';
-import { filtroFrecuencias, LP_NEUTRA, HP_NEUTRA } from './motor/mezcla.js';
-import { crearConexionMidi } from './motor/midi.js';
-import CueDj from './CueDj.jsx';
-import ControlDj, { num } from './ControlDj.jsx';
-import { estadoBotonCue, textoNotaCue } from './motor/cue.js';
+import { crearMotor, MEZCLA_INICIAL } from '../djrev/motor/motor.js';
+import { antesDeBajar, cargarPista, mbTexto } from '../djrev/motor/carga.js';
+import { filtroFrecuencias, LP_NEUTRA, HP_NEUTRA } from '../djrev/motor/mezcla.js';
+import { crearConexionMidi } from '../djrev/motor/midi.js';
+import CueDj from '../djrev/CueDj.jsx';
+import ControlDj, { num } from '../djrev/ControlDj.jsx';
+import { estadoBotonCue, textoNotaCue } from '../djrev/motor/cue.js';
 
 // MODO DJ (V1). Sub-paso a: la página y la CONVIVENCIA con el reproductor normal. Sub-paso b: el motor
 // de audio propio (motor/motor.js, un AudioContext con dos decks) y la carga de una pista en A o B

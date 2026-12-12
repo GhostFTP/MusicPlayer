@@ -19,9 +19,9 @@ import { fileURLToPath } from 'node:url';
 const R = fileURLToPath(new URL('../../../../', import.meta.url));   // .claude/tools/snap/perf/ → raíz del worktree
 const SKILL = process.argv[2] ? path.resolve(process.argv[2]) : path.join(R, '.claude/skills/dj-lab/SKILL.md');
 const F = {
-  'motor.js': 'music-client/src/dj/motor/motor.js', 'cue.js': 'music-client/src/dj/motor/cue.js', 'CueDj.jsx': 'music-client/src/dj/CueDj.jsx',
-  'DjPage.jsx': 'music-client/src/dj/DjPage.jsx', 'carga.js': 'music-client/src/dj/motor/carga.js', 'midi.js': 'music-client/src/dj/motor/midi.js',
-  'salidas.js': 'music-client/src/dj/motor/salidas.js',
+  'motor.js': 'music-client/src/djrev/motor/motor.js', 'cue.js': 'music-client/src/djrev/motor/cue.js', 'CueDj.jsx': 'music-client/src/djrev/CueDj.jsx',
+  'DjPage.jsx': 'music-client/src/dj/DjPage.jsx', 'carga.js': 'music-client/src/djrev/motor/carga.js', 'midi.js': 'music-client/src/djrev/motor/midi.js',
+  'salidas.js': 'music-client/src/djrev/motor/salidas.js',
   'main.jsx': 'music-client/src/main.jsx', 'dj-func.mjs': '.claude/tools/snap/perf/dj-func.mjs', 'dj-unit.mjs': '.claude/tools/snap/perf/dj-unit.mjs',
   'regresion.mjs': '.claude/tools/snap/perf/regresion.mjs', 'mutar.mjs': '.claude/tools/snap/perf/mutar.mjs', 'tablet-util.mjs': '.claude/tools/snap/perf/tablet-util.mjs',
   // h5f: la matriz visual (sección 9 de dj-lab) y lo que cita del CSS y del baseline.

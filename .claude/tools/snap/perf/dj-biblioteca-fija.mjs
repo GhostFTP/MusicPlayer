@@ -6,7 +6,7 @@
 //     una página venga LLENA. La respuesta es un ARRAY de pistas (music-server/src/api/tracks.js, res.json(rows)).
 //   · Pinta cada fila con title, artist, album, duration y el QualityChip (codec, bits_per_sample, sample_rate,
 //     bitrate, lossless); el buscador filtra por title/artist/album con foldForSearch (minúsculas y sin acentos).
-//   · «Cargar» (dj/motor/carga.js:150) baja /stream/<id>: lo sirve el WAV sintético de tablet-util.mjs:30–36 para
+//   · «Cargar» (djrev/motor/carga.js:150) baja /stream/<id>: lo sirve el WAV sintético de tablet-util.mjs:30–36 para
 //     CUALQUIER id, así que toda pista de acá se puede cargar en un deck. antesDeBajar mira duration y sample_rate:
 //     las de 96 kHz piden confirmación («Cargar igual»), por eso la matriz sólo carga pistas de 44,1 kHz.
 //

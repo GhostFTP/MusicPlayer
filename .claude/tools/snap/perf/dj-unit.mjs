@@ -1,6 +1,6 @@
 // dj-unit.mjs — unitaria del Modo DJ (sub-paso b), con node y sin navegador, como routes-unit.mjs.
-// Prueba lo PURO del motor: music-client/src/dj/motor/mezcla.js (crossfader de igual potencia y filtro
-// bipolar) y music-client/src/dj/motor/carga.js (antesDeBajar, clasificarRespuesta y cargarPista con
+// Prueba lo PURO del motor: music-client/src/djrev/motor/mezcla.js (crossfader de igual potencia y filtro
+// bipolar) y music-client/src/djrev/motor/carga.js (antesDeBajar, clasificarRespuesta y cargarPista con
 // un fetch y un decodeAudioData falsos: que nunca lance, que use Bearer y no ?token=, y el registro) y
 // motor.js con un AudioContext falso: la tasa del contexto (TASA_DJ = 44 100) y la mezcla del sub-paso c
 // (grafo, valores iniciales, rampas con TAU sin escribir .value, crossfader, filtro sin cambiar .type), y
@@ -14,17 +14,17 @@ import { join, dirname } from 'node:path';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..');
 const desde = (p) => import(pathToFileURL(join(ROOT, p)).href);
-const { potenciaIgual, filtroBipolar, ZONA_MUERTA, PASO_BAJO, PASO_ALTO, gananciaVolumen, filtroFrecuencias, LP_NEUTRA, HP_NEUTRA } = await desde('music-client/src/dj/motor/mezcla.js');
-const { antesDeBajar, clasificarRespuesta, cargarPista, MAX_SEG, MEMORIA_AVISO_B, TASA_PEOR_CASO } = await desde('music-client/src/dj/motor/carga.js');
-const { crearMotor, TASA_DJ, TAU, Q_FILTRO, GUARDA_CUE } = await desde('music-client/src/dj/motor/motor.js');
-const { interpretar, crearCombinador, crearDeduplicador, valorParaMotor, aplicar, crearColector, crearConexionMidi, MAPA_DDJ400 } = await desde('music-client/src/dj/motor/midi.js');
+const { potenciaIgual, filtroBipolar, ZONA_MUERTA, PASO_BAJO, PASO_ALTO, gananciaVolumen, filtroFrecuencias, LP_NEUTRA, HP_NEUTRA } = await desde('music-client/src/djrev/motor/mezcla.js');
+const { antesDeBajar, clasificarRespuesta, cargarPista, MAX_SEG, MEMORIA_AVISO_B, TASA_PEOR_CASO } = await desde('music-client/src/djrev/motor/carga.js');
+const { crearMotor, TASA_DJ, TAU, Q_FILTRO, GUARDA_CUE } = await desde('music-client/src/djrev/motor/motor.js');
+const { interpretar, crearCombinador, crearDeduplicador, valorParaMotor, aplicar, crearColector, crearConexionMidi, MAPA_DDJ400 } = await desde('music-client/src/djrev/motor/midi.js');
 const { recortarDesfase, volumenCue, offsetRelojes, planCue, filtrarSalidas, hayNombres, elegirGuardada, textoAviso, validarCanales, DESFASE_MAX_MS, VOLUMEN_CUE_INICIAL,
   nombresVisibles, decidirEleccion, textoListaSalidas, textoEstadoCue,
   textoCuesActivos, estadoBotonCue, textoNotaCue, textoDesfase, crearDiferido, buscarVuelta, pistaMezcladora,
   CLAVE_CUE, TOPE_SALIDAS, crearAlmacen, leerCueGuardado, serializarCue, cueVacio, recordarActual, olvidarActual, recordarDesfase, migrarId,
   desfaseGuardado, decidirRestauracion, decidirVuelta,
-  MOTIVO_CUE_SIN_SALIDA, MOTIVO_CUE_ERROR, motivoCueAusente, desfaseAlUsar } = await desde('music-client/src/dj/motor/cue.js');
-const { crearListaSalidas } = await desde('music-client/src/dj/motor/salidas.js');
+  MOTIVO_CUE_SIN_SALIDA, MOTIVO_CUE_ERROR, motivoCueAusente, desfaseAlUsar } = await desde('music-client/src/djrev/motor/cue.js');
+const { crearListaSalidas } = await desde('music-client/src/djrev/motor/salidas.js');
 
 const R = {};
 // `ok` va DESPUÉS del detalle: varios detalles son resultados { ok: false, error } y no deben pisar el veredicto.

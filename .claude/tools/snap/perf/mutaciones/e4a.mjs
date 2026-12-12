@@ -13,7 +13,7 @@ export const mutaciones = [
     que: "emparejar por nombre VISIBLE (nombresVisibles) en vez del crudo único",
     cambios: [
       {
-        archivo: "music-client/src/dj/motor/cue.js",
+        archivo: "music-client/src/djrev/motor/cue.js",
         ancla: "  const { salida, motivo } = elegirGuardada(a, Array.isArray(salidas) ? salidas : []);\n",
         reemplazo: "  const _l = Array.isArray(salidas) ? salidas : []; const _v = nombresVisibles(_l); let salida = _l.find((s) => s.id === a.id) ?? null; let motivo = salida ? 'id' : 'ausente'; if (!salida && _v.includes(a.nombre)) { salida = _l[_v.indexOf(a.nombre)]; motivo = 'nombre'; }\n",
       },
@@ -25,7 +25,7 @@ export const mutaciones = [
     que: "emparejar por la PRIMERA coincidencia de nombre (sin exigir único)",
     cambios: [
       {
-        archivo: "music-client/src/dj/motor/cue.js",
+        archivo: "music-client/src/djrev/motor/cue.js",
         ancla: "  const { salida, motivo } = elegirGuardada(a, Array.isArray(salidas) ? salidas : []);\n",
         reemplazo: "  const _l = Array.isArray(salidas) ? salidas : []; let salida = _l.find((s) => s.id === a.id) ?? null; let motivo = salida ? 'id' : 'ausente'; if (!salida) { salida = _l.find((s) => s.nombre === a.nombre) ?? null; if (salida) motivo = 'nombre'; }\n",
       },
@@ -37,7 +37,7 @@ export const mutaciones = [
     que: "deducir '3-4' de maxChannelCount de la salida al restaurar",
     cambios: [
       {
-        archivo: "music-client/src/dj/motor/cue.js",
+        archivo: "music-client/src/djrev/motor/cue.js",
         ancla: "  const canales = validarCanales(a.canales) ?? '1-2';\n",
         reemplazo: "  const canales = salida.maxChannelCount >= 4 ? '3-4' : (validarCanales(a.canales) ?? '1-2');\n",
       },
@@ -49,7 +49,7 @@ export const mutaciones = [
     que: "deducir '3-4' de un maxChannelCount guardado al leer",
     cambios: [
       {
-        archivo: "music-client/src/dj/motor/cue.js",
+        archivo: "music-client/src/djrev/motor/cue.js",
         ancla: "  const canales = base ? validarCanales(a.canales) : null;   // sin canales → '1-2'; inválidos → se descarta\n",
         reemplazo: "  const canales = base ? validarCanales(a.canales ?? (a.maxChannelCount >= 4 ? '3-4' : undefined)) : null;\n",
       },
@@ -61,7 +61,7 @@ export const mutaciones = [
     que: "restaurar el cue ENCENDIDO (fijarCue A y B al restaurar)",
     cambios: [
       {
-        archivo: "music-client/src/dj/CueDj.jsx",
+        archivo: "music-client/src/djrev/CueDj.jsx",
         ancla: "    if (d.desfaseMs !== null) motor.fijarDesfaseCue(d.desfaseMs);\n",
         reemplazo: "    if (d.desfaseMs !== null) motor.fijarDesfaseCue(d.desfaseMs);\n    motor.fijarCue('A', true); motor.fijarCue('B', true);\n",
       },
@@ -73,7 +73,7 @@ export const mutaciones = [
     que: "guardar el cue encendido (activo dentro de actual)",
     cambios: [
       {
-        archivo: "music-client/src/dj/motor/cue.js",
+        archivo: "music-client/src/djrev/motor/cue.js",
         ancla: "  return JSON.stringify({ v: VERSION_CUE, actual: normalizarActual(g?.actual), salidas: normalizarSalidas(g?.salidas) });\n",
         reemplazo: "  return JSON.stringify({ v: VERSION_CUE, actual: normalizarActual(g?.actual) && { ...normalizarActual(g?.actual), activo: g?.actual?.activo ?? { A: false, B: false } }, salidas: normalizarSalidas(g?.salidas) });\n",
       },
@@ -85,12 +85,12 @@ export const mutaciones = [
     que: "quitar los try/catch del almacén",
     cambios: [
       {
-        archivo: "music-client/src/dj/motor/cue.js",
+        archivo: "music-client/src/djrev/motor/cue.js",
         ancla: "  return {\n    leer(clave) {\n      try {\n        const s = storage();\n        if (!s) return null;\n        const v = s.getItem(clave);\n        return typeof v === 'string' ? v : null;\n      } catch { return null; }\n    },\n    escribir(clave, valor) {\n      try {\n        const s = storage();\n        if (!s) return false;\n        s.setItem(clave, valor);\n        return true;\n      } catch { return false; }\n    },\n  };\n",
         reemplazo: "  return {\n    leer(clave) { const s = storage(); if (!s) return null; const v = s.getItem(clave); return typeof v === 'string' ? v : null; },\n    escribir(clave, valor) { const s = storage(); if (!s) return false; s.setItem(clave, valor); return true; },\n  };\n",
       },
       {
-        archivo: "music-client/src/dj/motor/cue.js",
+        archivo: "music-client/src/djrev/motor/cue.js",
         ancla: "  const storage = () => {\n    try {\n      const s = obtener();\n      return s && typeof s.getItem === 'function' && typeof s.setItem === 'function' ? s : null;\n    } catch { return null; }\n  };\n",
         reemplazo: "  const storage = () => { const s = obtener(); return s && typeof s.getItem === 'function' && typeof s.setItem === 'function' ? s : null; };\n",
       },
@@ -102,7 +102,7 @@ export const mutaciones = [
     que: "abrir:true al restaurar (al montar)",
     cambios: [
       {
-        archivo: "music-client/src/dj/CueDj.jsx",
+        archivo: "music-client/src/djrev/CueDj.jsx",
         ancla: "    motor.fijarSalidaCue(d.salida.id, visible, { canales: d.canales });\n",
         reemplazo: "    motor.fijarSalidaCue(d.salida.id, visible, { canales: d.canales, abrir: true });\n",
       },
@@ -114,7 +114,7 @@ export const mutaciones = [
     que: "aplicar el id guardado sin emparejar ni esperar el permiso",
     cambios: [
       {
-        archivo: "music-client/src/dj/CueDj.jsx",
+        archivo: "music-client/src/djrev/CueDj.jsx",
         ancla: "    if (lista.estado !== 'lista' && lista.estado !== 'vacia') return;   // sin nombres: espera al botón de permiso\n",
         reemplazo: "    { const g0 = leerGuardado(); if (g0?.actual) { restauradoRef.current = motor; motor.fijarSalidaCue(g0.actual.id, g0.actual.nombre, { canales: g0.actual.canales }); refrescarRef.current?.(); return; } }\n    if (lista.estado !== 'lista' && lista.estado !== 'vacia') return;   // sin nombres: espera al botón de permiso\n",
       },
@@ -126,7 +126,7 @@ export const mutaciones = [
     que: "saltarse la confirmación de esMaster con 1-2",
     cambios: [
       {
-        archivo: "music-client/src/dj/motor/cue.js",
+        archivo: "music-client/src/djrev/motor/cue.js",
         ancla: "  const accion = decidirEleccion(salida, canales) === 'confirmar-misma-salida' ? 'confirmar' : 'restaurar';\n",
         reemplazo: "  const accion = 'restaurar';\n",
       },
@@ -138,7 +138,7 @@ export const mutaciones = [
     que: "borrar lo guardado cuando no empareja (ausente)",
     cambios: [
       {
-        archivo: "music-client/src/dj/CueDj.jsx",
+        archivo: "music-client/src/djrev/CueDj.jsx",
         ancla: "      if (d.accion === 'ausente') ponerFalta({ ...g.actual, tipo: 'guardada', visible: g.actual.nombre });   // no está: su nombre crudo es el visible\n",
         reemplazo: "      if (d.accion === 'ausente') ponerFalta({ ...g.actual, tipo: 'guardada', visible: g.actual.nombre });   // no está: su nombre crudo es el visible\n      guardar(olvidarActual);\n",
       },
@@ -150,12 +150,12 @@ export const mutaciones = [
     que: "guardar el volumen (serializar + escribir al moverlo)",
     cambios: [
       {
-        archivo: "music-client/src/dj/motor/cue.js",
+        archivo: "music-client/src/djrev/motor/cue.js",
         ancla: "  return JSON.stringify({ v: VERSION_CUE, actual: normalizarActual(g?.actual), salidas: normalizarSalidas(g?.salidas) });\n",
         reemplazo: "  return JSON.stringify({ v: VERSION_CUE, actual: normalizarActual(g?.actual), salidas: normalizarSalidas(g?.salidas), volumen: finito(g?.volumen) ? g.volumen : undefined });\n",
       },
       {
-        archivo: "music-client/src/dj/CueDj.jsx",
+        archivo: "music-client/src/djrev/CueDj.jsx",
         ancla: "  const cambiarVolumen = (v) => { if (motor?.fijarVolumenCue(v)) refrescar(); };\n",
         reemplazo: "  const cambiarVolumen = (v) => { if (motor?.fijarVolumenCue(v)) { guardar((g) => ({ ...g, volumen: v })); refrescar(); } };\n",
       },
@@ -167,7 +167,7 @@ export const mutaciones = [
     que: "no actualizar el id tras restaurar por nombre",
     cambios: [
       {
-        archivo: "music-client/src/dj/CueDj.jsx",
+        archivo: "music-client/src/djrev/CueDj.jsx",
         ancla: "    if (d.idNuevo) guardar((x) => migrarId(x, g.actual.id, d.idNuevo));\n",
         reemplazo: "",
       },
@@ -179,7 +179,7 @@ export const mutaciones = [
     que: "la que vuelve con el mismo id ABRE el contexto (abrir:true)",
     cambios: [
       {
-        archivo: "music-client/src/dj/CueDj.jsx",
+        archivo: "music-client/src/djrev/CueDj.jsx",
         ancla: "            m.fijarSalidaCue(v.salida.id, visible, { canales: v.canales });\n",
         reemplazo: "            m.fijarSalidaCue(v.salida.id, visible, { canales: v.canales, abrir: true });\n",
       },
@@ -191,7 +191,7 @@ export const mutaciones = [
     que: "la que vuelve con el mismo id ENCIENDE un cue",
     cambios: [
       {
-        archivo: "music-client/src/dj/CueDj.jsx",
+        archivo: "music-client/src/djrev/CueDj.jsx",
         ancla: "            m.fijarSalidaCue(v.salida.id, visible, { canales: v.canales });\n",
         reemplazo: "            m.fijarSalidaCue(v.salida.id, visible, { canales: v.canales });\n            m.fijarCue('A', true);\n",
       },

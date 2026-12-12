@@ -88,7 +88,7 @@
 //         (f1_3); fuera de /dj la misma tecla suena y sigue sonando (f1_4); con radio activa, en /dj, ni pausa ni avisa
 //         (f1_5, en el bloque d6). Que el play() nativo SÍ se llamó (plays) prueba que el camino se ejercitó.
 //   · p0  (DJ-P0, el Modo DJ en su propio chunk: components/DjDiferido.jsx) sin abrir /dj ningún .js cargado trae el código
-//         del DJ (marca: requestMIDIAccess, sólo en dj/motor/midi.js) (p0_1); tras entrar dos veces (d1 y f1) se pidió UNA
+//         del DJ (marca: requestMIDIAccess, sólo en djrev/motor/midi.js) (p0_1); tras entrar dos veces (d1 y f1) se pidió UNA
 //         vez, en un .js que no era del arranque (p0_2); con ese .js abortado, /dj avisa «No se pudo abrir el Modo DJ» y la
 //         barra lateral sigue, sin error de página (p0_3), y lo que sonaba queda en pausa (p0_4: con la barra oculta no habría
 //         cómo pararlo). Registro: ms hasta la página y hasta la pausa (p0_ms_primera_entrada).
@@ -381,7 +381,7 @@ const estado = () => p.evaluate(() => {
 const irA = async (nombre) => { await p.locator('.sidebar-nav button', { hasText: new RegExp(`^${nombre}$`) }).click(); await sleep(600); };
 const tecla = async (k) => { await p.evaluate(() => document.activeElement?.blur()); await p.keyboard.press(k); await sleep(250); };
 // p0: ¿cuáles de estos .js traen el código del DJ? La marca es requestMIDIAccess, que en music-client/src sólo usa
-// dj/motor/midi.js. jsCargados: los .js de /assets/ que la página ya cargó (los <script> y la línea de tiempo de recursos).
+// djrev/motor/midi.js. jsCargados: los .js de /assets/ que la página ya cargó (los <script> y la línea de tiempo de recursos).
 const MARCA_DJ = 'requestMIDIAccess';
 const conCodigoDj = (rutas) => p.evaluate(async ([rutas, marca]) => {
   const out = {};

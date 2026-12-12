@@ -36,7 +36,7 @@ export const mutaciones = [
     que: "el botón del aviso de error olvida lo guardado (vuelve a ser «Quitar salida»)",
     cambios: [
       {
-        archivo: "music-client/src/dj/CueDj.jsx",
+        archivo: "music-client/src/djrev/CueDj.jsx",
         ancla: "          <button type=\"button\" className=\"dj-btn dj-cue-cerrar-error\" onClick={() => setMotorCerrado(c.aviso)}>Cerrar</button>\n",
         reemplazo: "          <button type=\"button\" className=\"dj-btn dj-cue-cerrar-error\" onClick={quitar}>Cerrar</button>\n",
       },
@@ -48,7 +48,7 @@ export const mutaciones = [
     que: "«Cerrar» el aviso de desconexión olvida lo guardado",
     cambios: [
       {
-        archivo: "music-client/src/dj/CueDj.jsx",
+        archivo: "music-client/src/djrev/CueDj.jsx",
         ancla: "          <button type=\"button\" className=\"dj-btn dj-cue-cerrar\" onClick={() => setAvisoUi(null)}>Cerrar</button>\n",
         reemplazo: "          <button type=\"button\" className=\"dj-btn dj-cue-cerrar\" onClick={() => { setAvisoUi(null); guardar(olvidarActual); }}>Cerrar</button>\n",
       },
@@ -60,7 +60,7 @@ export const mutaciones = [
     que: "la fila no ofrece «Quitar salida» en 'error'",
     cambios: [
       {
-        archivo: "music-client/src/dj/CueDj.jsx",
+        archivo: "music-client/src/djrev/CueDj.jsx",
         ancla: "  const hayQuitar = !!c.salida || falta !== null;   // e4b: también en 'error' y con la que falta\n",
         reemplazo: "  const hayQuitar = (!!c.salida && c.estado !== 'error') || falta !== null;\n",
       },
@@ -72,7 +72,7 @@ export const mutaciones = [
     que: "«Quitar salida» no olvida actual",
     cambios: [
       {
-        archivo: "music-client/src/dj/CueDj.jsx",
+        archivo: "music-client/src/djrev/CueDj.jsx",
         ancla: "    guardar(olvidarActual);   // e4a: olvida la salida; los desfases quedan\n",
         reemplazo: "",
       },
@@ -84,7 +84,7 @@ export const mutaciones = [
     que: "«Usar» ignora el desfase guardado",
     cambios: [
       {
-        archivo: "music-client/src/dj/CueDj.jsx",
+        archivo: "music-client/src/djrev/CueDj.jsx",
         ancla: "    const d = motor ? desfaseAlUsar(leerGuardado(), { id, nombre: cruda }, motor.cue().desfaseMs) : null;\n",
         reemplazo: "    const d = null;\n",
       },
@@ -96,7 +96,7 @@ export const mutaciones = [
     que: "«Usar» pisa el actual con 0 si no hay guardado",
     cambios: [
       {
-        archivo: "music-client/src/dj/motor/cue.js",
+        archivo: "music-client/src/djrev/motor/cue.js",
         ancla: "  if (d === null || d === undefined) return null;\n",
         reemplazo: "  if (d === null || d === undefined) return recortarDesfase(actualMs) === 0 ? null : 0;\n",
       },
@@ -108,7 +108,7 @@ export const mutaciones = [
     que: "texto viejo de la línea de estado",
     cambios: [
       {
-        archivo: "music-client/src/dj/motor/cue.js",
+        archivo: "music-client/src/djrev/motor/cue.js",
         ancla: "    case 'lista': return conContexto ? `Listo: ${q} · ${c}${cues}.` : `${q} · ${c}${cues}. Se abre al cargar una pista o al activar un cue.`;\n",
         reemplazo: "    case 'lista': return conContexto ? `Listo: ${q} · ${c}${cues}.` : `${q} · ${c}${cues}. Se abre al activar un cue.`;\n",
       },

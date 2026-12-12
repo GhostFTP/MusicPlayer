@@ -179,7 +179,7 @@ export const grupos = {
   // Modo DJ (/dj): su carpeta, la carga diferida y lo que lo pone en el menú y en la URL. Layout.jsx y main.css, que
   // también tienen su parte, ya son COMPARTIDOS (completa).
   dj: {
-    archivos: [`${C}dj/`, `${C}components/DjDiferido.jsx`, `${C}utils/routes.js`, `${C}components/Sidebar.jsx`],
+    archivos: [`${C}dj/`, `${C}djrev/`, `${C}components/DjDiferido.jsx`, `${C}utils/routes.js`, `${C}components/Sidebar.jsx`],
     suites: ['dj-unit', 'dj-func', 'dj-matriz'],
   },
   // Lo que NINGUNA suite ejercita (servidor: usuarios/CLI, locutor, IA, scanner; los scripts smoke/test propios del
