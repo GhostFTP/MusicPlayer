@@ -31,6 +31,9 @@ const F = {
   'dj-matriz.mjs': '.claude/tools/snap/perf/dj-matriz.mjs', 'dj-hojas.mjs': '.claude/tools/snap/perf/dj-hojas.mjs',
   'dj-biblioteca-fija.mjs': '.claude/tools/snap/perf/dj-biblioteca-fija.mjs', 'dj-falsos.mjs': '.claude/tools/snap/perf/dj-falsos.mjs',
   'h5.mjs': '.claude/tools/snap/perf/mutaciones/h5.mjs', 'baseline.json': '.claude/tools/snap/perf/baseline.json', 'main.css': 'music-client/src/styles/main.css',
+  // DJ-V2 0c3: la frontera (la guarda, la API publica y el arnes).
+  'frontera-djrev.mjs': '.claude/tools/snap/perf/frontera-djrev.mjs', 'index.js': 'music-client/src/djrev/index.js',
+  'construir.mjs': '.claude/tools/snap/perf/djrev-arnes/construir.mjs',
   // f1: el freno del reproductor normal.
   'Layout.jsx': 'music-client/src/components/Layout.jsx',
 };
@@ -134,6 +137,13 @@ const E = [  // [archivo, línea, texto que tiene que estar en esa línea]
   ['dj-matriz.mjs', 122, 'const CONOCIDOS_ENV = (() => {'], ['BibliotecaDj.jsx', 29, "useWindowedRows(filtered.length, { overscan: 8, scroller: '.dj-lista-scroll' })"],
   // 0c2: el proveedor (la clave guardada de siempre, el almacen envuelto) y ocupado.
   ['proveedorSonoraRev.js', 133, "CLAVES_GUARDADAS = Object.freeze({ cue: 'djCue' })"], ['proveedor.js', 52, 'export function almacenSeguro(almacen)'], ['ConsolaDj.jsx', 362, 'if (ocupado) return null;'],
+  // DJ-V2 0c3: la seccion Archivos (frontera, contrato, guarda y arnes).
+  ['frontera-djrev.mjs', 25, "LISTA_BLANCA = Object.freeze(['react', 'react-dom'])"], ['frontera-djrev.mjs', 29, 'export const PROHIBIDOS'],
+  ['frontera-djrev.mjs', 37, "['motor/cue.js', 'localStorage', 1,"], ['frontera-djrev.mjs', 26, 'MINIMO_DJREV = 16'], ['frontera-djrev.mjs', 55, 'export function normalizar(esb, texto)'],
+  ['index.js', 8, 'export { default as ConsolaDjRev }'], ['proveedorSonoraRev.js', 26, 'Sin imports de djrev/'], ['proveedorSonoraRev.js', 166, 'export function crearAlmacenLocal(obtener)'],
+  ['proveedor.js', 34, 'export function validarProveedor(p)'], ['proveedor.js', 70, 'export function llamarGancho(anfitrion, nombre)'],
+  ['dj-unit.mjs', 2204, "ok('frontera_controles_djrev_falla_cerrada'"], ['construir.mjs', 22, 'outDir: SALIDA'],
+  ['dj-func.mjs', 2062, "const ORIGEN = 'http://djrev.test'"], ['dj-func.mjs', 2146, "ok('ar3_arnes_bundle_sin_sonorarev'"],
 ];
 const lineas = {};
 const leer = (k) => (lineas[k] ??= fs.readFileSync(path.join(R, F[k]), 'utf8').split('\n'));

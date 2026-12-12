@@ -1,6 +1,6 @@
 ---
 name: dj-lab
-description: Contrato as-built del Modo DJ web de SonoraRev (/dj) — motor de dos AudioContext (master y cue a audífonos), canales 3-4 opt-in, lo que se guarda en localStorage (djCue) y lo que nunca, salidas que faltan y vuelven, teclado tapado en /dj, alcance, qué prueban dj-unit/dj-func y qué no, la matriz visual (dj-matriz: 11 estados × 10 ventanas, 7 métricas, capturas y hojas de contacto), cómo usar mutar.mjs, límites de V1 y checklist manual con la DDJ-400. Úsala SIEMPRE antes de tocar, revisar o auditar cualquier cosa de music-client/src/dj/ (DjPage.jsx, proveedorSonoraRev.js) y music-client/src/djrev/ (index.js, proveedor.js, ConsolaDj.jsx, BibliotecaDj.jsx, CueDj.jsx, ControlDj.jsx, motor/*.js), el CSS de /dj, o sus suites (dj-unit.mjs, dj-func.mjs, dj-matriz.mjs, mutaciones/*.mjs).
+description: Contrato as-built del Modo DJ web de SonoraRev (/dj) — motor de dos AudioContext (master y cue a audífonos), canales 3-4 opt-in, lo que se guarda en localStorage (djCue) y lo que nunca, salidas que faltan y vuelven, teclado tapado en /dj, alcance, qué prueban dj-unit/dj-func y qué no, la matriz visual (dj-matriz: 11 estados × 10 ventanas, 7 métricas, capturas y hojas de contacto), cómo usar mutar.mjs, límites de V1 y checklist manual con la DDJ-400. Úsala SIEMPRE antes de tocar, revisar o auditar cualquier cosa de music-client/src/dj/ (DjPage.jsx, proveedorSonoraRev.js) y music-client/src/djrev/ (index.js, proveedor.js, ConsolaDj.jsx, BibliotecaDj.jsx, CueDj.jsx, ControlDj.jsx, motor/*.js), el CSS de /dj, la frontera djrev/ vs src/dj/ (frontera-djrev.mjs, el arnés djrev-arnes/), o sus suites (dj-unit.mjs, dj-func.mjs, dj-matriz.mjs, mutaciones/*.mjs).
 ---
 
 # DJ Lab — contrato del Modo DJ (as-built)
@@ -16,15 +16,62 @@ con hardware y prototipos: `sonorarev-dj-audio`. Esta skill no las repite.
 
 ## Archivos del sistema
 
+### La frontera: `djrev/` es el producto, `src/dj/` es el anfitrión (DJ-V2 0c1–0c3)
+
+- **`music-client/src/djrev/` = DJRev, el producto**: el motor, la consola, el cue y la Biblioteca. No sabe quién lo
+  monta. Sólo importa `djrev/` (relativo, a un archivo que existe) y exactamente `react` / `react-dom`
+  (`frontera-djrev.mjs:25`). Lo que antes tomaba de SonoraRev son **copias** (`util/*.js`; decisión 1: copiar, no
+  importar). En su código —sin comentarios— no aparece nada del anfitrión ni red propia: `/api/`, `/stream/`,
+  `location`, `localStorage`, `sessionStorage`, `fetch(`, `XMLHttpRequest`, `WebSocket`, `EventSource`, `sendBeacon`,
+  `sonorarev`, `Bearer` ni `djCue` salvo `window.__djCue` (`frontera-djrev.mjs:29`). **Única excepción, exacta:** el
+  getter por defecto de `crearAlmacen` en `cue.js`, una sola vez (`frontera-djrev.mjs:37`); si desaparece, también es
+  FALLA (la regla se estrecha a mano, no queda una puerta abierta).
+- **`music-client/src/dj/` = SonoraRev como anfitrión**: la página `/dj` y su proveedor. Entra a DJRev **sólo** por
+  `djrev/index.js`, la API pública (`index.js:8`). Fuera de `src/dj/`, nadie en `music-client/src` importa `djrev/`.
+  `proveedorSonoraRev.js` no importa nada de `djrev/` (`proveedorSonoraRev.js:26`): su almacén de `localStorage` es una
+  copia de `crearAlmacen` (`proveedorSonoraRev.js:166`) porque `index.js` trae JSX y dj-unit importa el proveedor con
+  node. dj-unit compara las dos implementaciones caso por caso.
+- **Lo que cruza la frontera es el PROVEEDOR** (contrato en `proveedor.js`, validado por `validarProveedor`,
+  `proveedor.js:34`): `nombre`; `biblioteca.listar()` → `PistaDj[]` (y `suscribir`, opcional);
+  `bajar(pista, { signal, onProgreso })` → `{ ok: true, bytes }` o `{ ok: false, error }`, con el mensaje listo para
+  mostrar; `almacen` (`leer`/`escribir`/`borrar` con claves LÓGICAS, `'cue'`…; el proveedor elige el nombre real); y
+  `anfitrion`, opcional (`alActivar`, `alDesactivar`, `insignia`; `portada` reservada). La consola no le cree:
+  envuelve el almacén con `almacenSeguro` (`proveedor.js:52`) y los ganchos con `llamarGancho` (`proveedor.js:70`).
+  Con `ocupado` no monta nada, y no hay AudioContext (`ConsolaDj.jsx:362`).
+- **La guarda** (`.claude/tools/snap/perf/frontera-djrev.mjs`; la corre dj-unit; falla cerrada). Lee cada archivo con
+  el esbuild del worktree, sin comentarios (`frontera-djrev.mjs:55`; la misma dependencia que trae vite, ninguna nueva).
+  Extrae cada `import`, `export … from`, `import()` y `new URL(…, import.meta.url)`. Da FALLA si:
+  - no puede clasificar uno (template literal, variable, `import.meta` suelto, `require`);
+  - un archivo no se lee o no parsea;
+  - hay una extensión que no es `.js`/`.jsx`;
+  - `djrev/` tiene menos de `MINIMO_DJREV` archivos (`frontera-djrev.mjs:26`): una carpeta vacía no pasa.
+
+  Casos: los `frontera_*` de dj-unit, con 27 + 9 controles en archivos falsos que tienen que dar cada uno su regla
+  (`dj-unit.mjs:2204`). Es un cable trampa sobre el texto, no un sandbox: una cadena armada por partes no la ve.
+- **El arnés** (`.claude/tools/snap/perf/djrev-arnes/`) monta SÓLO `djrev/index.js` con un proveedor falso (WAV
+  deterministas generados en memoria y almacén en un `Map`).
+  - Lo construye `construir.mjs`, con el vite y el plugin de React del worktree, hacia `djrev-arnes/salida/`
+    (`construir.mjs:22`). Esa carpeta la ignora el `.gitignore` de la carpeta. Nunca escribe en `music-client/dist`,
+    que es lo que sirve el 4310.
+  - dj-func lo sirve con `ctx.route` desde un origen falso, sin abrir puertos (`dj-func.mjs:2062`). Lo que no sea de
+    ese origen se aborta y se anota.
+  - Casos `ar1`–`ar3`:
+    - `ar1`: carga por `proveedor.bajar` y suena.
+    - `ar2`: ninguna petición ni WebSocket sale del origen falso.
+    - `ar3`: el bundle no trae nada de SonoraRev: ningún módulo de `src/` fuera de `djrev/`, ni `sonorarev`, `/api/`,
+      `/stream/`, `Bearer` o `djCue` (`dj-func.mjs:2146`).
+
+### Tabla
+
 | Archivo | Rol |
 |---|---|
-| `music-client/src/dj/DjPage.jsx` | La página `/dj` de SonoraRev: convivencia con el reproductor normal y la radio, teclas tapadas; monta `<ConsolaDjRev>` con su proveedor (la pausa son sus ganchos `alActivar`/`alDesactivar`; la radio es `ocupado`). |
-| `music-client/src/dj/proveedorSonoraRev.js` | (0c2) SonoraRev como proveedor de DJRev: `bajar` (el fetch a `/stream` con Bearer, `clasificarRespuesta` y `leerCuerpo`, salidos de `carga.js` tal cual), `/api/tracks` → `PistaDj` (clave `id:` + id: el listado no trae `audio_md5`), el almacén (`cue` → `djCue`, lo demás → `djrev:sonorarev:<k>`). Puro: lo prueba dj-unit. |
-| `music-client/src/djrev/proveedor.js` · `index.js` | (0c2) El contrato del proveedor (`validarProveedor`, `almacenSeguro`, `llamarGancho`; puro) y la API pública (`ConsolaDjRev`). |
+| `music-client/src/dj/DjPage.jsx` | La página `/dj` de SonoraRev: convivencia con el reproductor normal y la radio, teclas tapadas; monta `<ConsolaDjRev>` (importado de `djrev/index.js`) con su proveedor (la pausa son sus ganchos `alActivar`/`alDesactivar`; la radio es `ocupado`). |
+| `music-client/src/dj/proveedorSonoraRev.js` | (0c2) SonoraRev como proveedor de DJRev: `bajar` (el fetch a `/stream` con Bearer, `clasificarRespuesta` y `leerCuerpo`, salidos de `carga.js` tal cual), `/api/tracks` → `PistaDj` (clave `id:` + id: el listado no trae `audio_md5`), el almacén (`cue` → `djCue`, lo demás → `djrev:sonorarev:<k>`; desde 0c3, sobre su propia copia `crearAlmacenLocal`). Puro y sin imports de `djrev/`: lo prueba dj-unit. |
+| `music-client/src/djrev/index.js` · `proveedor.js` | (0c2) La API pública (`ConsolaDjRev` y los ayudantes del contrato: la única puerta del anfitrión) y el contrato del proveedor (`validarProveedor`, `almacenSeguro`, `llamarGancho`; puro). |
 | `music-client/src/djrev/ConsolaDj.jsx` | (0c2) `ConsolaDj` (crea el motor, `cargar`, `alternarCue`), `Deck` (botón Cue y su motivo), `MezclaDj`. Salió de DjPage tal cual. Al final, `ConsolaDjRev`: valida el proveedor, no monta nada con `ocupado` y llama los ganchos del anfitrión. |
 | `music-client/src/djrev/BibliotecaDj.jsx` · `formato.js` · `util/*.js` | (0c2) La Biblioteca de la consola; `mmss`/`khz`; COPIAS de `useListFilter`, `useWindowedRows` y `foldForSearch` (djrev/ no importa nada de SonoraRev). |
 | `music-client/src/components/DjDiferido.jsx` | (p0) Fuera de `src/dj/` a propósito: carga DjPage con `lazy` (su chunk se pide al abrir `/dj` por primera vez), «Cargando el Modo DJ…» a los 300 ms, `ErrorDj` si el chunk no llega (aviso + «Recargar», y `PausaSinDj` pausa lo que sonaba, salvo con radio) y la lectura de `?diag=1`, que pasa a DjPage como prop `diag`. No importa NADA de `src/dj/` ni de `src/djrev/`: lo metería en la entrada. |
-| `music-client/src/djrev/CueDj.jsx` | «Audífonos (cue)»: lista de salidas, «Usar»/«Quitar salida», avisos, la salida que falta y vuelve, volumen y desfase, recordar en `localStorage`. |
+| `music-client/src/djrev/CueDj.jsx` | «Audífonos (cue)»: lista de salidas, «Usar»/«Quitar salida», avisos, la salida que falta y vuelve, volumen y desfase, recordar en el almacén del proveedor. |
 | `music-client/src/djrev/ControlDj.jsx` | El control deslizante de la Mezcla y del cue. |
 | `music-client/src/djrev/motor/motor.js` | El motor: AudioContext del master (decks, mezcla) y el SEGUNDO AudioContext del cue. Nunca lanza. |
 | `music-client/src/djrev/motor/cue.js` | PURO (lo prueba dj-unit con node): desfase, volumen, relojes, salidas, canales, textos, estado del botón Cue, y todo lo de `djCue`. |
@@ -32,8 +79,10 @@ con hardware y prototipos: `sonorarev-dj-audio`. Esta skill no las repite.
 | `music-client/src/djrev/motor/carga.js` | Decodificar lo que baja el proveedor (`antesDeBajar` sobre la `PistaDj`, `cargarPista`, `MAX_SEG`). |
 | `music-client/src/djrev/motor/mezcla.js` · `midi.js` | Crossfader/filtro · Web MIDI del DDJ-400. |
 | `.claude/tools/snap/perf/dj-unit.mjs` · `dj-func.mjs` | Las dos suites del DJ (en `baseline.json`). |
+| `.claude/tools/snap/perf/frontera-djrev.mjs` | (0c3) La guarda de frontera (la importa dj-unit; no es una suite). |
+| `.claude/tools/snap/perf/djrev-arnes/` | (0c3) El arnés: `index.html` + `main.jsx` (sólo `djrev/index.js`), `proveedorFalso.js`, `construir.mjs`; `salida/` ignorada. En el grupo `dj` de `mapa-suites.mjs`. |
 | `.claude/tools/snap/perf/dj-matriz.mjs` · `dj-biblioteca-fija.mjs` · `dj-falsos.mjs` · `dj-hojas.mjs` | La matriz visual de `/dj` (en `baseline.json`), su biblioteca fija, la copia de los falsos de dj-func y las hojas de contacto (sección 9). |
-| `.claude/tools/snap/perf/mutar.mjs` · `mutaciones/*.mjs` | Mutaciones de control por sub-paso. |
+| `.claude/tools/snap/perf/mutar.mjs` · `mutaciones/*.mjs` | Mutaciones de control por sub-paso (`c3.mjs`: las de la frontera). |
 
 ## 1. Motor (dos AudioContext)
 
