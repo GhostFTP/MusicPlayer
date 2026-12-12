@@ -2048,6 +2048,107 @@ try {
   ok('excepcion', false, { error: String(e.message).split('\n')[0].slice(0, 200) });
 }
 
+// ar (DJ-V2 0c3): el ARNES de DJRev (perf/djrev-arnes/). Monta SOLO djrev/index.js con un proveedor FALSO (WAV en memoria,
+// almacen en memoria), construido con el vite del worktree hacia djrev-arnes/salida/ (NO music-client/dist) y servido
+// con ctx.route desde un origen falso, http://djrev.test: no se abre ningun puerto y todo lo que no sea de ese origen
+// se aborta y se anota. Contexto propio (sin la sesion ni el /stream falso de tablet-util). Afirma:
+//   ar1  carga y suena: el boton A baja la pista por proveedor.bajar, el deck pasa a pausa, play avanza la posicion > 0,5 s en
+//        ~1 s, UN AudioContext 'running' y alActivar llamado una vez;
+//   ar2  ninguna peticion salio de http://djrev.test (ni http, ni WebSocket) y cada una la atendio el route;
+//   ar3  el bundle no trae nada de SonoraRev: ningun modulo de music-client/src fuera de djrev/, y en los archivos
+//        servidos no aparece sonorarev, /api/, /stream/, Bearer ni djCue (salvo la puerta window.__djCue).
+// data: y blob: no son red (no salen de la pagina): no cuentan como peticion.
+{
+  const ORIGEN = 'http://djrev.test';
+  const t0 = Date.now();
+  let arn = null; let errArn = null; let c = null; let RAIZ_AR = null;
+  const fuera = []; const pedidos = []; const atendidos = []; const sockets = []; const erroresAr = [];
+  let e1 = null; let r1 = null; let av1 = null;
+  try {
+    const arnes = await import('./djrev-arnes/construir.mjs');
+    RAIZ_AR = arnes.RAIZ;
+    arn = await arnes.construirArnes();
+    const { readFile } = await import('node:fs/promises');
+    const { resolve: resolver, relative: relativo, extname } = await import('node:path');
+    const TIPOS = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' };
+    c = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    c.on('request', (r) => { const u = r.url(); if (!u.startsWith('data:') && !u.startsWith('blob:')) pedidos.push(u); });
+    await c.route('**/*', async (r) => {
+      const u = new URL(r.request().url());
+      if (u.origin !== ORIGEN) { fuera.push(u.href); return r.abort(); }
+      atendidos.push(u.href);
+      const f = resolver(arn.salida, '.' + (u.pathname === '/' ? '/index.html' : decodeURIComponent(u.pathname)));
+      const rel = relativo(arn.salida, f);
+      if (rel.startsWith('..') || rel === '') return r.fulfill({ status: 404, body: 'fuera' });
+      try { return r.fulfill({ status: 200, contentType: TIPOS[extname(f)] ?? 'application/octet-stream', body: await readFile(f) }); } catch { return r.fulfill({ status: 404, body: 'no' }); }
+    });
+    await c.addInitScript(() => {
+      const AC = window.AudioContext;
+      if (!AC || window.__ac) return;
+      const reg = { creados: 0, lista: [] };
+      window.__ac = reg;
+      window.AudioContext = class extends AC { constructor(...a) { super(...a); reg.creados++; reg.lista.push(this); } };
+    });
+    const pg = await c.newPage(); pg.setDefaultTimeout(8000);
+    pg.on('pageerror', (e) => erroresAr.push(String(e.message).slice(0, 140)));
+    pg.on('websocket', (w) => sockets.push(w.url()));
+    await pg.goto(ORIGEN + '/');
+    await pg.waitForSelector('.dj-fila[data-id="1"] .dj-cargar-a', { timeout: 15000 });
+    const deckAr = () => pg.evaluate(() => { const d = document.querySelector('.dj-deck[data-lado="A"]'); return d ? { estado: d.dataset.estado, titulo: d.querySelector('.dj-deck-titulo')?.textContent ?? null, pos: Number(d.querySelector('.dj-deck-seek')?.value) } : null; });
+    const esperarAr = (cond, ms = 8000) => esperar(async () => { const d = await deckAr(); return d && cond(d) ? d : null; }, ms);
+    const antes = await pg.evaluate(() => ({ creados: window.__ac?.creados ?? null, valido: window.__arnes?.valido ?? null, alActivar: window.__arnes?.registro.alActivar ?? null }));
+    await pg.locator('.dj-fila[data-id="1"] .dj-cargar-a').click();
+    const cargado = await esperarAr((d) => d.estado === 'pausa');
+    await pg.locator('.dj-deck[data-lado="A"] .dj-play').click();
+    const sonando = await esperarAr((d) => d.estado === 'sonando', 3000);
+    av1 = await pg.evaluate(async () => {
+      const r = document.querySelector('.dj-deck[data-lado="A"] .dj-deck-seek');
+      await new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res)));
+      const p0 = Number(r.value); const w0 = performance.now();
+      await new Promise((res) => setTimeout(res, 1000));
+      await new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res)));
+      return { p0, p1: Number(r.value), pared: (performance.now() - w0) / 1000 };
+    });
+    e1 = await pg.evaluate(() => ({ creados: window.__ac?.creados ?? null, estados: (window.__ac?.lista ?? []).map((x) => x.state), registro: window.__arnes?.registro ?? null }));
+    r1 = { antes, cargado, sonando };
+    await pg.locator('.dj-deck[data-lado="A"] .dj-play').click();
+  } catch (e) {
+    errArn = String(e?.message ?? e).split('\n')[0].slice(0, 200);
+  }
+  ok('ar1_arnes_carga_y_suena', !errArn && r1?.antes.creados === 0 && r1.antes.valido?.ok === true && r1.antes.alActivar === 1
+    && r1.cargado?.titulo === 'Seno 440' && !!r1.sonando && av1 && av1.p1 - av1.p0 > 0.5
+    && e1?.creados === 1 && e1.estados[0] === 'running' && JSON.stringify(e1.registro?.bajadas) === '[1]' && e1.registro.alActivar === 1 && erroresAr.length === 0,
+  { errArn, r1, av1, e1, errores: erroresAr });
+  ok('ar2_arnes_ninguna_peticion_fuera_de_su_origen', !errArn && pedidos.length >= 2 && fuera.length === 0 && sockets.length === 0
+    && pedidos.every((u) => new URL(u).origin === ORIGEN) && pedidos.length === atendidos.length,
+  { errArn, pedidos: pedidos.length, atendidos: atendidos.length, fuera, sockets, ejemplo: pedidos.slice(0, 4) });
+  let bundle = null;
+  try {
+    if (arn) {
+      const { readdir, readFile } = await import('node:fs/promises');
+      const { join: unir, relative: relativo, sep: SEP } = await import('node:path');
+      const archivos = (await readdir(arn.salida, { recursive: true, withFileTypes: true })).filter((d) => d.isFile()).map((d) => unir(d.parentPath ?? d.path, d.name));
+      const hallados = [];
+      for (const f of archivos) {
+        const t = await readFile(f, 'utf8');
+        for (const [n, re] of [['sonorarev', /sonorarev/gi], ['/api/', /\/api\//g], ['/stream/', /\/stream\//g], ['Bearer', /Bearer/g], ['djCue', /(?<!__)djCue/g]]) {
+          const k = [...t.matchAll(re)].length;
+          if (k) hallados.push({ archivo: relativo(arn.salida, f), n, k });
+        }
+      }
+      const SRC = unir(RAIZ_AR, 'music-client', 'src') + SEP; const DJREV = unir(SRC, 'djrev') + SEP;
+      const norm = (m) => m.replace(/\0/g, '').split('?')[0].replaceAll('/', SEP);
+      const deLaApp = arn.modulos.map(norm).filter((m) => m.toLowerCase().startsWith(SRC.toLowerCase()));
+      const fueraDeDjrev = deLaApp.filter((m) => !m.toLowerCase().startsWith(DJREV.toLowerCase()));
+      bundle = { archivos: archivos.length, js: archivos.filter((f) => f.endsWith('.js')).length, hallados, modulosDjrev: deLaApp.length - fueraDeDjrev.length, fueraDeDjrev: fueraDeDjrev.map((m) => relativo(RAIZ_AR, m)) };
+    }
+  } catch (e) { bundle = { error: String(e?.message ?? e).split('\n')[0] }; }
+  ok('ar3_arnes_bundle_sin_sonorarev', !errArn && !!bundle && !bundle.error && bundle.js >= 1 && bundle.hallados.length === 0 && bundle.modulosDjrev >= 10 && bundle.fueraDeDjrev.length === 0,
+    { errArn, bundle });
+  REG.ar_ms = { build: arn?.ms ?? null, total: Date.now() - t0 };
+  await c?.close().catch(() => {});
+}
+
 const fails = Object.entries(R).filter(([, v]) => (typeof v === 'object' ? !v.ok : !v));
 console.log(JSON.stringify(R, null, 1));
 console.log('registro (fuera del conteo):', JSON.stringify(REG, null, 1));

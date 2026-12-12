@@ -178,8 +178,9 @@ export const grupos = {
   },
   // Modo DJ (/dj): su carpeta, la carga diferida y lo que lo pone en el menú y en la URL. Layout.jsx y main.css, que
   // también tienen su parte, ya son COMPARTIDOS (completa).
+  // 0c3: el arnes de DJRev (perf/djrev-arnes/) lo construye y lo sirve dj-func; rapida.mjs no ve imports de subcarpetas.
   dj: {
-    archivos: [`${C}dj/`, `${C}djrev/`, `${C}components/DjDiferido.jsx`, `${C}utils/routes.js`, `${C}components/Sidebar.jsx`],
+    archivos: [`${C}dj/`, `${C}djrev/`, `${C}components/DjDiferido.jsx`, `${C}utils/routes.js`, `${C}components/Sidebar.jsx`, `${P}djrev-arnes/`],
     suites: ['dj-unit', 'dj-func', 'dj-matriz'],
   },
   // Lo que NINGUNA suite ejercita (servidor: usuarios/CLI, locutor, IA, scanner; los scripts smoke/test propios del

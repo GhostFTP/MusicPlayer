@@ -122,7 +122,7 @@ const E = [  // [archivo, línea, texto que tiene que estar en esa línea]
   ['DjPage.jsx', 147, 'El Modo DJ es solo para escritorio'], ['main.css', 6863, '@media (max-width: 899px) {'], ['main.css', 6864, '.dj-solo-escritorio { display: block; }'],
   // m0 (DJ-M1): los canales falsos del cue y su caso en la página.
   ['dj-falsos.mjs', 59, 'const POR_DEFECTO = 4;'], ['dj-falsos.mjs', 75, "'IndexSizeError'"], ['dj-falsos.mjs', 56, 'COPIA de simularCanales'],
-  ['dj-falsos.mjs', 57, 'export const instalarCanales'], ['dj-func.mjs', 2067, 'function simularCanales(c)'], ['dj-func.mjs', 189, 'await simularCanales(ctx);'],
+  ['dj-falsos.mjs', 57, 'export const instalarCanales'], ['dj-func.mjs', 2168, 'function simularCanales(c)'], ['dj-func.mjs', 189, 'await simularCanales(ctx);'],
   ['dj-func.mjs', 2009, "ok('cs10b_con_2_canales_rechaza_34'"],
   ['dj-matriz.mjs', 115, 'const CONOCIDOS = ['], ['dj-matriz.mjs', 116, "metrica: 'objetivos_24px', id: 'H1', evidencia: ['INPUT[radio] [13×13]']"],
   ['dj-matriz.mjs', 117, 'miden 13×13 px: el tamaño del navegador'],
