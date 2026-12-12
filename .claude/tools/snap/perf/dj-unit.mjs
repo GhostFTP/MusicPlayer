@@ -1,7 +1,9 @@
 // dj-unit.mjs — unitaria del Modo DJ (sub-paso b), con node y sin navegador, como routes-unit.mjs.
 // Prueba lo PURO del motor: music-client/src/djrev/motor/mezcla.js (crossfader de igual potencia y filtro
-// bipolar) y music-client/src/djrev/motor/carga.js (antesDeBajar, clasificarRespuesta y cargarPista con
-// un fetch y un decodeAudioData falsos: que nunca lance, que use Bearer y no ?token=, y el registro) y
+// bipolar) y music-client/src/djrev/motor/carga.js (antesDeBajar y cargarPista con el bajar del proveedor de SonoraRev
+// —music-client/src/dj/proveedorSonoraRev.js, 0c2: clasificarRespuesta y el fetch— con un fetch y un decodeAudioData
+// falsos: que nunca lance, que use Bearer y no ?token=, los mismos avisos y el registro), el contrato del proveedor
+// (djrev/proveedor.js: validarProveedor, almacenSeguro, ganchos; PistaDj y la traduccion de claves de SonoraRev) y
 // motor.js con un AudioContext falso: la tasa del contexto (TASA_DJ = 44 100) y la mezcla del sub-paso c
 // (grafo, valores iniciales, rampas con TAU sin escribir .value, crossfader, filtro sin cambiar .type), y
 // midi.js (sub-paso d): interpretar, 14 bits, solo MSB / solo LSB, duplicados, el mapa del DDJ-400, el
@@ -15,7 +17,9 @@ import { join, dirname } from 'node:path';
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..');
 const desde = (p) => import(pathToFileURL(join(ROOT, p)).href);
 const { potenciaIgual, filtroBipolar, ZONA_MUERTA, PASO_BAJO, PASO_ALTO, gananciaVolumen, filtroFrecuencias, LP_NEUTRA, HP_NEUTRA } = await desde('music-client/src/djrev/motor/mezcla.js');
-const { antesDeBajar, clasificarRespuesta, cargarPista, MAX_SEG, MEMORIA_AVISO_B, TASA_PEOR_CASO } = await desde('music-client/src/djrev/motor/carga.js');
+const { antesDeBajar, cargarPista, MAX_SEG, MEMORIA_AVISO_B, TASA_PEOR_CASO } = await desde('music-client/src/djrev/motor/carga.js');
+const { clasificarRespuesta, crearBajarSonoraRev, aPistaDj, aPistasDj, crearAlmacenSonoraRev, claveReal, crearProveedorSonoraRev, CLAVES_GUARDADAS, PREFIJO_CLAVES } = await desde('music-client/src/dj/proveedorSonoraRev.js');
+const { validarProveedor, almacenSeguro, llamarGancho } = await desde('music-client/src/djrev/proveedor.js');
 const { crearMotor, TASA_DJ, TAU, Q_FILTRO, GUARDA_CUE } = await desde('music-client/src/djrev/motor/motor.js');
 const { interpretar, crearCombinador, crearDeduplicador, valorParaMotor, aplicar, crearColector, crearConexionMidi, MAPA_DDJ400 } = await desde('music-client/src/djrev/motor/midi.js');
 const { recortarDesfase, volumenCue, offsetRelojes, planCue, filtrarSalidas, hayNombres, elegirGuardada, textoAviso, validarCanales, DESFASE_MAX_MS, VOLUMEN_CUE_INICIAL,
@@ -81,7 +85,7 @@ console.info = () => {};   // cargarPista registra cada carga con console.info: 
 
 // ── antesDeBajar ──
 {
-  const p = (duration, sample_rate = 44100) => ({ id: 1, duration, sample_rate });
+  const p = (duracionSeg, tasaHz = 44100) => ({ id: 1, duracionSeg, tasaHz });   // PistaDj (0c2)
   const r901 = antesDeBajar(p(901));
   ok('antes_rechaza_901', r901.ok === false && r901.error.tipo === 'larga', r901);
   ok('antes_acepta_899', antesDeBajar(p(899)).ok === true);
@@ -134,9 +138,10 @@ console.info = () => {};   // cargarPista registra cada carga con console.info: 
   ok('resp_200_sin_audio_es_formato', j.ok === false && j.error.tipo === 'formato' && v.ok === false && v.error.tipo === 'formato');
 }
 
-// ── cargarPista con fetch y decodeAudioData falsos ──
+// ── cargarPista con fetch y decodeAudioData falsos (0c2: por el bajar del proveedor de SonoraRev) ──
 {
-  const pista = { id: 42, duration: 120, sample_rate: 44100 };
+  const pista = aPistaDj({ id: 42, duration: 120, sample_rate: 44100 });
+  const conProveedor = (token) => ({ bajar: crearBajarSonoraRev({ obtenerToken: () => token }) });
   const pedidos = [];
   const respuesta = (status, ct, bytes = 1000) => ({
     status,
@@ -153,7 +158,7 @@ console.info = () => {};   // cargarPista registra cada carga con console.info: 
       return { duration: 120, sampleRate: TASA_DJ, numberOfChannels: 2, length: 120 * TASA_DJ };
     },
   };
-  const intentar = async (opts) => { try { return await cargarPista(pista, { contexto, token: 'T0K', ...opts }); } catch (e) { return { lanzo: String(e) }; } };
+  const intentar = async (opts) => { try { return await cargarPista(pista, { contexto, ...conProveedor('T0K'), ...opts }); } catch (e) { return { lanzo: String(e) }; } };
 
   siguiente = respuesta(200, 'audio/flac', 5000);
   const bien = await intentar();
@@ -180,9 +185,9 @@ console.info = () => {};   // cargarPista registra cada carga con console.info: 
   ok('carga_cancelada_sin_lanzar', rAb.ok === false && rAb.error?.tipo === 'cancelada', rAb);
 
   const antes = pedidos.length;
-  const larga = await cargarPista({ id: 7, duration: 901 }, { contexto, token: 'T0K' });
+  const larga = await cargarPista(aPistaDj({ id: 7, duration: 901 }), { contexto, ...conProveedor('T0K') });
   ok('carga_larga_no_llama_a_fetch', larga.ok === false && larga.error.tipo === 'larga' && pedidos.length === antes, { pedidos: pedidos.length - antes });
-  const sinToken = await cargarPista(pista, { contexto, token: null });
+  const sinToken = await cargarPista(pista, { contexto, ...conProveedor(null) });
   ok('carga_sin_token_no_pide', sinToken.ok === false && sinToken.error.tipo === 'sesion' && pedidos.length === antes);
 
   // Lectura por TROZOS (res.body.getReader). Los trozos son VISTAS con desplazamiento dentro de un
@@ -205,7 +210,7 @@ console.info = () => {};   // cargarPista registra cada carga con console.info: 
     captura.recibido = null;
     const prog = [];
     siguiente = enTrozos(cl);
-    const r = await cargarPista(pista, { contexto: ctxCaptura, token: 'T0K', onProgreso: (x) => prog.push(x) });
+    const r = await cargarPista(pista, { contexto: ctxCaptura, ...conProveedor('T0K'), onProgreso: (x) => prog.push(x) });
     return { r, prog, rec: captura.recibido };
   };
   const igual = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
@@ -225,7 +230,7 @@ console.info = () => {};   // cargarPista registra cada carga con console.info: 
     siguiente = enTrozos(15);
     const lector0 = siguiente.body.getReader;
     siguiente.body.getReader = () => { const l = lector0(); return { read: async () => { eventos.push('read'); return l.read(); } }; };
-    return cargarPista(pista, { contexto: ctxCaptura, token: 'T0K' });
+    return cargarPista(pista, { contexto: ctxCaptura, ...conProveedor('T0K') });
   };
   let rEv;
   try { rEv = await leerConEventos(); } finally { globalThis.Uint8Array = U8; }
@@ -1559,7 +1564,7 @@ const motorFalso = (log = []) => ({
     ok('cue_e4_leer_valida_y_descarta', malLeidos.length === 0
       && igual(lv, { actual: { id: 'a1', nombre: 'Headphones', canales: '3-4' }, salidas: [{ id: 'a1', nombre: 'H', desfaseMs: 250, usada: 5 }, { id: 'c', nombre: '', desfaseMs: 13, usada: 0 }, { id: '', nombre: 'Sólo nombre', desfaseMs: -4, usada: 0 }] })
       && igual(sinCanales.actual, { id: 'a1', nombre: 'H', canales: '1-2' }) && canalesMalos.every((g) => g && g.actual === null)
-      && igual(sinIdNiNombre, { actual: null, salidas: [] }) && CLAVE_CUE === 'djCue', { malLeidos, lv, sinCanales, canalesMalos, sinIdNiNombre });
+      && igual(sinIdNiNombre, { actual: null, salidas: [] }) && CLAVE_CUE === 'cue' && claveReal(CLAVE_CUE) === 'djCue', { malLeidos, lv, sinCanales, canalesMalos, sinIdNiNombre });
     const diez = Array.from({ length: 10 }, (_, i) => ({ id: `s${i + 1}`, nombre: `S${i + 1}`, desfaseMs: i, usada: i + 1 }));
     const l8 = leerCueGuardado(J({ v: 1, actual: null, salidas: diez }));
     ok('cue_e4_tope_de_salidas', TOPE_SALIDAS === 8 && l8.salidas.length === 8 && igual(l8.salidas.map((s) => s.id), ['s10', 's9', 's8', 's7', 's6', 's5', 's4', 's3']), { ids: l8.salidas.map((s) => s.id) });
@@ -2007,6 +2012,119 @@ const motorFalso = (log = []) => ({
   } catch (e) {
     ok('salidas_sin_excepciones', false, { lanzo: String(e?.stack ?? e) });
   }
+}
+
+// ── Contrato del proveedor (DJ-V2 0c2): validarProveedor, almacenSeguro, ganchos, PistaDj y el proveedor de SonoraRev ──
+{
+  const mismo = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const fn = () => {};
+  const lanza = () => { throw new Error('x'); };
+  const completo = () => ({ nombre: 'X', biblioteca: { listar: async () => [] }, bajar: async () => ({ ok: false, error: { tipo: 'red', mensaje: 'm' } }),
+    almacen: { leer: () => null, escribir: () => true, borrar: () => true } });
+  const sr = crearProveedorSonoraRev({ obtenerToken: () => 'T', listar: async () => [], suscribir: () => fn, insignia: fn, alActivar: fn, alDesactivar: fn, obtenerStorage: () => undefined });
+  const vSr = validarProveedor(sr);
+  ok('prov_valida_completo_y_el_de_sonorarev', validarProveedor(completo()).ok === true && vSr.ok === true && sr.nombre === 'SonoraRev'
+    && validarProveedor({ ...completo(), anfitrion: {} }).ok === true, { vSr });
+
+  const sin = (cambio) => { const p = completo(); cambio(p); return validarProveedor(p); };
+  const casos = {
+    nulo: validarProveedor(null), numero: validarProveedor(3),
+    sinNombre: sin((p) => { p.nombre = '  '; }), sinListar: sin((p) => { p.biblioteca = {}; }), suscribirMalo: sin((p) => { p.biblioteca.suscribir = 1; }),
+    sinBajar: sin((p) => { delete p.bajar; }), sinBorrar: sin((p) => { delete p.almacen.borrar; }), sinAlmacen: sin((p) => { delete p.almacen; }),
+    anfitrionMalo: sin((p) => { p.anfitrion = { alActivar: 'x', insignia: 3 }; }), anfitrionNulo: sin((p) => { p.anfitrion = null; }),
+  };
+  const faltan = { nulo: ['proveedor'], numero: ['proveedor'], sinNombre: ['nombre'], sinListar: ['biblioteca.listar'], suscribirMalo: ['biblioteca.suscribir'],
+    sinBajar: ['bajar'], sinBorrar: ['almacen.borrar'], sinAlmacen: ['almacen.leer', 'almacen.escribir', 'almacen.borrar'],
+    anfitrionMalo: ['anfitrion.alActivar', 'anfitrion.insignia'], anfitrionNulo: ['anfitrion'] };
+  ok('prov_rechaza_incompletos_y_dice_que_falta', Object.entries(faltan).every(([k, f]) => casos[k].ok === false && mismo(casos[k].faltan, f)), { casos });
+
+  // Un almacen que lanza (o que devuelve cualquier cosa, o que no existe) no rompe: leer → null, escribir/borrar → false.
+  const malos = { lanzaTodo: { leer: lanza, escribir: lanza, borrar: lanza }, noTexto: { leer: () => 42, escribir: () => 'si', borrar: () => 1 }, vacio: {}, nulo: null };
+  let lanzoA = null;
+  const vistosA = {};
+  try { for (const [k, a] of Object.entries(malos)) { const s = almacenSeguro(a); vistosA[k] = [s.leer('cue'), s.escribir('cue', 'v'), s.borrar('cue')]; } } catch (e) { lanzoA = String(e); }
+  const bien = almacenSeguro({ leer: () => 'v', escribir: () => true, borrar: () => true });
+  ok('prov_almacen_que_lanza_no_rompe', lanzoA === null && Object.values(vistosA).length === 4 && Object.values(vistosA).every((v) => mismo(v, [null, false, false]))
+    && mismo([bien.leer('k'), bien.escribir('k', 'v'), bien.borrar('k')], ['v', true, true]), { lanzoA, vistosA });
+
+  const llamadas = [];
+  let lanzoG = null;
+  try {
+    llamarGancho({ alActivar: () => llamadas.push('a') }, 'alActivar');
+    llamarGancho({ alDesactivar: lanza }, 'alDesactivar');
+    llamarGancho(undefined, 'alActivar');
+    llamarGancho({ alActivar: 3 }, 'alActivar');
+  } catch (e) { lanzoG = String(e); }
+  ok('prov_ganchos_opcionales_y_sin_lanzar', lanzoG === null && mismo(llamadas, ['a']), { lanzoG, llamadas });
+
+  // Traduccion de claves de SonoraRev: 'cue' → 'djCue' (la de siempre), lo demas → 'djrev:sonorarev:<k>'.
+  const guardado = new Map();
+  const st = { getItem: (k) => (guardado.has(k) ? guardado.get(k) : null), setItem: (k, v) => { guardado.set(k, String(v)); }, removeItem: (k) => { guardado.delete(k); } };
+  const alm = crearAlmacenSonoraRev(() => st);
+  const e1 = alm.escribir('cue', 'C'), e2 = alm.escribir('bpm', 'B');
+  const claves = [...guardado.keys()].sort();
+  const l1 = alm.leer('cue'), l2 = alm.leer('bpm'), l3 = alm.leer('nada');
+  const b1 = alm.borrar('cue');
+  ok('prov_sonorarev_traduce_claves', e1 === true && e2 === true && mismo(claves, ['djCue', 'djrev:sonorarev:bpm']) && l1 === 'C' && l2 === 'B' && l3 === null
+    && b1 === true && !guardado.has('djCue') && guardado.get('djrev:sonorarev:bpm') === 'B' && claveReal(CLAVE_CUE) === 'djCue'
+    && claveReal('toString') === 'djrev:sonorarev:toString' && CLAVES_GUARDADAS.cue === 'djCue' && PREFIJO_CLAVES === 'djrev:sonorarev:', { claves, l1, l2, l3 });
+
+  // PUNTO 1 de 0c2: lo que Oscar YA tiene guardado en 'djCue', con el formato REAL de hoy (serializarCue de cue.js:
+  // v, actual { id, nombre, canales }, salidas [{ id, nombre, desfaseMs, usada }]), se lee IGUAL por el almacen del
+  // proveedor que por la lectura de antes (crearAlmacen sobre localStorage, clave 'djCue'). Y lo que se escribe por el
+  // camino nuevo queda en 'djCue', donde la lectura de antes lo encuentra.
+  const VIEJO = '{"v":1,"actual":{"id":"8f2c41d07a9b","nombre":"Altavoces (DDJ-400)","canales":"3-4"},"salidas":[{"id":"8f2c41d07a9b","nombre":"Altavoces (DDJ-400)","desfaseMs":-12,"usada":1765400000000},{"id":"c1d2e3","nombre":"Auriculares (Realtek(R) Audio)","desfaseMs":23,"usada":1765300000000}]}';
+  const ls = new Map([['djCue', VIEJO], ['token', 'T']]);
+  const st2 = { getItem: (k) => (ls.has(k) ? ls.get(k) : null), setItem: (k, v) => { ls.set(k, String(v)); }, removeItem: (k) => { ls.delete(k); } };
+  const esFormatoReal = serializarCue(leerCueGuardado(VIEJO)) === VIEJO;
+  const comoAntes = leerCueGuardado(crearAlmacen(() => st2).leer('djCue'));
+  const comoAhora = leerCueGuardado(almacenSeguro(crearAlmacenSonoraRev(() => st2)).leer(CLAVE_CUE));
+  const cambiado = recordarDesfase(comoAhora, { id: 'c1d2e3', nombre: 'Auriculares (Realtek(R) Audio)' }, 30);
+  const escritoNuevo = almacenSeguro(crearAlmacenSonoraRev(() => st2)).escribir(CLAVE_CUE, serializarCue(cambiado));
+  const releido = crearAlmacen(() => st2).leer('djCue');
+  ok('prov_continuidad_djcue_guardado_viejo', esFormatoReal && comoAntes !== null && mismo(comoAhora, comoAntes)
+    && mismo(comoAhora.actual, { id: '8f2c41d07a9b', nombre: 'Altavoces (DDJ-400)', canales: '3-4' }) && comoAhora.salidas.length === 2
+    && comoAhora.salidas[0].desfaseMs === -12 && comoAhora.salidas[1].desfaseMs === 23
+    && escritoNuevo === true && releido === serializarCue(cambiado) && releido !== VIEJO && [...ls.keys()].sort().join() === 'djCue,token',
+  { esFormatoReal, comoAntes, comoAhora, releido });
+
+  // PistaDj: los campos de la fila TAL CUAL, en espanol; clave 'id:' + id (el listado no trae audio_md5); datos = la fila.
+  const fila = { id: 42, title: 'T', artist: 'A', album: 'L', duration: 120.5, sample_rate: 96000, codec: 'FLAC' };
+  const pd = aPistaDj(fila);
+  const lista = [fila, { id: 7, title: null }];
+  const m1 = aPistasDj(lista), m2 = aPistasDj(lista);
+  ok('prov_pistadj_campos_en_espanol', mismo(Object.keys(pd), ['id', 'titulo', 'artista', 'album', 'duracionSeg', 'tasaHz', 'clave', 'datos'])
+    && pd.id === 42 && pd.titulo === 'T' && pd.artista === 'A' && pd.album === 'L' && pd.duracionSeg === 120.5 && pd.tasaHz === 96000 && pd.clave === 'id:42' && pd.datos === fila
+    && m1 === m2 && m1.length === 2 && m1[1].titulo === null && m1[1].duracionSeg === undefined && m1[1].clave === 'id:7', { pd: { ...pd, datos: '(fila)' } });
+  const base = [fila];
+  const subs = [];
+  const sr2 = crearProveedorSonoraRev({ obtenerToken: () => 'T', listar: async () => base, suscribir: (f) => { subs.push(f); return () => subs.push('fuera'); }, obtenerStorage: () => undefined });
+  const x1 = await sr2.biblioteca.listar(), x2 = await sr2.biblioteca.listar();
+  const quitar = sr2.biblioteca.suscribir(fn);
+  quitar();
+  ok('prov_sonorarev_listar_y_suscribir', x1 === x2 && x1[0].clave === 'id:42' && x1[0].datos === fila && subs[0] === fn && subs[1] === 'fuera', { subs: subs.length });
+
+  // PUNTO 4 de 0c2: los avisos de bajar son EXACTAMENTE los de 0c1 (textos copiados de djrev/motor/carga.js de 73307cc).
+  const AV = {
+    html: 'El servidor devolvió una página en vez del audio (puede que haya vencido la sesión de Cloudflare Access). Recarga la página y vuelve a intentarlo.',
+    formato: 'El servidor no devolvió audio (application/json).', formatoSin: 'El servidor no devolvió audio (sin tipo).',
+    sesion: 'Tu sesión venció. Recarga la página para volver a entrar y cargar pistas.', noExiste: 'El archivo de esta pista no está en el servidor.',
+    http: 'El servidor respondió 502 al pedir el audio.', sinToken: 'No hay sesión. Recarga la página para volver a entrar.',
+    red: 'No se pudo conectar con el servidor para bajar la pista.', corte: 'Se cortó la descarga de la pista.', cancelada: 'Se canceló la carga.',
+  };
+  const c = (status, contentType) => clasificarRespuesta({ status, contentType }).error;
+  const fetch0 = globalThis.fetch;
+  const res = (body) => ({ status: 200, headers: { get: (k) => (k.toLowerCase() === 'content-type' ? 'audio/flac' : null) }, body });
+  const bajarCon = async (token, respuesta, opts) => { globalThis.fetch = async () => { if (respuesta instanceof Error) throw respuesta; return respuesta; }; try { return await crearBajarSonoraRev({ obtenerToken: () => token })({ id: 1 }, opts ?? {}); } finally { globalThis.fetch = fetch0; } };
+  const sinTok = await bajarCon(null, res(null));
+  const red = await bajarCon('T', new TypeError('Failed to fetch'));
+  const corte = await bajarCon('T', res({ getReader: () => ({ read: async () => { throw new Error('corte'); } }), cancel: async () => {} }));
+  const acx = new AbortController(); acx.abort();
+  const cancel = await bajarCon('T', Object.assign(new Error('AbortError'), { name: 'AbortError' }), { signal: acx.signal });
+  const vistosAv = { html: c(200, 'text/html')?.mensaje, formato: c(200, 'application/json')?.mensaje, formatoSin: c(200, '')?.mensaje, sesion: c(401, 'application/json')?.mensaje,
+    noExiste: c(404, 'text/plain')?.mensaje, http: c(502, 'audio/flac')?.mensaje, sinToken: sinTok.error?.mensaje, red: red.error?.mensaje, corte: corte.error?.mensaje, cancelada: cancel.error?.mensaje };
+  ok('prov_bajar_mismos_avisos_que_0c1', mismo(vistosAv, AV) && sinTok.error.tipo === 'sesion' && red.error.tipo === 'red' && corte.error.tipo === 'red' && cancel.error.tipo === 'cancelada',
+    { distintos: Object.keys(AV).filter((k) => vistosAv[k] !== AV[k]).map((k) => ({ k, visto: vistosAv[k] })) });
 }
 
 const fails = Object.entries(R).filter(([, v]) => (typeof v === 'object' ? !v.ok : !v));

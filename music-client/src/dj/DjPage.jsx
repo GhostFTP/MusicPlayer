@@ -1,11 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { usePlayer } from '../context/PlayerContext.jsx';
 import { useRadio } from '../context/RadioContext.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useToast } from '../components/Toast.jsx';
 import QualityChip from '../components/QualityChip.jsx';
 import { libraryTracks, onLibraryChange } from '../utils/viewTracks.js';
-import ConsolaDj from '../djrev/ConsolaDj.jsx';
+import { ConsolaDjRev } from '../djrev/index.js';
+import { crearProveedorSonoraRev } from './proveedorSonoraRev.js';
 
 // MODO DJ (V1). Sub-paso a: la página y la CONVIVENCIA con el reproductor normal. Sub-paso b: el motor
 // de audio propio (motor/motor.js, un AudioContext con dos decks) y la carga de una pista en A o B
@@ -20,7 +21,9 @@ import ConsolaDj from '../djrev/ConsolaDj.jsx';
 // salida en 'error', o la que falta («conecta "X"»; CueDj avisa con alFaltar cuál es, el motor no lo sabe). Sale en
 // lugar de la nota de V1, nunca las dos. Nada de esto toca PlayerContext.
 //  · DJ-V2 0c2 (frontera DJRev): la consola, los decks, la Mezcla y la Biblioteca viven en djrev/ (ConsolaDj.jsx y
-//    BibliotecaDj.jsx, movidos tal cual); aca queda la pagina de SonoraRev, que les pasa lo del anfitrion por props.
+//    BibliotecaDj.jsx, movidos tal cual); aca queda la pagina de SonoraRev, que monta <ConsolaDjRev> con SU proveedor
+//    (proveedorSonoraRev.js: /stream con el token, /api/tracks como PistaDj, localStorage y la insignia). La pausa de
+//    abajo son los ganchos alActivar/alDesactivar del proveedor, y la radio es `ocupado` (sin montar la consola).
 //  · La consola se re-renderiza con los avisos del motor AGRUPADOS por requestAnimationFrame: un fader
 //    del DDJ-400 manda decenas de mensajes por segundo y cada uno llega en su propia tarea, así que sin
 //    agrupar sería un render por mensaje. Con el ratón el render sigue siendo inmediato (el <input> es
@@ -76,25 +79,39 @@ export default function DjPage({ frenado = false, diag: diagDiferido }) {
   const sonandoRef = useRef(isPlaying);
   sonandoRef.current = isPlaying;
   const sonabaRef = useRef(false);   // ¿sonaba algo cuando el Modo DJ lo pausó?
-  const avisoRef  = useRef(null);    // temporizador del aviso al salir (ver la limpieza)
+  const avisoRef  = useRef(null);    // temporizador del aviso al salir (ver alDesactivar)
+  // pause y toast son estables (useCallback): por ref, el proveedor se crea UNA vez y nunca se recrea.
+  const pauseRef = useRef(pause);
+  pauseRef.current = pause;
+  const toastRef = useRef(toast);
+  toastRef.current = toast;
+  const tokenRef = useRef(token);
+  tokenRef.current = token;
 
-  useEffect(() => {
-    if (radioActiva) return undefined;
-    // En desarrollo, StrictMode desmonta y vuelve a montar los efectos una vez: el aviso de esa
-    // limpieza simulada se cancela acá y no sale. En producción no hay remontaje.
-    clearTimeout(avisoRef.current);
-    if (sonandoRef.current) {
-      sonabaRef.current = true;
-      pause();
-    }
-    return () => {
+  // La pausa al entrar y el aviso al salir: ConsolaDjRev llama alActivar al montarse la consola (sin radio) y
+  // alDesactivar al desmontarse (salir de /dj o empezar una radio), en el mismo momento que el efecto de antes.
+  const proveedor = useMemo(() => crearProveedorSonoraRev({
+    obtenerToken: () => tokenRef.current,
+    listar: libraryTracks,
+    suscribir: onLibraryChange,
+    insignia: InsigniaSonoraRev,
+    alActivar: () => {
+      // En desarrollo, StrictMode desmonta y vuelve a montar los efectos una vez: el aviso de esa
+      // limpieza simulada se cancela acá y no sale. En producción no hay remontaje.
+      clearTimeout(avisoRef.current);
+      if (sonandoRef.current) {
+        sonabaRef.current = true;
+        pauseRef.current();
+      }
+    },
+    alDesactivar: () => {
       if (!sonabaRef.current) return;
       avisoRef.current = setTimeout(() => {
         sonabaRef.current = false;
-        toast('Reanuda con play', { icon: '⏸' });
+        toastRef.current('Reanuda con play', { icon: '⏸' });
       }, 0);
-    };
-  }, [radioActiva, pause, toast]);
+    },
+  }), []);
 
   // Con radio activa no se tapa nada: el reproductor normal es el que suena y sus atajos siguen vivos.
   useEffect(() => {
@@ -129,11 +146,15 @@ export default function DjPage({ frenado = false, diag: diagDiferido }) {
       {/* Sólo se ve por debajo de 900 px (main.css). */}
       <p className="dj-aviso dj-solo-escritorio" role="note">El Modo DJ es solo para escritorio</p>
 
-      {radioActiva
-        ? <p className="dj-aviso dj-aviso-radio" role="status">Sal de la radio para usar el Modo DJ</p>
-        : <ConsolaDj diag={diag} token={token} listar={libraryTracks} suscribir={onLibraryChange} Insignia={QualityChip} />}
+      {radioActiva && <p className="dj-aviso dj-aviso-radio" role="status">Sal de la radio para usar el Modo DJ</p>}
+      <ConsolaDjRev proveedor={proveedor} diag={diag} ocupado={radioActiva} />
     </div>
   );
+}
+
+// La insignia de cada pista de la consola: el chip de calidad de SonoraRev, con la fila original de /api/tracks.
+function InsigniaSonoraRev({ pista }) {
+  return <QualityChip track={pista.datos} />;
 }
 
 function leerDiag() {

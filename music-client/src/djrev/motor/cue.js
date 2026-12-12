@@ -350,11 +350,11 @@ export function pistaMezcladora(nombre, canales) {
 //     seguridad auditiva siempre VOLUMEN_CUE_INICIAL) ni maxChannelCount. serializarCue escribe SÓLO los campos de
 //     arriba y leerCueGuardado sólo los lee: lo demás que haya en el JSON se ignora.
 //   · Lo que no se puede leer (sin storage, JSON roto, v distinta de 1) es «nada guardado»: se ignora sin borrarlo.
-export const CLAVE_CUE = 'djCue';
+export const CLAVE_CUE = 'cue';   // clave LÓGICA (0c2): el almacén del proveedor decide el nombre real (SonoraRev: 'djCue')
 export const VERSION_CUE = 1;
 export const TOPE_SALIDAS = 8;
 
-// El almacén: leer(clave) → string | null y escribir(clave, valor) → true | false. NUNCA lanza: ni al obtener el
+// El almacén: leer(clave) → string | null, escribir(clave, valor) y borrar(clave) (0c2) → true | false. NUNCA lanza: ni al obtener el
 // storage (en Chromium, con las cookies del sitio bloqueadas, leer window.localStorage lanza SecurityError), ni en
 // getItem, ni en setItem (QuotaExceededError con el almacenamiento lleno: la escritura se pierde en silencio).
 export function crearAlmacen(obtener = () => globalThis.localStorage) {
@@ -378,6 +378,14 @@ export function crearAlmacen(obtener = () => globalThis.localStorage) {
         const s = storage();
         if (!s) return false;
         s.setItem(clave, valor);
+        return true;
+      } catch { return false; }
+    },
+    borrar(clave) {
+      try {
+        const s = storage();
+        if (!s || typeof s.removeItem !== 'function') return false;
+        s.removeItem(clave);
         return true;
       } catch { return false; }
     },

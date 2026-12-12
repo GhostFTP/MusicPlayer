@@ -3,13 +3,17 @@
 //   node .claude/tools/snap/perf/guarda-commit.mjs <worktree> <rama> <HEAD esperado (sha completo)> <mensaje.txt> <esperados.txt>
 // esperados.txt: una linea por entrada de `git diff --cached --name-status --find-renames=100%`, con TAB
 // (ej. "M\truta" o "R100\tvieja\tnueva"). Tiene que coincidir EXACTO (mismo conjunto).
+// [numstat.txt] (opcional, 0c2): para los commits que MUEVEN bloques grandes. Una linea "agregadas\tborradas\truta" por
+// cada entrada que pase de 120; tiene que coincidir EXACTO con el numstat real. Lo que no esta declarado sigue con el
+// tope de 120, y una linea declarada que no aparece (o no coincide) es FALLA. No afloja el chequeo de EOL: el CR de los
+// archivos nuevos y el index LF se siguen mirando aparte.
 // Reemplaza en la practica a la guarda.sh del scratchpad, que tenia un "|| true" (si git ls-files fallaba, pasaba) y no
 // corria node --check ni miraba PlayerContext ni music-server. No lee config.ts ni ningun .env: solo nombres de archivo.
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
-const [wt, rama, headEsperado, msgArchivo, esperadosArchivo] = process.argv.slice(2);
+const [wt, rama, headEsperado, msgArchivo, esperadosArchivo, numstatArchivo] = process.argv.slice(2);
 let fallos = 0;
 const fallo = (m) => { console.log('FALLA', m); fallos++; };
 const ok = (m) => console.log('ok', m);
@@ -50,11 +54,16 @@ try {
     const b = fs.readFileSync(path.join(wt, p));
     if (b.includes(13)) fallo('archivo nuevo con CR: ' + p);
   }
-  // 6. numstat (posible EOL roto): ninguna entrada > 120 lineas cambiadas
+  // 6. numstat (posible EOL roto): ninguna entrada > 120 lineas cambiadas, salvo las declaradas EXACTAS en numstat.txt
+  const declaradas = new Set(numstatArchivo ? fs.readFileSync(numstatArchivo, 'utf8').split('\n').map((x) => x.replace(/\r$/, '')).filter(Boolean) : []);
+  const vistas = new Set();
   for (const l of git('diff', '--cached', '--numstat', '--find-renames=100%').split('\n').filter(Boolean)) {
     const [a, d] = l.split('\t');
-    if (a === '-' || +a + +d > 120) fallo('numstat grande o binario: ' + l);
+    if (a === '-') { fallo('numstat binario: ' + l); continue; }
+    if (+a + +d <= 120) continue;
+    if (declaradas.has(l)) { vistas.add(l); ok('numstat grande DECLARADO: ' + l); } else fallo('numstat grande sin declarar: ' + l);
   }
+  for (const l of declaradas) if (!vistas.has(l)) fallo('numstat declarado que no coincide con el real: ' + l);
   ok('numstat revisado');
   // 7. node --check en .js/.mjs tocados que siguen existiendo
   for (const p of enIndice.filter((x) => /\.(m?js)$/.test(x))) {

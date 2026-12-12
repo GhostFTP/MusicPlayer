@@ -86,8 +86,8 @@ export const mutaciones = [
     cambios: [
       {
         archivo: "music-client/src/djrev/motor/cue.js",
-        ancla: "  return {\n    leer(clave) {\n      try {\n        const s = storage();\n        if (!s) return null;\n        const v = s.getItem(clave);\n        return typeof v === 'string' ? v : null;\n      } catch { return null; }\n    },\n    escribir(clave, valor) {\n      try {\n        const s = storage();\n        if (!s) return false;\n        s.setItem(clave, valor);\n        return true;\n      } catch { return false; }\n    },\n  };\n",
-        reemplazo: "  return {\n    leer(clave) { const s = storage(); if (!s) return null; const v = s.getItem(clave); return typeof v === 'string' ? v : null; },\n    escribir(clave, valor) { const s = storage(); if (!s) return false; s.setItem(clave, valor); return true; },\n  };\n",
+        ancla: "  return {\n    leer(clave) {\n      try {\n        const s = storage();\n        if (!s) return null;\n        const v = s.getItem(clave);\n        return typeof v === 'string' ? v : null;\n      } catch { return null; }\n    },\n    escribir(clave, valor) {\n      try {\n        const s = storage();\n        if (!s) return false;\n        s.setItem(clave, valor);\n        return true;\n      } catch { return false; }\n    },\n",
+        reemplazo: "  return {\n    leer(clave) { const s = storage(); if (!s) return null; const v = s.getItem(clave); return typeof v === 'string' ? v : null; },\n    escribir(clave, valor) { const s = storage(); if (!s) return false; s.setItem(clave, valor); return true; },\n",
       },
       {
         archivo: "music-client/src/djrev/motor/cue.js",

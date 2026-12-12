@@ -3,7 +3,7 @@ import { crearListaSalidas } from './motor/salidas.js';
 import {
   nombresVisibles, decidirEleccion, textoListaSalidas, textoEstadoCue, textoAviso,
   VOLUMEN_CUE_INICIAL, DESFASE_MAX_MS, recortarDesfase, textoDesfase, crearDiferido, pistaMezcladora,
-  CLAVE_CUE, crearAlmacen, leerCueGuardado, serializarCue, cueVacio, recordarActual, olvidarActual, recordarDesfase, migrarId,
+  CLAVE_CUE, leerCueGuardado, serializarCue, cueVacio, recordarActual, olvidarActual, recordarDesfase, migrarId,
   decidirRestauracion, decidirVuelta, desfaseAlUsar,
 } from './motor/cue.js';
 import ControlDj, { num } from './ControlDj.jsx';
@@ -35,7 +35,8 @@ import ControlDj, { num } from './ControlDj.jsx';
 //      · sólo el nombre crudo (único) → preseleccionada y «"X" volvió: pulsa "Usar"…», como en e3b.
 //      · ambigua → nada.
 //    Un error de otro tipo con la salida siempre en la lista no se toca.
-//  · RECORDAR (e4a). Clave CLAVE_CUE, por cue.js (crearAlmacen: ningún acceso a localStorage lanza; sin storage la
+//  · RECORDAR (e4a). Clave CLAVE_CUE, en el almacén del proveedor (0c2: prop `almacen`, ya envuelto por ConsolaDj con
+//    almacenSeguro: nada lanza; en SonoraRev es localStorage 'djCue', la clave de siempre; sin storage la
 //    página es la de e3b). Se ESCRIBE: la salida (id, nombre CRUDO, canales) sólo cuando «Usar» termina con ok;
 //    el desfase de la salida en uso al aplicarse; el id nuevo tras restaurar por nombre. «Quitar» (cualquiera de los
 //    dos botones en e4a; desde e4b, sólo el de la fila) olvida la salida y conserva los desfases. Nunca el cue encendido
@@ -77,17 +78,21 @@ export const DEBOUNCE_DESFASE_MS = 150;
 const CUE_VACIO = Object.freeze({ salida: null, nombre: '', canales: '1-2', estado: 'sin-salida', aviso: null,
   activo: Object.freeze({ A: false, B: false }), volumen: VOLUMEN_CUE_INICIAL, desfaseMs: 0 });
 
-// e4a: lo guardado. window.localStorage se lee DENTRO del almacén (puede lanzar). Cada escritura relee lo guardado y
-// cambia sólo lo suyo; si lo que había no se podía leer (otra versión, roto), una acción del usuario lo reemplaza.
-const ALMACEN = crearAlmacen(() => window.localStorage);
-const leerGuardado = () => leerCueGuardado(ALMACEN.leer(CLAVE_CUE));
-const guardar = (cambio) => { ALMACEN.escribir(CLAVE_CUE, serializarCue(cambio(leerGuardado() ?? cueVacio()))); };
+// e4a: lo guardado, en el almacén que llega por prop (0c2: el del proveedor, envuelto: nunca lanza). Cada escritura
+// relee lo guardado y cambia sólo lo suyo; si lo que había no se podía leer (otra versión, roto), una acción del
+// usuario lo reemplaza.
+const leerGuardadoDe = (almacen) => leerCueGuardado(almacen.leer(CLAVE_CUE));
+const guardarEn = (almacen, cambio) => { almacen.escribir(CLAVE_CUE, serializarCue(cambio(leerGuardadoDe(almacen) ?? cueVacio()))); };
 
-export default function CueDj({ motor, refrescar, alFaltar }) {
+export default function CueDj({ motor, refrescar, alFaltar, almacen }) {
   const motorRef = useRef(motor);
   motorRef.current = motor;
   const refrescarRef = useRef(refrescar);
   refrescarRef.current = refrescar;
+  const almacenRef = useRef(almacen);   // 0c2: se lee al usarlo (como antes el módulo), nunca se captura viejo
+  almacenRef.current = almacen;
+  const leerGuardado = () => leerGuardadoDe(almacenRef.current);
+  const guardar = (cambio) => guardarEn(almacenRef.current, cambio);
   const listaRef = useRef(null);
   const [lista, setLista] = useState({ estado: 'inactivo', salidas: [], error: null });
   const [elegido, setElegido] = useState('');

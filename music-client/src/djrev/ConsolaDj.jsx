@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { crearMotor, MEZCLA_INICIAL } from './motor/motor.js';
 import { antesDeBajar, cargarPista, mbTexto } from './motor/carga.js';
 import { filtroFrecuencias, LP_NEUTRA, HP_NEUTRA } from './motor/mezcla.js';
@@ -8,19 +8,25 @@ import ControlDj, { num } from './ControlDj.jsx';
 import { estadoBotonCue, textoNotaCue } from './motor/cue.js';
 import BibliotecaDj from './BibliotecaDj.jsx';
 import { mmss, khz } from './formato.js';
+import { validarProveedor, almacenSeguro, llamarGancho } from './proveedor.js';
 
 // DJRev / la consola del Modo DJ: el motor, los dos decks, la Mezcla, el cue y la Biblioteca (DJ-V2 0c2: sale de
-// dj/DjPage.jsx tal cual; la cabecera de esa pagina sigue explicando su conducta). Lo del anfitrion llega por props:
-// token (la sesion para bajar), listar y suscribir (la biblioteca) e Insignia (el chip de calidad de cada pista).
+// dj/DjPage.jsx tal cual; la cabecera de esa pagina sigue explicando su conducta). Lo del anfitrion llega por el
+// PROVEEDOR (contrato en proveedor.js): bajar (el audio), biblioteca (la lista), almacen (lo que se recuerda) y
+// anfitrion (alActivar/alDesactivar al montar y desmontar, insignia junto a cada pista). La entrada publica es
+// ConsolaDjRev, al final de este archivo (index.js la exporta).
 
 // ── Consola: el motor, los dos decks y la biblioteca ─────────────────────────────────────────────
 
 const LADOS = ['A', 'B'];
 const DECK_VACIO = Object.freeze({ cargando: null, aviso: null, confirmar: null });
 
-export default function ConsolaDj({ diag, token, listar, suscribir, Insignia }) {
-  const tokenRef = useRef(token);
-  tokenRef.current = token;
+function ConsolaDj({ diag, proveedor }) {
+  const proveedorRef = useRef(proveedor);
+  proveedorRef.current = proveedor;
+  const Insignia = proveedor.anfitrion?.insignia ?? null;
+  // El almacen del proveedor, envuelto: un almacen que lanza no rompe la consola (proveedor.js).
+  const almacen = useMemo(() => almacenSeguro(proveedor.almacen), [proveedor.almacen]);
 
   // El motor se crea al montar pero SIN AudioContext (lo crea el primer «Cargar»). Al desmontar se
   // cierra: para lo que suena, suelta los buffers y cierra el contexto, y (alCerrar) la conexión MIDI
@@ -106,7 +112,7 @@ export default function ConsolaDj({ diag, token, listar, suscribir, Insignia }) 
     ponerUi(lado, { cargando: { pista, pct: null }, aviso: null, confirmar: null });
     let ultimoPct = -1;
     const r = await cargarPista(pista, {
-      contexto, token: tokenRef.current, signal: ctrl.signal,
+      contexto, bajar: (p, o) => proveedorRef.current.bajar(p, o), signal: ctrl.signal,
       onProgreso: ({ recibidos, total }) => {
         const pct = total ? Math.floor((recibidos / total) * 100) : null;
         if (pct === ultimoPct) return;
@@ -162,8 +168,8 @@ export default function ConsolaDj({ diag, token, listar, suscribir, Insignia }) 
         ))}
       </div>
       <MezclaDj motor={motor} refrescar={refrescar} midi={midi} onConectarMidi={conectarMidi} />
-      <CueDj motor={motor} refrescar={refrescar} alFaltar={setCueFalta} />
-      <BibliotecaDj onCargar={cargar} listar={listar} suscribir={suscribir} Insignia={Insignia} />
+      <CueDj motor={motor} refrescar={refrescar} alFaltar={setCueFalta} almacen={almacen} />
+      <BibliotecaDj onCargar={cargar} biblioteca={proveedor.biblioteca} Insignia={Insignia} />
     </>
   );
 }
@@ -217,10 +223,10 @@ function Deck({ lado, deck, estado, ui, vistas, onCargar, onCancelar, cueActivo,
       <div className="dj-deck-cabeza">
         <span className="dj-deck-lado" aria-hidden="true">{lado}</span>
         <div className="dj-deck-pista">
-          <div className="dj-deck-titulo">{pista ? pista.title : 'Sin pista'}</div>
-          <div className="dj-deck-artista">{pista ? (pista.artist ?? '') : 'Carga una canción con el botón ' + lado}</div>
+          <div className="dj-deck-titulo">{pista ? pista.titulo : 'Sin pista'}</div>
+          <div className="dj-deck-artista">{pista ? (pista.artista ?? '') : 'Carga una canción con el botón ' + lado}</div>
         </div>
-        {pista && Insignia && <Insignia track={pista} />}
+        {pista && Insignia && <Insignia pista={pista} />}
       </div>
 
       <div className="dj-deck-tiempos">
@@ -337,4 +343,23 @@ function MezclaDj({ motor, refrescar, midi, onConectarMidi }) {
       </div>
     </section>
   );
+}
+
+// -- DJRev: la entrada publica (index.js) -------------------------------------------------------------
+// Con `ocupado` NO se monta la consola (cero AudioContext) ni se llama alActivar: el anfitrion pone su aviso (en
+// SonoraRev, la radio). Los ganchos alActivar/alDesactivar reemplazan al efecto de pausa que tenia DjPage y estan en
+// el MISMO lugar del arbol (el padre de la consola): corren despues de los efectos de la consola al montar, como
+// aquel. Se leen por ref: cambiar de anfitrion no vuelve a llamarlos. Un proveedor incompleto no monta nada y lo dice.
+export default function ConsolaDjRev({ proveedor, diag = false, ocupado = false }) {
+  const valido = useMemo(() => validarProveedor(proveedor), [proveedor]);
+  const anfitrionRef = useRef(proveedor?.anfitrion);
+  anfitrionRef.current = proveedor?.anfitrion;
+  useEffect(() => {
+    if (ocupado || !valido.ok) return undefined;
+    llamarGancho(anfitrionRef.current, 'alActivar');
+    return () => llamarGancho(anfitrionRef.current, 'alDesactivar');
+  }, [ocupado, valido.ok]);
+  if (ocupado) return null;
+  if (!valido.ok) return <p className="dj-aviso" role="alert">{`No se puede abrir la consola: al proveedor le falta ${valido.faltan.join(', ')}.`}</p>;
+  return <ConsolaDj diag={diag} proveedor={proveedor} />;
 }
