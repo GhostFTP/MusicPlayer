@@ -163,7 +163,7 @@ console.info = () => {};   // cargarPista registra cada carga con console.info: 
   siguiente = respuesta(200, 'audio/flac', 5000);
   const bien = await intentar();
   const p0 = pedidos.at(-1);
-  ok('carga_bearer_sin_token_en_url', p0.url === '/stream/42' && !/token/i.test(p0.url) && p0.init.headers.Authorization === 'Bearer T0K', { url: p0.url });
+  ok('carga_bearer_sin_token_en_url', p0.url === '/stream/42' && !/token/i.test(p0.url) && p0.init?.headers?.Authorization === 'Bearer T0K', { url: p0.url });
   ok('carga_registro_completo', bien.ok === true && bien.registro.bytes === 5000 && bien.registro.duracion === 120 && bien.registro.sampleRate === 44100
     && bien.registro.canales === 2 && bien.registro.memoriaBytes === 120 * 44100 * 2 * 4 && bien.registro.msBajada >= 0 && bien.registro.msDecodificacion >= 0, bien.registro ?? bien);
 

@@ -2054,8 +2054,8 @@ try {
 // se aborta y se anota. Contexto propio (sin la sesion ni el /stream falso de tablet-util). Afirma:
 //   ar1  carga y suena: el boton A baja la pista por proveedor.bajar, el deck pasa a pausa, play avanza la posicion > 0,5 s en
 //        ~1 s, UN AudioContext 'running' y alActivar llamado una vez;
-//   ar2  ninguna peticion salio de http://djrev.test (ni http, ni WebSocket) y cada una la atendio el route;
-//   ar3  el bundle no trae nada de SonoraRev: ningun modulo de music-client/src fuera de djrev/, y en los archivos
+//   ar2  ninguna peticion salio de http://djrev.test (ni http, ni WebSocket) y cada una la atendio el route (aunque ar1 falle);
+//   ar3  (sobre el build, aunque ar1 falle) el bundle no trae nada de SonoraRev: ningun modulo de music-client/src fuera de djrev/, y en los archivos
 //        servidos no aparece sonorarev, /api/, /stream/, Bearer ni djCue (salvo la puerta window.__djCue).
 // data: y blob: no son red (no salen de la pagina): no cuentan como peticion.
 {
@@ -2119,7 +2119,7 @@ try {
     && r1.cargado?.titulo === 'Seno 440' && !!r1.sonando && av1 && av1.p1 - av1.p0 > 0.5
     && e1?.creados === 1 && e1.estados[0] === 'running' && JSON.stringify(e1.registro?.bajadas) === '[1]' && e1.registro.alActivar === 1 && erroresAr.length === 0,
   { errArn, r1, av1, e1, errores: erroresAr });
-  ok('ar2_arnes_ninguna_peticion_fuera_de_su_origen', !errArn && pedidos.length >= 2 && fuera.length === 0 && sockets.length === 0
+  ok('ar2_arnes_ninguna_peticion_fuera_de_su_origen', !!arn && pedidos.length >= 2 && fuera.length === 0 && sockets.length === 0
     && pedidos.every((u) => new URL(u).origin === ORIGEN) && pedidos.length === atendidos.length,
   { errArn, pedidos: pedidos.length, atendidos: atendidos.length, fuera, sockets, ejemplo: pedidos.slice(0, 4) });
   let bundle = null;
@@ -2143,7 +2143,7 @@ try {
       bundle = { archivos: archivos.length, js: archivos.filter((f) => f.endsWith('.js')).length, hallados, modulosDjrev: deLaApp.length - fueraDeDjrev.length, fueraDeDjrev: fueraDeDjrev.map((m) => relativo(RAIZ_AR, m)) };
     }
   } catch (e) { bundle = { error: String(e?.message ?? e).split('\n')[0] }; }
-  ok('ar3_arnes_bundle_sin_sonorarev', !errArn && !!bundle && !bundle.error && bundle.js >= 1 && bundle.hallados.length === 0 && bundle.modulosDjrev >= 10 && bundle.fueraDeDjrev.length === 0,
+  ok('ar3_arnes_bundle_sin_sonorarev', !!arn && !!bundle && !bundle.error && bundle.js >= 1 && bundle.hallados.length === 0 && bundle.modulosDjrev >= 10 && bundle.fueraDeDjrev.length === 0,
     { errArn, bundle });
   REG.ar_ms = { build: arn?.ms ?? null, total: Date.now() - t0 };
   await c?.close().catch(() => {});
