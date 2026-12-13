@@ -2145,6 +2145,57 @@ try {
   } catch (e) { bundle = { error: String(e?.message ?? e).split('\n')[0] }; }
   ok('ar3_arnes_bundle_sin_sonorarev', !!arn && !!bundle && !bundle.error && bundle.js >= 1 && bundle.hallados.length === 0 && bundle.modulosDjrev >= 10 && bundle.fueraDeDjrev.length === 0,
     { errArn, bundle });
+  // ar4 (0a C6): el LAYOUT con el CSS real de DJRev, standalone: la base propia del arnes (djrev-arnes/index.html) y
+  // ningun mapeo --dj-*, asi que la hoja se ve con sus RESPALDOS. Con las dos pistas cargadas, a 1280 px: (a) los dos decks
+  // en la misma fila, (b) sin scroll horizontal en el documento ni en .dj-page, (c) ningun elemento de .dj-page se sale de
+  // el, (d) el fondo del deck es el respaldo de --dj-surface (#1a1a1a) y el texto de su boton play el de --dj-text
+  // (#f0f0f0); (e) a 1024 px otra vez (a)-(c). Pagina propia en el mismo contexto (mismo route, mismo origen).
+  const t4 = Date.now();
+  let m4 = null; let err4 = null;
+  try {
+    if (!arn || !c) throw new Error('sin arnes');
+    const p4 = await c.newPage(); p4.setDefaultTimeout(8000);
+    p4.on('pageerror', (e) => erroresAr.push(String(e.message).slice(0, 140)));
+    await p4.setViewportSize({ width: 1280, height: 800 });
+    await p4.goto(ORIGEN + '/');
+    await p4.waitForSelector('.dj-fila[data-id="1"] .dj-cargar-a', { timeout: 15000 });
+    await p4.locator('.dj-fila[data-id="1"] .dj-cargar-a').click();
+    await p4.locator('.dj-fila[data-id="2"] .dj-cargar-b').click();
+    const cargados = await esperar(() => p4.evaluate(() => {
+      const e = ['A', 'B'].map((l) => document.querySelector(`.dj-deck[data-lado="${l}"]`)?.dataset.estado);
+      return e.every((x) => x === 'pausa') ? e : null;
+    }), 8000);
+    const medir = () => p4.evaluate(async () => {
+      await new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res)));
+      const pagina = document.querySelector('.dj-page'); const pr = pagina.getBoundingClientRect();
+      const [a, b] = ['A', 'B'].map((l) => document.querySelector(`.dj-deck[data-lado="${l}"]`));
+      const ra = a.getBoundingClientRect(); const rb = b.getBoundingClientRect();
+      const fuera = [];
+      for (const el of pagina.querySelectorAll('*')) {
+        const r = el.getBoundingClientRect();
+        if (!r.width && !r.height) continue;
+        if (r.left < pr.left - 0.5 || r.right > pr.right + 0.5) fuera.push(`${el.tagName.toLowerCase()}.${[...el.classList].join('.')} ${Math.round(r.left)}..${Math.round(r.right)}`);
+      }
+      const de = document.documentElement;
+      return {
+        ancho: innerWidth, mismaFila: Math.abs(ra.top - rb.top) < 1 && rb.left >= ra.right - 0.5,
+        decks: [[Math.round(ra.left), Math.round(ra.top), Math.round(ra.width)], [Math.round(rb.left), Math.round(rb.top), Math.round(rb.width)]],
+        doc: [de.scrollWidth, de.clientWidth], pagina: [pagina.scrollWidth, pagina.clientWidth, Math.round(pr.left), Math.round(pr.right)],
+        fuera: fuera.slice(0, 6), nFuera: fuera.length,
+        fondoDeck: getComputedStyle(a).backgroundColor, textoPlay: getComputedStyle(a.querySelector('.dj-play')).color, textoDeck: getComputedStyle(a).color,
+      };
+    });
+    const m1280 = await medir();
+    await p4.setViewportSize({ width: 1024, height: 800 });
+    const m1024 = await medir();
+    m4 = { cargados, m1280, m1024 };
+    await p4.close();
+  } catch (e) { err4 = String(e?.message ?? e).split('\n')[0].slice(0, 200); }
+  const lay = (m, w) => !!m && m.ancho === w && m.mismaFila && m.doc[0] <= m.doc[1] && m.pagina[0] <= m.pagina[1] && m.nFuera === 0;
+  ok('ar4_arnes_layout_con_la_hoja_real', !err4 && !!m4?.cargados && lay(m4.m1280, 1280) && lay(m4.m1024, 1024)
+    && m4.m1280.fondoDeck === 'rgb(26, 26, 26)' && m4.m1280.textoPlay === 'rgb(240, 240, 240)' && erroresAr.length === 0,
+  { err4, ...m4, errores: erroresAr });
+  REG.ar4_ms = Date.now() - t4;
   REG.ar_ms = { build: arn?.ms ?? null, total: Date.now() - t0 };
   await c?.close().catch(() => {});
 }

@@ -7,4 +7,6 @@ import { crearProveedorFalso } from './proveedorFalso.js';
 const proveedor = crearProveedorFalso();
 // Para dj-func: lo que el proveedor vio (bajadas, ganchos, almacen) y si el contrato lo acepta.
 window.__arnes = { registro: proveedor.registro, valido: validarProveedor(proveedor) };
-createRoot(document.getElementById('root')).render(<ConsolaDjRev proveedor={proveedor} diag={false} ocupado={false} />);
+// 0a C6: dentro de un .dj-page, como la monta el anfitrion (la consola es un fragmento): ar4 mide el desborde contra el.
+// Es solo el contenedor: sin el CSS del anfitrion ni ningun mapeo --dj-* (la hoja usa sus respaldos).
+createRoot(document.getElementById('root')).render(<div className="dj-page"><ConsolaDjRev proveedor={proveedor} diag={false} ocupado={false} /></div>);
