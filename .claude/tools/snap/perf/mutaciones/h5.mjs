@@ -57,8 +57,8 @@ export const mutaciones = [
     cambios: [
       {
         archivo: "music-client/src/djrev/dj.css",
-        ancla: ".dj-deck-cue-nota, .dj-deck-cue-motivo { margin: 0; color: var(--text-muted); font-size: 12px; }\n",
-        reemplazo: ".dj-deck-cue-nota, .dj-deck-cue-motivo { margin: 0; color: var(--text-muted); font-size: 12px; }\n.dj-deck-cue-motivo { margin-top: -24px; }\n",
+        ancla: ".dj-deck-cue-nota, .dj-deck-cue-motivo { margin: 0; color: var(--dj-text-muted, #888888); font-size: 12px; }\n",
+        reemplazo: ".dj-deck-cue-nota, .dj-deck-cue-motivo { margin: 0; color: var(--dj-text-muted, #888888); font-size: 12px; }\n.dj-deck-cue-motivo { margin-top: -24px; }\n",
       },
     ],
   },

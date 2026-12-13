@@ -2132,7 +2132,7 @@ const motorFalso = (log = []) => ({
 // nadie fuera de src/dj/ importa djrev/ y src/dj/ solo importa djrev/index.js. Los controles prueban que lo que no se
 // puede leer o clasificar es FALLA, con archivos falsos en memoria.
 {
-  const { cargarEsbuild, cargarPostcss, revisarDjrev, revisarInversa, revisarCssAnfitrion, MINIMO_DJREV, HOJA_OBLIGATORIA, REGLAS_DJREV_EN_ANFITRION } = await import('./frontera-djrev.mjs');
+  const { cargarEsbuild, cargarPostcss, revisarDjrev, revisarInversa, revisarCssAnfitrion, revisarTokensDj, MINIMO_DJREV, HOJA_OBLIGATORIA, REGLAS_DJREV_EN_ANFITRION } = await import('./frontera-djrev.mjs');
   const { sep } = await import('node:path');
   let esb = null; let errEsb = null;
   try { esb = await cargarEsbuild(ROOT); } catch (e) { errEsb = String(e?.message ?? e).split('\n')[0]; }
@@ -2227,11 +2227,22 @@ const motorFalso = (log = []) => ({
     url_de_fondo: [conHoja('.dj-a { background: url(/img/x.png); }'), ['css-prohibido']],
     font_face: [conHoja('@font-face { font-family: X; src: local(X); }\n' + HOJA), ['css-prohibido']],
     selector_body: [conHoja('body { margin: 0; }'), ['selector-fuera-de-djrev']],
-    selector_root_y_universal: [conHoja(':root { --x: 1; }\n.dj-a * { margin: 0; }'), ['selector-fuera-de-djrev']],
+    selector_root_y_universal: [conHoja(':root { --x: 1; }\n.dj-a * { margin: 0; }'), ['selector-fuera-de-djrev', 'variable-fuera-de-djrev']],
     selector_del_anfitrion: [conHoja('.player-bar { display: none; }'), ['selector-fuera-de-djrev']],
     clase_ajena_dentro: [conHoja('.dj-x .lib-heading { color: red; }'), ['selector-fuera-de-djrev']],
     keyframes_ajeno: [conHoja('@keyframes spin { from { opacity: 0; } to { opacity: 1; } }'), ['keyframes-fuera-de-djrev']],
     api_en_la_hoja: [conHoja('.dj-a::after { content: "/api/x"; }'), ['cadena-prohibida']],
+    // 0a C5: los tokens de la hoja.
+    token_del_anfitrion: [conHoja('.dj-a { color: var(--text-muted); }'), ['var-fuera-de-djrev']],
+    token_en_mayusculas: [conHoja('.dj-a { color: VAR(--text); }'), ['var-fuera-de-djrev']],
+    token_sin_respaldo: [conHoja('.dj-a { color: var(--dj-text); }'), ['var-sin-respaldo']],
+    respaldo_vacio: [conHoja('.dj-a { color: var(--dj-text, ); }'), ['var-respaldo-vacio']],
+    respaldo_anidado: [conHoja('.dj-a { color: var(--dj-text, var(--text)); }'), ['var-respaldo-anidado']],
+    variable_ajena_definida: [conHoja('.dj-a { --text-muted: red; }'), ['variable-fuera-de-djrev']],
+    arroba_property: [conHoja('@property --dj-x { syntax: "<color>"; inherits: false; initial-value: red; }\n' + HOJA), ['css-prohibido']],
+    var_fuera_de_un_valor: [conHoja('@media (min-width: var(--dj-ancho, 900px)) { .dj-a { color: red; } }'), ['var-fuera-de-declaracion']],
+    var_parentesis_en_texto: [conHoja('.dj-a::after { content: var(--dj-txt, "("); }'), ['var-no-clasificable']],
+    token_bien_formado: [conHoja('.dj-a { color: var(--dj-text, #f0f0f0); border: 1px solid var(--dj-border, rgba(0, 0, 0, .5)); --dj-propia: 1px; }'), []],
     sin_postcss: [esb ? revisarDjrev({ raiz: RF, esb, postcss: null, fs: fsFalso({ ...relleno, 'djrev/index.js': IDX, 'djrev/dj.css': HOJA }) }) : null, ['sin-postcss']],
     // Lo que SI pasa: la excepcion exacta, __djCue, comentarios (no son codigo), react, react-dom, export from interno,
     // import() y new URL con literal adentro.
@@ -2279,6 +2290,40 @@ const motorFalso = (log = []) => ({
   };
   const malosC = Object.entries(CTRL_C).filter(([, [r, esperado]]) => JSON.stringify(reglas(r)) !== JSON.stringify(esperado)).map(([k, [r, esperado]]) => ({ k, esperado, visto: reglas(r), fallas: r?.fallas }));
   ok('frontera_controles_css_anfitrion_falla_cerrada', !!pcss && malosC.length === 0, { errPcss, controles: Object.keys(CTRL_C).length, malos: malosC });
+
+  // 0a C5: consistencia de los tokens del lado del ANFITRION (revisarTokensDj). Arbol real: los --dj-* que lee dj.css son
+  // exactamente los que mapea .dj-page, cada mapeo es var(--x) y cada respaldo es el valor de hoy en :root.
+  let tok = null; let lanzoTok = null;
+  try { tok = revisarTokensDj({ raiz: ROOT, postcss: pcss }); } catch (e) { lanzoTok = String(e?.message ?? e).split('\n')[0]; }
+  ok('frontera_tokens_anfitrion_consistentes', !lanzoTok && !errPcss && tok.ok && tok.usados.length >= 9 && JSON.stringify(tok.usados) === JSON.stringify(tok.mapeados),
+    { errPcss, lanzoTok, usados: tok?.usados, mapeados: tok?.mapeados, fallas: tok?.fallas });
+  const tokens = (archivos, op, mas = {}) => revisarTokensDj({ raiz: RF, postcss: pcss, fs: fsFalso(archivos, op), ...mas });
+  const RAIZ_T = ':root { --text: #f0f0f0; --border: #2c2c2c; --accent: #a78bfa; }\n';
+  const MAPA_T = '.dj-page { padding-bottom: 32px; --dj-text: var(--text); --dj-border: var(--border); }\n';
+  const HOJA_T = '.dj-a { color: var(--dj-text, #f0f0f0); border: 1px solid var(--dj-border, #2c2c2c); }\n.dj-b { color: var(--dj-text, #F0F0F0); }';
+  const DJ = 'djrev/dj.css';
+  const CTRL_T = {
+    validos: [tokens({ [MAIN]: RAIZ_T + MAPA_T, [DJ]: HOJA_T }), []],
+    falta_un_mapeo: [tokens({ [MAIN]: RAIZ_T + '.dj-page { --dj-text: var(--text); }', [DJ]: HOJA_T }), ['token-sin-mapeo']],
+    mapeo_de_mas: [tokens({ [MAIN]: RAIZ_T + MAPA_T.replace('}', ' --dj-accent: var(--accent); }'), [DJ]: HOJA_T }), ['mapeo-sin-uso']],
+    mapeo_a_otra_variable: [tokens({ [MAIN]: RAIZ_T + MAPA_T.replace('var(--border)', 'var(--text)'), [DJ]: HOJA_T }), ['mapeo-equivocado']],
+    mapeo_literal: [tokens({ [MAIN]: RAIZ_T + MAPA_T.replace('var(--border)', '#2c2c2c'), [DJ]: HOJA_T }), ['mapeo-equivocado']],
+    respaldo_distinto: [tokens({ [MAIN]: RAIZ_T + MAPA_T, [DJ]: HOJA_T.replace('#2c2c2c', '#2c2c2d') }), ['respaldo-distinto']],
+    el_anfitrion_cambia_su_tema: [tokens({ [MAIN]: RAIZ_T.replace('#2c2c2c', '#333333') + MAPA_T, [DJ]: HOJA_T }), ['respaldo-distinto']],
+    un_tema_redefine_la_variable: [tokens({ [MAIN]: RAIZ_T + MAPA_T + '@media (prefers-color-scheme: light) { :root { --border: #dddddd; } }', [DJ]: HOJA_T }), ['token-redefinido']],
+    variable_sin_raiz: [tokens({ [MAIN]: ':root { --text: #f0f0f0; }\n' + MAPA_T, [DJ]: HOJA_T }), ['token-sin-raiz']],
+    mapeo_fuera_de_dj_page: [tokens({ [MAIN]: RAIZ_T + MAPA_T + '.layout { --dj-text: var(--text); }', [DJ]: HOJA_T }), ['mapeo-fuera-de-dj-page']],
+    mapeo_en_un_media: [tokens({ [MAIN]: RAIZ_T + MAPA_T + '@media (max-width: 899px) { .dj-page { --dj-border: var(--border); } }', [DJ]: HOJA_T }), ['mapeo-fuera-de-dj-page']],
+    mapeo_repetido: [tokens({ [MAIN]: RAIZ_T + MAPA_T + '.dj-page { --dj-text: var(--text); }', [DJ]: HOJA_T }), ['mapeo-repetido']],
+    hoja_sin_tokens: [tokens({ [MAIN]: RAIZ_T + MAPA_T, [DJ]: '.dj-a { color: red; }' }), ['mapeo-sin-uso', 'sin-tokens']],
+    hoja_falta: [tokens({ [MAIN]: RAIZ_T + MAPA_T }), ['ilegible']],
+    hoja_no_parsea: [tokens({ [MAIN]: RAIZ_T + MAPA_T, [DJ]: '.dj-a {' }), ['no-parsea']],
+    anfitrion_ilegible: [tokens({ [MAIN]: RAIZ_T + MAPA_T, [DJ]: HOJA_T }, { ilegibles: [MAIN] }), ['ilegible']],
+    sin_css_del_anfitrion: [tokens({ [DJ]: HOJA_T }), ['menos-archivos-que-el-minimo']],
+    sin_postcss: [revisarTokensDj({ raiz: RF, postcss: null, fs: fsFalso({ [MAIN]: RAIZ_T + MAPA_T, [DJ]: HOJA_T }) }), ['sin-postcss']],
+  };
+  const malosT = Object.entries(CTRL_T).filter(([, [r, esperado]]) => JSON.stringify(reglas(r)) !== JSON.stringify(esperado)).map(([k, [r, esperado]]) => ({ k, esperado, visto: reglas(r), fallas: r?.fallas }));
+  ok('frontera_controles_tokens_falla_cerrada', !!pcss && malosT.length === 0, { errPcss, controles: Object.keys(CTRL_T).length, malos: malosT });
 }
 
 // 0c3: el almacen de localStorage de SonoraRev es una COPIA (src/dj/ ya no importa djrev/proveedor.js): tiene que portarse

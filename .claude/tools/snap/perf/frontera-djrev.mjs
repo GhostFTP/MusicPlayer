@@ -139,10 +139,45 @@ function revisarHoja(r, texto, { postcss, prohibidos }, fallas) {
       if (ajeno) fallas.push({ regla: 'selector-fuera-de-djrev', archivo: r, detalle: s.slice(0, 120) });
     }
   });
+  // 0a C5: los TOKENS. Toda lectura var( es var(--dj-<nombre>, <respaldo literal>) (respaldo no vacio y sin var() adentro)
+  // y la hoja solo define variables --dj-*. Un var( fuera de un valor (selector, @media) tampoco se acepta.
+  let enValores = 0;
+  raiz.walkDecls((d) => {
+    if (d.prop.startsWith('--') && !/^--dj-[\w-]+$/.test(d.prop)) fallas.push({ regla: 'variable-fuera-de-djrev', archivo: r, detalle: d.prop });
+    enValores += [...d.value.matchAll(/var\s*\(/gi)].length;
+    const ls = lecturasVar(d.value);
+    if (ls === null) { fallas.push({ regla: 'var-no-clasificable', archivo: r, detalle: `${d.prop}: ${d.value}`.slice(0, 120) }); return; }
+    for (const l of ls) {
+      const det = `${d.prop}: ${l.texto}`.slice(0, 120);
+      if (!/^--dj-[\w-]+$/.test(l.nombre)) fallas.push({ regla: 'var-fuera-de-djrev', archivo: r, detalle: det });
+      else if (l.respaldo === null) fallas.push({ regla: 'var-sin-respaldo', archivo: r, detalle: det });
+      else if (!l.respaldo) fallas.push({ regla: 'var-respaldo-vacio', archivo: r, detalle: det });
+      else if (/var\s*\(/i.test(l.respaldo)) fallas.push({ regla: 'var-respaldo-anidado', archivo: r, detalle: det });
+    }
+  });
+  const enTotal = [...sinComentarios.matchAll(/var\s*\(/gi)].length;
+  if (enTotal !== enValores) fallas.push({ regla: 'var-fuera-de-declaracion', archivo: r, detalle: `${enTotal - enValores} var( fuera de un valor` });
   for (const [nombre, re] of prohibidos) {
     const n = [...sinComentarios.matchAll(re)].length;
     if (n) fallas.push({ regla: 'cadena-prohibida', archivo: r, detalle: `${nombre} x${n}` });
   }
+}
+
+/** 0a C5: las lecturas var( de un valor CSS. -> [{ nombre, respaldo (null sin coma), texto }], o null si los parentesis no
+ *  cierran. Un var() dentro del respaldo no cuenta como lectura aparte: es parte de ese respaldo (var-respaldo-anidado). */
+export function lecturasVar(valor) {
+  const out = []; const re = /var\s*\(/gi; let m;
+  while ((m = re.exec(valor))) {
+    const ini = m.index + m[0].length; let prof = 1; let j = ini;
+    for (; j < valor.length && prof; j++) { if (valor[j] === '(') prof++; else if (valor[j] === ')') prof--; }
+    if (prof) return null;
+    const dentro = valor.slice(ini, j - 1);
+    let p = 0; let coma = -1;
+    for (let k = 0; k < dentro.length; k++) { const c = dentro[k]; if (c === '(') p++; else if (c === ')') p--; else if (c === ',' && p === 0) { coma = k; break; } }
+    out.push({ nombre: (coma < 0 ? dentro : dentro.slice(0, coma)).trim(), respaldo: coma < 0 ? null : dentro.slice(coma + 1).trim(), texto: valor.slice(m.index, j) });
+    re.lastIndex = j;
+  }
+  return out;
 }
 
 /** Regla 3 (0a C3): en el CSS de music-client/src fuera de djrev/ solo quedan las clases dj- del anfitrion.
@@ -171,6 +206,57 @@ export function revisarCssAnfitrion({ raiz, fs = fsReal, postcss, minimo = 1 }) 
     });
   }
   return { ok: fallas.length === 0, archivos: archivos.length, reglasDeDjrev, fallas };
+}
+
+/** 0a C5: consistencia de los tokens del lado del ANFITRION (la corre dj-unit; djrev/ no sabe nada de esto).
+ *  (a) los --dj-* que lee djrev/dj.css son EXACTAMENTE los que mapea la regla .dj-page (de primer nivel) del CSS del
+ *  anfitrion; (b) cada mapeo es --dj-x: var(--x); (c) cada respaldo de dj.css es el valor que --x tiene HOY en el :root de
+ *  primer nivel, y --x se define UNA sola vez (un tema o un @media que la redefina tambien es FALLA: el respaldo quedaria
+ *  viejo en ese contexto). Si el anfitrion cambia su tema, (c) da FALLA a proposito. -> { ok, usados, mapeados, fallas[] } */
+export function revisarTokensDj({ raiz, fs = fsReal, postcss, minimo = 1 }) {
+  const src = join(raiz, 'music-client', 'src'); const djrev = join(src, 'djrev');
+  const fallas = []; const fin = (extra = {}) => ({ ok: fallas.length === 0, usados: [], mapeados: [], fallas, ...extra });
+  if (!postcss || typeof postcss.parse !== 'function') { fallas.push({ regla: 'sin-postcss' }); return fin(); }
+  const parsear = (f) => {
+    const r = rel(raiz, f); let texto;
+    try { texto = fs.leer(f); } catch (e) { fallas.push({ regla: 'ilegible', archivo: r, detalle: String(e?.code ?? e?.message ?? e) }); return null; }
+    if (typeof texto !== 'string') { fallas.push({ regla: 'ilegible', archivo: r, detalle: typeof texto }); return null; }
+    try { const a = postcss.parse(texto); a.walkComments((c) => c.remove()); return a; } catch (e) { fallas.push({ regla: 'no-parsea', archivo: r, detalle: String(e?.reason ?? e?.message ?? e).split('\n')[0].slice(0, 160) }); return null; }
+  };
+  let archivos = [];
+  try { archivos = fs.listar(src).filter((f) => /\.css$/i.test(f) && !dentroDe(djrev, f)); } catch (e) { fallas.push({ regla: 'carpeta-ilegible', archivo: 'music-client/src', detalle: String(e?.code ?? e?.message ?? e) }); return fin(); }
+  if (archivos.length < minimo) { fallas.push({ regla: 'menos-archivos-que-el-minimo', detalle: `${archivos.length} < ${minimo}` }); return fin(); }
+  const hoja = parsear(join(djrev, 'dj.css'));
+  const anfitrion = archivos.map((f) => [rel(raiz, f), parsear(f)]);
+  if (!hoja || anfitrion.some(([, a]) => !a)) return fin();
+  const usos = new Map();   // nombre sin --dj- -> Set de respaldos
+  hoja.walkDecls((d) => { for (const l of lecturasVar(d.value) ?? []) { const m = /^--dj-([\w-]+)$/.exec(l.nombre); if (m && l.respaldo !== null) { if (!usos.has(m[1])) usos.set(m[1], new Set()); usos.get(m[1]).add(l.respaldo); } } });
+  const mapeos = new Map(); const defs = new Map();
+  for (const [r, a] of anfitrion) a.walkDecls((d) => {
+    const enDjPage = d.parent?.type === 'rule' && d.parent.selector.trim() === '.dj-page' && d.parent.parent?.type === 'root';
+    const m = /^--dj-([\w-]+)$/.exec(d.prop);
+    if (m) {
+      if (!enDjPage) fallas.push({ regla: 'mapeo-fuera-de-dj-page', archivo: r, detalle: `${d.parent?.selector ?? '?'} { ${d.prop} }`.slice(0, 120) });
+      else if (mapeos.has(m[1])) fallas.push({ regla: 'mapeo-repetido', archivo: r, detalle: d.prop });
+      else mapeos.set(m[1], d.value.trim());
+    } else if (d.prop.startsWith('--')) {
+      const n = d.prop.slice(2); if (!defs.has(n)) defs.set(n, []);
+      defs.get(n).push({ r, raiz: d.parent?.type === 'rule' && d.parent.selector.trim() === ':root' && d.parent.parent?.type === 'root', valor: d.value.trim() });
+    }
+  });
+  if (usos.size < minimo) fallas.push({ regla: 'sin-tokens', detalle: `${usos.size} < ${minimo}` });
+  for (const n of usos.keys()) if (!mapeos.has(n)) fallas.push({ regla: 'token-sin-mapeo', detalle: `--dj-${n}` });
+  for (const [n, v] of mapeos) {
+    if (!usos.has(n)) fallas.push({ regla: 'mapeo-sin-uso', detalle: `--dj-${n}` });
+    if (v !== `var(--${n})`) fallas.push({ regla: 'mapeo-equivocado', detalle: `--dj-${n}: ${v}` });
+  }
+  for (const [n, respaldos] of usos) {
+    const l = defs.get(n) ?? [];
+    if (!l.length) { fallas.push({ regla: 'token-sin-raiz', detalle: `--${n}` }); continue; }
+    if (l.length > 1 || !l[0].raiz) { fallas.push({ regla: 'token-redefinido', detalle: `--${n} x${l.length}` }); continue; }
+    for (const resp of respaldos) if (resp.toLowerCase() !== l[0].valor.toLowerCase()) fallas.push({ regla: 'respaldo-distinto', detalle: `--dj-${n}: ${resp} != :root ${l[0].valor}` });
+  }
+  return fin({ usados: [...usos.keys()].sort(), mapeados: [...mapeos.keys()].sort() });
 }
 
 /** Lee y normaliza; devuelve el codigo o empuja la falla. */

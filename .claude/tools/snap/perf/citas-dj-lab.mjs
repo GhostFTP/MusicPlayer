@@ -124,7 +124,7 @@ const E = [  // [archivo, línea, texto que tiene que estar en esa línea]
   ['h5.mjs', 22, 'id: "D1"'], ['h5.mjs', 33, 'id: "D2"'], ['h5.mjs', 44, 'id: "D3"'], ['h5.mjs', 55, 'id: "D4"'], ['h5.mjs', 66, 'id: "D5"'], ['h5.mjs', 77, 'id: "D6"'],
   ['dj.css', 130, '.dj-cue-salida {'], ['dj.css', 133, 'min-width: 0;'],   // 133 = el min-width del select (ancla débil: la 130 fija el bloque)
   ['dj.css', 143, '.dj-cue-canales { display: flex; align-items: center; gap: 12px; margin: 0; padding: 0; border: 0; min-width: 0;'],
-  ['DjPage.jsx', 147, 'El Modo DJ es solo para escritorio'], ['main.css', 6857, '@media (max-width: 899px) {'], ['main.css', 6858, '.dj-solo-escritorio { display: block; }'],
+  ['DjPage.jsx', 147, 'El Modo DJ es solo para escritorio'], ['main.css', 6869, '@media (max-width: 899px) {'], ['main.css', 6870, '.dj-solo-escritorio { display: block; }'],
   // m0 (DJ-M1): los canales falsos del cue y su caso en la página.
   ['dj-falsos.mjs', 59, 'const POR_DEFECTO = 4;'], ['dj-falsos.mjs', 75, "'IndexSizeError'"], ['dj-falsos.mjs', 56, 'COPIA de simularCanales'],
   ['dj-falsos.mjs', 57, 'export const instalarCanales'], ['dj-func.mjs', 2168, 'function simularCanales(c)'], ['dj-func.mjs', 189, 'await simularCanales(ctx);'],
@@ -135,7 +135,7 @@ const E = [  // [archivo, línea, texto que tiene que estar en esa línea]
   // f1 (DJ-F1): el freno del reproductor normal y su nota.
   ['Layout.jsx', 347, 'function FrenoDj({ activo, alFrenar })'], ['Layout.jsx', 281, '<FrenoDj activo={djActivo}'],
   ['Layout.jsx', 183, 'if (djActivo) setShowQueue(false);'], ['DjPage.jsx', 143, 'className="dj-nota-normal"'],
-  ['main.css', 6855, '.dj-nota-normal { margin: 0 0 0 16px; color: var(--text-muted);'],
+  ['main.css', 6867, '.dj-nota-normal { margin: 0 0 0 16px; color: var(--text-muted);'],
   ['dj-matriz.mjs', 122, 'const CONOCIDOS_ENV = (() => {'], ['BibliotecaDj.jsx', 29, "useWindowedRows(filtered.length, { overscan: 8, scroller: '.dj-lista-scroll' })"],
   // 0c2: el proveedor (la clave guardada de siempre, el almacen envuelto) y ocupado.
   ['proveedorSonoraRev.js', 133, "CLAVES_GUARDADAS = Object.freeze({ cue: 'djCue' })"], ['proveedor.js', 52, 'export function almacenSeguro(almacen)'], ['ConsolaDj.jsx', 362, 'if (ocupado) return null;'],
@@ -144,7 +144,7 @@ const E = [  // [archivo, línea, texto que tiene que estar en esa línea]
   ['frontera-djrev.mjs', 53, "['motor/cue.js', 'localStorage', 1,"], ['frontera-djrev.mjs', 27, 'MINIMO_DJREV = 17'], ['frontera-djrev.mjs', 76, 'export function normalizar(esb, texto)'],
   ['index.js', 8, 'export { default as ConsolaDjRev }'], ['proveedorSonoraRev.js', 26, 'Sin imports de djrev/'], ['proveedorSonoraRev.js', 166, 'export function crearAlmacenLocal(obtener)'],
   ['proveedor.js', 34, 'export function validarProveedor(p)'], ['proveedor.js', 70, 'export function llamarGancho(anfitrion, nombre)'],
-  ['dj-unit.mjs', 2245, "ok('frontera_controles_djrev_falla_cerrada'"], ['construir.mjs', 22, 'outDir: SALIDA'],
+  ['dj-unit.mjs', 2256, "ok('frontera_controles_djrev_falla_cerrada'"], ['construir.mjs', 22, 'outDir: SALIDA'],
   ['dj-func.mjs', 2062, "const ORIGEN = 'http://djrev.test'"], ['dj-func.mjs', 2146, "ok('ar3_arnes_bundle_sin_sonorarev'"],
 ];
 if (process.argv[2] === '--archivos') { console.log(JSON.stringify([...new Set(E.map(([k]) => F[k] ?? null))].sort())); process.exit(0); }

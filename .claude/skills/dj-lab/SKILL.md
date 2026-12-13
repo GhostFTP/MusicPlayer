@@ -47,7 +47,7 @@ con hardware y prototipos: `sonorarev-dj-audio`. Esta skill no las repite.
   - `djrev/` tiene menos de `MINIMO_DJREV` archivos (`frontera-djrev.mjs:27`): una carpeta vacía no pasa.
 
   Casos: los `frontera_*` de dj-unit, con 27 + 9 controles en archivos falsos que tienen que dar cada uno su regla
-  (`dj-unit.mjs:2245`). Es un cable trampa sobre el texto, no un sandbox: una cadena armada por partes no la ve.
+  (`dj-unit.mjs:2256`). Es un cable trampa sobre el texto, no un sandbox: una cadena armada por partes no la ve.
 - **El arnés** (`.claude/tools/snap/perf/djrev-arnes/`) monta SÓLO `djrev/index.js` con un proveedor falso (WAV
   deterministas generados en memoria y almacén en un `Map`).
   - Lo construye `construir.mjs`, con el vite y el plugin de React del worktree, hacia `djrev-arnes/salida/`
@@ -219,7 +219,7 @@ siendo de Edge con la DDJ-400.
 5. **Sin radio, el reproductor normal no suena encima del DJ (f1).** `FrenoDj` (`Layout.jsx:347`), un componente sin UI
    montado con `activo = djActivo` (`Layout.jsx:281`; la misma condición que oculta la barra), lo pausa en cuanto
    `isPlaying` PASA a true, venga de donde venga (una fila de la cola, la tecla multimedia play o siguiente vía
-   MediaSession), y DjPage muestra la nota neutra (no ámbar, `main.css:6855`) «El Modo DJ está abierto: el reproductor
+   MediaSession), y DjPage muestra la nota neutra (no ámbar, `main.css:6867`) «El Modo DJ está abierto: el reproductor
    normal no suena aquí.» a la derecha del título (`DjPage.jsx:143`). Lo que ya sonaba al entrar NO es suyo: lo pausa
    DjPage, que guarda el «Reanuda con play». Al activarse el Modo DJ, Layout cierra la cola (`Layout.jsx:183`; con la
    barra oculta no queda botón para cerrarla); al dejar de estar activo borra la nota. Con radio o fuera de `/dj` no hace
@@ -345,7 +345,7 @@ elementos que no son hermanos (sólo se comparan hijos de un mismo contenedor, `
 **Por qué D2 sobrevive:** el select y los canales tienen `min-width: 0` (`dj.css:130`–`133`, `dj.css:143`), así que con
 `nowrap` se encogen en vez de desbordar. En las ventanas que cuentan, la fila entra en una línea igual. Sólo degrada
 con la cola a 900 (que sólo se registra, `dj-matriz.mjs:108`) y en la tablet vertical, por debajo de 900, donde `/dj`
-ya avisa «solo para escritorio» (`DjPage.jsx:147`, `main.css:6857`–`6858`): en las dos queda un select más angosto
+ya avisa «solo para escritorio» (`DjPage.jsx:147`, `main.css:6869`–`6870`): en las dos queda un select más angosto
 que su texto. Eso está fuera de lo que V1 promete [no verificado: medidas de h5e, sin línea].
 
 **Hallazgo H1, aceptado para V1:** los dos radios de «Canales» miden 13×13 px, el tamaño del navegador
