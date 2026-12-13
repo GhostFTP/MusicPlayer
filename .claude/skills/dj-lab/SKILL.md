@@ -20,11 +20,11 @@ con hardware y prototipos: `sonorarev-dj-audio`. Esta skill no las repite.
 
 - **`music-client/src/djrev/` = DJRev, el producto**: el motor, la consola, el cue y la Biblioteca. No sabe quién lo
   monta. Sólo importa `djrev/` (relativo, a un archivo que existe) y exactamente `react` / `react-dom`
-  (`frontera-djrev.mjs:25`). Lo que antes tomaba de SonoraRev son **copias** (`util/*.js`; decisión 1: copiar, no
+  (`frontera-djrev.mjs:26`). Lo que antes tomaba de SonoraRev son **copias** (`util/*.js`; decisión 1: copiar, no
   importar). En su código —sin comentarios— no aparece nada del anfitrión ni red propia: `/api/`, `/stream/`,
   `location`, `localStorage`, `sessionStorage`, `fetch(`, `XMLHttpRequest`, `WebSocket`, `EventSource`, `sendBeacon`,
-  `sonorarev`, `Bearer` ni `djCue` salvo `window.__djCue` (`frontera-djrev.mjs:29`). **Única excepción, exacta:** el
-  getter por defecto de `crearAlmacen` en `cue.js`, una sola vez (`frontera-djrev.mjs:37`); si desaparece, también es
+  `sonorarev`, `Bearer` ni `djCue` salvo `window.__djCue` (`frontera-djrev.mjs:45`). **Única excepción, exacta:** el
+  getter por defecto de `crearAlmacen` en `cue.js`, una sola vez (`frontera-djrev.mjs:53`); si desaparece, también es
   FALLA (la regla se estrecha a mano, no queda una puerta abierta).
 - **`music-client/src/dj/` = SonoraRev como anfitrión**: la página `/dj` y su proveedor. Entra a DJRev **sólo** por
   `djrev/index.js`, la API pública (`index.js:8`). Fuera de `src/dj/`, nadie en `music-client/src` importa `djrev/`.
@@ -39,15 +39,15 @@ con hardware y prototipos: `sonorarev-dj-audio`. Esta skill no las repite.
   envuelve el almacén con `almacenSeguro` (`proveedor.js:52`) y los ganchos con `llamarGancho` (`proveedor.js:70`).
   Con `ocupado` no monta nada, y no hay AudioContext (`ConsolaDj.jsx:362`).
 - **La guarda** (`.claude/tools/snap/perf/frontera-djrev.mjs`; la corre dj-unit; falla cerrada). Lee cada archivo con
-  el esbuild del worktree, sin comentarios (`frontera-djrev.mjs:55`; la misma dependencia que trae vite, ninguna nueva).
+  el esbuild del worktree, sin comentarios (`frontera-djrev.mjs:76`; la misma dependencia que trae vite, ninguna nueva).
   Extrae cada `import`, `export … from`, `import()` y `new URL(…, import.meta.url)`. Da FALLA si:
   - no puede clasificar uno (template literal, variable, `import.meta` suelto, `require`);
   - un archivo no se lee o no parsea;
   - hay una extensión que no es `.js`/`.jsx`;
-  - `djrev/` tiene menos de `MINIMO_DJREV` archivos (`frontera-djrev.mjs:26`): una carpeta vacía no pasa.
+  - `djrev/` tiene menos de `MINIMO_DJREV` archivos (`frontera-djrev.mjs:27`): una carpeta vacía no pasa.
 
   Casos: los `frontera_*` de dj-unit, con 27 + 9 controles en archivos falsos que tienen que dar cada uno su regla
-  (`dj-unit.mjs:2204`). Es un cable trampa sobre el texto, no un sandbox: una cadena armada por partes no la ve.
+  (`dj-unit.mjs:2245`). Es un cable trampa sobre el texto, no un sandbox: una cadena armada por partes no la ve.
 - **El arnés** (`.claude/tools/snap/perf/djrev-arnes/`) monta SÓLO `djrev/index.js` con un proveedor falso (WAV
   deterministas generados en memoria y almacén en un `Map`).
   - Lo construye `construir.mjs`, con el vite y el plugin de React del worktree, hacia `djrev-arnes/salida/`

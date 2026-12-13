@@ -140,11 +140,11 @@ const E = [  // [archivo, línea, texto que tiene que estar en esa línea]
   // 0c2: el proveedor (la clave guardada de siempre, el almacen envuelto) y ocupado.
   ['proveedorSonoraRev.js', 133, "CLAVES_GUARDADAS = Object.freeze({ cue: 'djCue' })"], ['proveedor.js', 52, 'export function almacenSeguro(almacen)'], ['ConsolaDj.jsx', 362, 'if (ocupado) return null;'],
   // DJ-V2 0c3: la seccion Archivos (frontera, contrato, guarda y arnes).
-  ['frontera-djrev.mjs', 25, "LISTA_BLANCA = Object.freeze(['react', 'react-dom'])"], ['frontera-djrev.mjs', 29, 'export const PROHIBIDOS'],
-  ['frontera-djrev.mjs', 37, "['motor/cue.js', 'localStorage', 1,"], ['frontera-djrev.mjs', 26, 'MINIMO_DJREV = 16'], ['frontera-djrev.mjs', 55, 'export function normalizar(esb, texto)'],
+  ['frontera-djrev.mjs', 26, "LISTA_BLANCA = Object.freeze(['react', 'react-dom'])"], ['frontera-djrev.mjs', 45, 'export const PROHIBIDOS'],
+  ['frontera-djrev.mjs', 53, "['motor/cue.js', 'localStorage', 1,"], ['frontera-djrev.mjs', 27, 'MINIMO_DJREV = 16'], ['frontera-djrev.mjs', 76, 'export function normalizar(esb, texto)'],
   ['index.js', 8, 'export { default as ConsolaDjRev }'], ['proveedorSonoraRev.js', 26, 'Sin imports de djrev/'], ['proveedorSonoraRev.js', 166, 'export function crearAlmacenLocal(obtener)'],
   ['proveedor.js', 34, 'export function validarProveedor(p)'], ['proveedor.js', 70, 'export function llamarGancho(anfitrion, nombre)'],
-  ['dj-unit.mjs', 2204, "ok('frontera_controles_djrev_falla_cerrada'"], ['construir.mjs', 22, 'outDir: SALIDA'],
+  ['dj-unit.mjs', 2245, "ok('frontera_controles_djrev_falla_cerrada'"], ['construir.mjs', 22, 'outDir: SALIDA'],
   ['dj-func.mjs', 2062, "const ORIGEN = 'http://djrev.test'"], ['dj-func.mjs', 2146, "ok('ar3_arnes_bundle_sin_sonorarev'"],
 ];
 if (process.argv[2] === '--archivos') { console.log(JSON.stringify([...new Set(E.map(([k]) => F[k] ?? null))].sort())); process.exit(0); }
