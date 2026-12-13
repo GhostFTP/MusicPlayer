@@ -1,6 +1,8 @@
 // citas-dj-lab.mjs — VERIFICADOR DE CITAS de la skill dj-lab (sub-paso h4; nace de la verificación de h2).
 //
 //   node .claude/tools/snap/perf/citas-dj-lab.mjs [ruta/a/SKILL.md]
+//   node .claude/tools/snap/perf/citas-dj-lab.mjs --archivos   (DJ-V2 0a C2b: imprime en UNA linea, en JSON, las rutas
+//     de los archivos que cita la tabla E, para guarda-commit.mjs / guarda-citas.mjs; no comprueba nada; exit 0)
 //
 // Para qué: dj-lab (.claude/skills/dj-lab/SKILL.md) cita `archivo:línea` en cada regla. Este script extrae cada
 // cita del SKILL.md (`archivo:N` y los rangos `archivo:N`–`M`; .mjs, .jsx, .js y, desde h5f, .css y .json), comprueba que esa línea del worktree CONTENGA el
@@ -145,6 +147,7 @@ const E = [  // [archivo, línea, texto que tiene que estar en esa línea]
   ['dj-unit.mjs', 2204, "ok('frontera_controles_djrev_falla_cerrada'"], ['construir.mjs', 22, 'outDir: SALIDA'],
   ['dj-func.mjs', 2062, "const ORIGEN = 'http://djrev.test'"], ['dj-func.mjs', 2146, "ok('ar3_arnes_bundle_sin_sonorarev'"],
 ];
+if (process.argv[2] === '--archivos') { console.log(JSON.stringify([...new Set(E.map(([k]) => F[k] ?? null))].sort())); process.exit(0); }
 const lineas = {};
 const leer = (k) => (lineas[k] ??= fs.readFileSync(path.join(R, F[k]), 'utf8').split('\n'));
 let bien = 0, mal = 0;

@@ -7,11 +7,14 @@
 // cada entrada que pase de 120; tiene que coincidir EXACTO con el numstat real. Lo que no esta declarado sigue con el
 // tope de 120, y una linea declarada que no aparece (o no coincide) es FALLA. No afloja el chequeo de EOL: el CR de los
 // archivos nuevos y el index LF se siguen mirando aparte.
+// 11 (0a C2b): si el indice toca algo que la skill dj-lab cita, la skill, citas-dj-lab.mjs o music-client/src/djrev/ o
+// src/dj/, corre citas-dj-lab y FALLA si no da 0 fallas, si no se puede ejecutar o si no se puede decidir (guarda-citas.mjs).
 // Reemplaza en la practica a la guarda.sh del scratchpad, que tenia un "|| true" (si git ls-files fallaba, pasaba) y no
 // corria node --check ni miraba PlayerContext ni music-server. No lee config.ts ni ningun .env: solo nombres de archivo.
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { revisarCitas, correrCitas } from './guarda-citas.mjs';
 
 const [wt, rama, headEsperado, msgArchivo, esperadosArchivo, numstatArchivo] = process.argv.slice(2);
 let fallos = 0;
@@ -78,6 +81,9 @@ try {
   const secreto = /(SNAP_PASS\s*=|password\s*[:=]\s*["'][^"']+|JWT_SECRET\s*=|BEGIN [A-Z ]*PRIVATE KEY|CLOUDFLARE_TUNNEL_TOKEN\s*=)/i;
   const sospechosas = agregadas.filter((x) => secreto.test(x));
   if (sospechosas.length) fallo('posible secreto:\n  ' + sospechosas.join('\n  ')); else ok('sin secretos en lo agregado');
+  // 11. (0a C2b) citas-dj-lab sobre lo que toca el indice; sin poder decidir o sin poder correr = FALLA
+  const cit = revisarCitas({ rutas, correr: correrCitas(wt) });
+  if (cit.estado === 'falla') fallo('citas-dj-lab: ' + cit.detalle); else ok('citas-dj-lab: ' + cit.detalle);
   // 10. Mensaje ASCII, sin CR, termina con la atribucion
   const m = fs.readFileSync(msgArchivo);
   if (![...m].every((x) => x < 128)) fallo('mensaje no ASCII');
