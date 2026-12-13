@@ -20,10 +20,10 @@ function wav(sec = 120, sr = 8000) {
 }
 const WAV = wav();
 
-export async function preparar() {
+export async function preparar({ argsExtra = [] } = {}) {   // argsExtra: solo dj-matriz en modo capturas (0a C2)
   const token = await getToken();
   const { chromium } = await loadPlaywright();
-  const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] });
+  const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required', ...argsExtra] });
   // `tactil`: dedo (hasTouch + isMobile → pointer: coarse, hover: none). Sin él, ratón.
   async function abrir(base, ruta, { w = 1280, h = 800, tactil = false, esperar, sesion = true } = {}) {
     const ctx = await browser.newContext({ viewport: { width: w, height: h }, ...(tactil ? { hasTouch: true, isMobile: true } : {}) });

@@ -101,7 +101,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BASE } from '../session.mjs';
 import { preparar, instalarFalsos } from './dj-falsos.mjs';
-import { PISTAS, servirBiblioteca, TITULO_LARGO, ARTISTA_LARGO, BUSQUEDA, BUSQUEDA_N, NADA } from './dj-biblioteca-fija.mjs';
+import { PISTAS, servirBiblioteca, TITULO_LARGO, ARTISTA_LARGO, BUSQUEDA, BUSQUEDA_N, NADA } from './dj-biblioteca-fija.mjs'; import { crearEstilos, FLAGS_CAPTURA, congelarRegistro, restaurarRegistro } from './dj-matriz-identidad.mjs';
 
 const SIN_COLA = [[900, 800], [1024, 768], [1280, 800], [1366, 768], [1440, 900], [1920, 1080]];
 const CON_COLA = [[1280, 800], [1366, 768], [1440, 900], [1920, 1080]];
@@ -141,7 +141,7 @@ const REG = { celdas: {}, cola_registro: {}, tablet: {} };   // lo que sólo se 
 // con DJ_MATRIZ_CAPTURAS_TODAS=1, los 11 estados × las 12 ventanas; DJ_MATRIZ_CAPTURAS_ESTADOS y
 // DJ_MATRIZ_CAPTURAS_VENTANAS (listas separadas por comas) reemplazan el subconjunto. La tablet (abajo) captura siempre
 // sus tres estados. Junto a las PNG, medidas.json: por captura, la caja de .dj-cue-fila y de cada hijo, y del select
-// (caja, scrollWidth/clientWidth, el texto elegido y su ancho con la fuente del select) — para el experimento D2.
+// (caja, scrollWidth/clientWidth, el texto elegido y su ancho con la fuente del select) — para el experimento D2. 0a C2: en este modo, raster determinista y registro congelado; con DJ_MATRIZ_ESTILOS=1 ademas estilos.json (dj-matriz-identidad.mjs).
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(HERE, '..', '..', '..', '..');
 const CAPT = process.env.DJ_MATRIZ_CAPTURAS === '1';
@@ -150,7 +150,7 @@ const TODAS = process.env.DJ_MATRIZ_CAPTURAS_TODAS === '1';
 const CAPT_ESTADOS = deComas(process.env.DJ_MATRIZ_CAPTURAS_ESTADOS) ?? (TODAS ? null : ['e1', 'e3', 'e5', 'e7a', 'e8', 'e10']);
 const CAPT_VENTANAS = deComas(process.env.DJ_MATRIZ_CAPTURAS_VENTANAS) ?? (TODAS ? null : ['900x800', '1366x768', '1920x1080', 'cola_1366x768', 'cola_900x800']);
 let CAPT_DIR = null;
-const capturas = [], medidasCaptura = {};
+const capturas = [], medidasCaptura = {}; const estilos = crearEstilos(CAPT);   // null sin DJ_MATRIZ_ESTILOS=1
 if (CAPT) {
   const d = new Date(), dos = (n) => String(n).padStart(2, '0');
   const sello = `${d.getFullYear()}-${dos(d.getMonth() + 1)}-${dos(d.getDate())}-${dos(d.getHours())}${dos(d.getMinutes())}${dos(d.getSeconds())}`;
@@ -289,7 +289,7 @@ async function medirEstable(p) {
   return { m: prev, intentos: 30, inestable: true };
 }
 
-const { browser, abrir } = await preparar();
+const { browser, abrir } = await preparar(CAPT ? { argsExtra: FLAGS_CAPTURA } : undefined);   // flags SOLO en modo capturas (0a C2)
 const { ctx, p: p0, errores } = await abrir(BASE, '/', { w: 1280, h: 800, esperar: '.player-bar' });
 let p = p0;   // la página ACTIVA: la de escritorio, o la de un contexto de tablet mientras se mide (h5e)
 
@@ -408,9 +408,9 @@ async function capturar(nombreArchivo, estado, ventana) {
   if (!CAPT) return;
   if (!(ventana.startsWith('tablet_') || ((!CAPT_ESTADOS || CAPT_ESTADOS.includes(estado)) && (!CAPT_VENTANAS || CAPT_VENTANAS.includes(ventana))))) return;
   medidasCaptura[nombreArchivo] = await p.evaluate(medirFilaCue);
-  await p.mouse.move(0, 0);
+  await p.mouse.move(0, 0); await congelarRegistro(p);
   await p.evaluate(() => new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res))));
-  await p.screenshot({ path: join(CAPT_DIR, nombreArchivo), animations: 'disabled', caret: 'hide', scale: 'css' });
+  await p.screenshot({ path: join(CAPT_DIR, nombreArchivo), animations: 'disabled', caret: 'hide', scale: 'css' }); if (estilos) await estilos.guardar(p, nombreArchivo); await restaurarRegistro(p);
   capturas.push(nombreArchivo);
 }
 
@@ -573,7 +573,7 @@ if (noPasa.length) console.log('\nlo que no pasa:\n' + noPasa.map((k) => `  ${ES
 console.log('\nregistro (fuera del conteo):', JSON.stringify(REG));
 console.log(`\ndj-matriz: ${Object.keys(R).length - fallan.length}/${Object.keys(R).length}`);
 if (CAPT) {
-  writeFileSync(join(CAPT_DIR, 'medidas.json'), JSON.stringify(medidasCaptura, null, 1));
+  writeFileSync(join(CAPT_DIR, 'medidas.json'), JSON.stringify(medidasCaptura, null, 1)); if (estilos) estilos.escribir(CAPT_DIR, writeFileSync, join);
   console.log(`capturas: ${capturas.length} en ${CAPT_DIR}`);
 }
 if (process.env.DJ_MATRIZ_SALIDA) writeFileSync(process.env.DJ_MATRIZ_SALIDA, JSON.stringify({ fallan, estado: ESTADO, R, REG, ...(CAPT ? { capturas: { carpeta: CAPT_DIR, archivos: capturas } } : {}) }, null, 1));
