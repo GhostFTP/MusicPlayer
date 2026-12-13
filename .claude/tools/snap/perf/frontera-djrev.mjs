@@ -24,23 +24,23 @@ import { pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
 
 export const LISTA_BLANCA = Object.freeze(['react', 'react-dom']);
-export const MINIMO_DJREV = 16;   // archivos de djrev/ hoy (0c3); menos es FALLA (carpeta vacia o mal apuntada)
+export const MINIMO_DJREV = 17;   // archivos de djrev/ hoy (0a C4: 16 + dj.css); menos es FALLA (carpeta vacia o mal apuntada)
 export const EXTENSIONES = /\.(?:js|jsx)$/;
 // DJ-V2 0a C3: LA hoja de DJRev. [importador relativo a djrev/, especificador EXACTO, archivo relativo a djrev/]. Es la
 // unica hoja que puede existir en djrev/ (cualquier otro .css sigue siendo extension-inesperada) y la unica importacion
 // de CSS permitida (cualquier otra es css-no-permitido, tambien './dj.css' sin ?inline: h3, sin preambulo en la entrada).
 export const HOJAS_DJREV = Object.freeze([Object.freeze(['index.js', './dj.css?inline', 'dj.css'])]);
-// En C3 djrev/dj.css todavia no existe: la hoja es OPCIONAL (si existe, se valida y tiene que importarse exactamente una
-// vez; si se importa, tiene que existir). C4 la vuelve OBLIGATORIA (true) y sube MINIMO_DJREV de 16 a 17.
-export const HOJA_OBLIGATORIA = false;
+// Desde C4 la hoja es OBLIGATORIA: si falta es hoja-falta; si existe se valida entera y tiene que importarse exactamente
+// una vez; si se importa, tiene que existir (en C3, con la hoja todavia sin crear, era opcional).
+export const HOJA_OBLIGATORIA = true;
 // Las clases dj- (y los keyframes dj-) que son del ANFITRION y pueden quedar en el CSS de music-client/src fuera de
 // djrev/ (0a-DIAG: .dj-page, .dj-nota-normal, .dj-solo-escritorio, .dj-cargando y sus keyframes; .layout--dj no empieza
 // con dj- y no entra en la regla). Cualquier otra clase dj- ahi es regla-de-djrev-en-anfitrion.
 export const CLASES_DJ_ANFITRION = Object.freeze(['dj-page', 'dj-nota-normal', 'dj-solo-escritorio', 'dj-cargando']);
 export const KEYFRAMES_DJ_ANFITRION = Object.freeze(['dj-cargando-aparece']);
-// Antes de C4 las 73 reglas de DJRev siguen en main.css (72 de djrev/ y .dj-aviso): dj-unit afirma ese numero EXACTO,
-// asi que no puede entrar una regla nueva de DJRev en main.css mientras tanto. En C4 pasa a 0.
-export const REGLAS_DJREV_EN_ANFITRION = 73;
+// Reglas de DJRev que pueden quedar en el CSS del anfitrion: NINGUNA desde C4 (las 73 de antes, 72 de djrev/ y
+// .dj-aviso, se mudaron a djrev/dj.css). dj-unit afirma este numero EXACTO.
+export const REGLAS_DJREV_EN_ANFITRION = 0;
 
 export const PROHIBIDOS = Object.freeze([
   ['/api/', /\/api\//g], ['/stream/', /\/stream\//g], ['location', /\blocation\b/g],

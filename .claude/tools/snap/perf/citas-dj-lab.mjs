@@ -32,7 +32,7 @@ const F = {
   // h5f: la matriz visual (sección 9 de dj-lab) y lo que cita del CSS y del baseline.
   'dj-matriz.mjs': '.claude/tools/snap/perf/dj-matriz.mjs', 'dj-hojas.mjs': '.claude/tools/snap/perf/dj-hojas.mjs',
   'dj-biblioteca-fija.mjs': '.claude/tools/snap/perf/dj-biblioteca-fija.mjs', 'dj-falsos.mjs': '.claude/tools/snap/perf/dj-falsos.mjs',
-  'h5.mjs': '.claude/tools/snap/perf/mutaciones/h5.mjs', 'baseline.json': '.claude/tools/snap/perf/baseline.json', 'main.css': 'music-client/src/styles/main.css',
+  'h5.mjs': '.claude/tools/snap/perf/mutaciones/h5.mjs', 'baseline.json': '.claude/tools/snap/perf/baseline.json', 'main.css': 'music-client/src/styles/main.css', 'dj.css': 'music-client/src/djrev/dj.css',
   // DJ-V2 0c3: la frontera (la guarda, la API publica y el arnes).
   'frontera-djrev.mjs': '.claude/tools/snap/perf/frontera-djrev.mjs', 'index.js': 'music-client/src/djrev/index.js',
   'construir.mjs': '.claude/tools/snap/perf/djrev-arnes/construir.mjs',
@@ -119,12 +119,12 @@ const E = [  // [archivo, línea, texto que tiene que estar en esa línea]
   ['dj-matriz.mjs', 251, 'return w < 24 || h < 24;'], ['dj-matriz.mjs', 443, 'm.ctrl.medidos === m.ctrl.contados && m.ctrl.chicos.length === 0'],
   ['dj-matriz.mjs', 261, 'const colapsados ='], ['dj-matriz.mjs', 445, '_sin_colapsados`, medido && m.colapsados.length === 0'],
   ['dj-matriz.mjs', 447, 'if (!cola && h >= 768) ok(`${e}_${v}_decks_a_la_vista`'],
-  ['main.css', 6872, 'La lista de la biblioteca scrollea'], ['main.css', 6874, 'vista. Las filas tienen alto fijo'],
+  ['dj.css', 18, 'La lista de la biblioteca scrollea'], ['dj.css', 20, 'vista. Las filas tienen alto fijo'],
   ['dj-matriz.mjs', 508, 'con el clic de Playwright: armar con el dedo'],
   ['h5.mjs', 22, 'id: "D1"'], ['h5.mjs', 33, 'id: "D2"'], ['h5.mjs', 44, 'id: "D3"'], ['h5.mjs', 55, 'id: "D4"'], ['h5.mjs', 66, 'id: "D5"'], ['h5.mjs', 77, 'id: "D6"'],
-  ['main.css', 6985, '.dj-cue-salida {'], ['main.css', 6988, 'min-width: 0;'],   // 6911 = el min-width del select (ancla débil: la 6908 fija el bloque)
-  ['main.css', 6998, '.dj-cue-canales { display: flex; align-items: center; gap: 12px; margin: 0; padding: 0; border: 0; min-width: 0;'],
-  ['DjPage.jsx', 147, 'El Modo DJ es solo para escritorio'], ['main.css', 6863, '@media (max-width: 899px) {'], ['main.css', 6864, '.dj-solo-escritorio { display: block; }'],
+  ['dj.css', 130, '.dj-cue-salida {'], ['dj.css', 133, 'min-width: 0;'],   // 133 = el min-width del select (ancla débil: la 130 fija el bloque)
+  ['dj.css', 143, '.dj-cue-canales { display: flex; align-items: center; gap: 12px; margin: 0; padding: 0; border: 0; min-width: 0;'],
+  ['DjPage.jsx', 147, 'El Modo DJ es solo para escritorio'], ['main.css', 6857, '@media (max-width: 899px) {'], ['main.css', 6858, '.dj-solo-escritorio { display: block; }'],
   // m0 (DJ-M1): los canales falsos del cue y su caso en la página.
   ['dj-falsos.mjs', 59, 'const POR_DEFECTO = 4;'], ['dj-falsos.mjs', 75, "'IndexSizeError'"], ['dj-falsos.mjs', 56, 'COPIA de simularCanales'],
   ['dj-falsos.mjs', 57, 'export const instalarCanales'], ['dj-func.mjs', 2168, 'function simularCanales(c)'], ['dj-func.mjs', 189, 'await simularCanales(ctx);'],
@@ -135,13 +135,13 @@ const E = [  // [archivo, línea, texto que tiene que estar en esa línea]
   // f1 (DJ-F1): el freno del reproductor normal y su nota.
   ['Layout.jsx', 347, 'function FrenoDj({ activo, alFrenar })'], ['Layout.jsx', 281, '<FrenoDj activo={djActivo}'],
   ['Layout.jsx', 183, 'if (djActivo) setShowQueue(false);'], ['DjPage.jsx', 143, 'className="dj-nota-normal"'],
-  ['main.css', 6861, '.dj-nota-normal { margin: 0 0 0 16px; color: var(--text-muted);'],
+  ['main.css', 6855, '.dj-nota-normal { margin: 0 0 0 16px; color: var(--text-muted);'],
   ['dj-matriz.mjs', 122, 'const CONOCIDOS_ENV = (() => {'], ['BibliotecaDj.jsx', 29, "useWindowedRows(filtered.length, { overscan: 8, scroller: '.dj-lista-scroll' })"],
   // 0c2: el proveedor (la clave guardada de siempre, el almacen envuelto) y ocupado.
   ['proveedorSonoraRev.js', 133, "CLAVES_GUARDADAS = Object.freeze({ cue: 'djCue' })"], ['proveedor.js', 52, 'export function almacenSeguro(almacen)'], ['ConsolaDj.jsx', 362, 'if (ocupado) return null;'],
   // DJ-V2 0c3: la seccion Archivos (frontera, contrato, guarda y arnes).
   ['frontera-djrev.mjs', 26, "LISTA_BLANCA = Object.freeze(['react', 'react-dom'])"], ['frontera-djrev.mjs', 45, 'export const PROHIBIDOS'],
-  ['frontera-djrev.mjs', 53, "['motor/cue.js', 'localStorage', 1,"], ['frontera-djrev.mjs', 27, 'MINIMO_DJREV = 16'], ['frontera-djrev.mjs', 76, 'export function normalizar(esb, texto)'],
+  ['frontera-djrev.mjs', 53, "['motor/cue.js', 'localStorage', 1,"], ['frontera-djrev.mjs', 27, 'MINIMO_DJREV = 17'], ['frontera-djrev.mjs', 76, 'export function normalizar(esb, texto)'],
   ['index.js', 8, 'export { default as ConsolaDjRev }'], ['proveedorSonoraRev.js', 26, 'Sin imports de djrev/'], ['proveedorSonoraRev.js', 166, 'export function crearAlmacenLocal(obtener)'],
   ['proveedor.js', 34, 'export function validarProveedor(p)'], ['proveedor.js', 70, 'export function llamarGancho(anfitrion, nombre)'],
   ['dj-unit.mjs', 2245, "ok('frontera_controles_djrev_falla_cerrada'"], ['construir.mjs', 22, 'outDir: SALIDA'],

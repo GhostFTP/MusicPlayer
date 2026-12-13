@@ -219,7 +219,7 @@ siendo de Edge con la DDJ-400.
 5. **Sin radio, el reproductor normal no suena encima del DJ (f1).** `FrenoDj` (`Layout.jsx:347`), un componente sin UI
    montado con `activo = djActivo` (`Layout.jsx:281`; la misma condición que oculta la barra), lo pausa en cuanto
    `isPlaying` PASA a true, venga de donde venga (una fila de la cola, la tecla multimedia play o siguiente vía
-   MediaSession), y DjPage muestra la nota neutra (no ámbar, `main.css:6861`) «El Modo DJ está abierto: el reproductor
+   MediaSession), y DjPage muestra la nota neutra (no ámbar, `main.css:6855`) «El Modo DJ está abierto: el reproductor
    normal no suena aquí.» a la derecha del título (`DjPage.jsx:143`). Lo que ya sonaba al entrar NO es suyo: lo pausa
    DjPage, que guarda el «Reanuda con play». Al activarse el Modo DJ, Layout cierra la cola (`Layout.jsx:183`; con la
    barra oculta no queda botón para cerrarla); al dejar de estar activo borra la nota. Con radio o fuera de `/dj` no hace
@@ -327,7 +327,7 @@ los dos decks cargados y los dos Cue encendidos (`dj-matriz.mjs:384`).
 | `sin_texto_cortado` | con overflow ≠ visible, el contenido pasa la caja en más de 1 px y no hay `text-overflow: ellipsis`. Con ellipsis sólo se registra; el eje que scrollea no cuenta. | `dj-matriz.mjs:237`, `dj-matriz.mjs:442` |
 | `objetivos_24px` | un control visible y habilitado (no range) mide menos de 24×24 px, o los medidos no cuadran con los contados aparte. | `dj-matriz.mjs:251`, `dj-matriz.mjs:443` |
 | `sin_colapsados` | un control visible por CSS tiene caja de menos de 1 px. | `dj-matriz.mjs:261`, `dj-matriz.mjs:445` |
-| `decks_a_la_vista` | sin cola y con 768 px de alto o más: con el scroll arriba, un deck no entra entero en lo visible. Es la promesa de `main.css:6872`–`6874`. | `dj-matriz.mjs:447` |
+| `decks_a_la_vista` | sin cola y con 768 px de alto o más: con el scroll arriba, un deck no entra entero en lo visible. Es la promesa de `dj.css:18`–`20`. | `dj-matriz.mjs:447` |
 
 **Qué NO mide:** el sonido ni el `setSinkId` real (`dj-falsos.mjs:42`); Edge ni nada que no sea Chromium
 (`tablet-util.mjs:26`); el dedo real (la tablet arma con el clic de Playwright, `dj-matriz.mjs:508`); el texto
@@ -342,10 +342,10 @@ elementos que no son hermanos (sólo se comparan hijos de un mismo contenedor, `
 - D5, el título del deck sin ellipsis (`h5.mjs:66`): DETECTADA por texto cortado, con el título largo.
 - D6, los ±1 del desfase a 18 px de alto (`h5.mjs:77`): DETECTADA por objetivos.
 
-**Por qué D2 sobrevive:** el select y los canales tienen `min-width: 0` (`main.css:6985`–`6988`, `main.css:6998`), así que con
+**Por qué D2 sobrevive:** el select y los canales tienen `min-width: 0` (`dj.css:130`–`133`, `dj.css:143`), así que con
 `nowrap` se encogen en vez de desbordar. En las ventanas que cuentan, la fila entra en una línea igual. Sólo degrada
 con la cola a 900 (que sólo se registra, `dj-matriz.mjs:108`) y en la tablet vertical, por debajo de 900, donde `/dj`
-ya avisa «solo para escritorio» (`DjPage.jsx:147`, `main.css:6863`–`6864`): en las dos queda un select más angosto
+ya avisa «solo para escritorio» (`DjPage.jsx:147`, `main.css:6857`–`6858`): en las dos queda un select más angosto
 que su texto. Eso está fuera de lo que V1 promete [no verificado: medidas de h5e, sin línea].
 
 **Hallazgo H1, aceptado para V1:** los dos radios de «Canales» miden 13×13 px, el tamaño del navegador

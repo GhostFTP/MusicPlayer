@@ -2154,28 +2154,28 @@ const motorFalso = (log = []) => ({
     && JSON.stringify(hacia) === JSON.stringify([{ archivo: 'music-client/src/dj/DjPage.jsx', destino: 'music-client/src/djrev/index.js' }]),
   { lanzo, haciaDjrev: hacia, fallas: inv?.fallas.filter((f) => f.regla === 'dj-salta-el-indice') });
 
-  // 0a C3: el CSS del anfitrion. Antes de C4 (HOJA_OBLIGATORIA false) las reglas de DJRev que siguen en main.css son
-  // EXACTAMENTE REGLAS_DJREV_EN_ANFITRION (73) y no hay otra falla; en C4 la hoja pasa a obligatoria y ese numero a 0.
+  // 0a C4: el CSS del anfitrion. La hoja es obligatoria y en el CSS de music-client/src fuera de djrev/ no queda NINGUNA
+  // regla de DJRev (REGLAS_DJREV_EN_ANFITRION = 0): ninguna falla, tampoco regla-de-djrev-en-anfitrion.
   let anf = null; let lanzoAnf = null;
   try { anf = revisarCssAnfitrion({ raiz: ROOT, postcss: pcss }); } catch (e) { lanzoAnf = String(e?.message ?? e).split('\n')[0]; }
   const otrasAnf = anf?.fallas.filter((f) => f.regla !== 'regla-de-djrev-en-anfitrion') ?? null;
   ok('frontera_css_anfitrion_solo_lo_pactado', !lanzoAnf && !errPcss && anf.archivos >= 1 && otrasAnf.length === 0
-    && anf.reglasDeDjrev === (HOJA_OBLIGATORIA ? 0 : REGLAS_DJREV_EN_ANFITRION),
-  { errPcss, lanzoAnf, archivos: anf?.archivos, reglasDeDjrev: anf?.reglasDeDjrev, esperadas: HOJA_OBLIGATORIA ? 0 : REGLAS_DJREV_EN_ANFITRION, otras: otrasAnf });
+    && HOJA_OBLIGATORIA === true && REGLAS_DJREV_EN_ANFITRION === 0 && anf.reglasDeDjrev === 0 && anf.fallas.length === 0,
+  { errPcss, lanzoAnf, archivos: anf?.archivos, reglasDeDjrev: anf?.reglasDeDjrev, hojaObligatoria: HOJA_OBLIGATORIA, esperadas: REGLAS_DJREV_EN_ANFITRION, otras: otrasAnf });
 
   // Controles: un arbol FALSO en memoria (raiz C:/falso) para cada caso; cada uno tiene que dar SU regla.
   const RF = join('C:', 'falso');
   const fsFalso = (archivos, { ilegibles = [] } = {}) => {
-    const m = new Map(Object.entries(archivos).map(([k, v]) => [join(RF, 'music-client', 'src', k), v]));
+    const m = new Map(Object.entries(archivos).filter(([, v]) => v !== null).map(([k, v]) => [join(RF, 'music-client', 'src', k), v]));
     return {
       listar: (dir) => [...m.keys()].filter((k) => k.startsWith(dir + sep)),
       leer: (f) => { if (ilegibles.some((x) => f === join(RF, 'music-client', 'src', x))) throw Object.assign(new Error('EACCES'), { code: 'EACCES' }); return m.get(f); },
       existe: (f) => m.has(f),
     };
   };
-  // 16 archivos validos de relleno: el minimo pasa y cada control solo agrega su archivo.
+  // MINIMO_DJREV archivos validos de relleno y (0a C4) la hoja con su import: el minimo pasa, la hoja obligatoria esta, y cada control solo agrega su archivo (o lo quita con null).
   const relleno = Object.fromEntries(Array.from({ length: MINIMO_DJREV }, (_, i) => [`djrev/r${i}.js`, `export const r${i} = ${i};`]));
-  const djrev = (extra, op, mas = {}) => (esb ? revisarDjrev({ raiz: RF, esb, postcss: pcss, fs: fsFalso({ ...relleno, ...extra }, op), ...mas }) : null);
+  const djrev = (extra, op, mas = {}) => (esb ? revisarDjrev({ raiz: RF, esb, postcss: pcss, fs: fsFalso({ ...relleno, 'djrev/index.js': IDX, 'djrev/dj.css': HOJA, ...extra }, op), ...mas }) : null);
   // 0a C3: la hoja y su unico importador permitido.
   const IDX = 'import hojaDj from "./dj.css?inline"; export const h = hojaDj;';
   const HOJA = '.dj-a { color: red; }\n.dj-a:hover .dj-b, .dj-c[data-x="y"] p::after { opacity: 1; }\n@media (max-width: 899px) { .dj-a { display: block; } }\n@keyframes dj-entra { from { opacity: 0; } to { opacity: 1; } }';
@@ -2195,9 +2195,9 @@ const motorFalso = (log = []) => ({
     ilegible: [djrev({ 'djrev/x.js': 'export const a = 1;' }, { ilegibles: ['djrev/x.js'] }), ['ilegible']],
     no_parsea: [djrev({ 'djrev/x.js': 'export const = ;' }), ['no-parsea']],
     extension: [djrev({ 'djrev/estilo.css': '.a{}' }), ['extension-inesperada']],
-    carpeta_vacia: [esb ? revisarDjrev({ raiz: RF, esb, fs: fsFalso({}) }) : null, ['menos-archivos-que-el-minimo']],
-    menos_del_minimo: [esb ? revisarDjrev({ raiz: RF, esb, fs: fsFalso({ 'djrev/a.js': 'export {};' }) }) : null, ['menos-archivos-que-el-minimo']],
-    sin_esbuild: [revisarDjrev({ raiz: RF, esb: null, fs: fsFalso(relleno) }), ['sin-esbuild']],
+    carpeta_vacia: [esb ? revisarDjrev({ raiz: RF, esb, fs: fsFalso({}) }) : null, ['hoja-falta', 'menos-archivos-que-el-minimo']],
+    menos_del_minimo: [esb ? revisarDjrev({ raiz: RF, esb, fs: fsFalso({ 'djrev/a.js': 'export {};' }) }) : null, ['hoja-falta', 'menos-archivos-que-el-minimo']],
+    sin_esbuild: [revisarDjrev({ raiz: RF, esb: null, fs: fsFalso(relleno) }), ['hoja-falta', 'sin-esbuild']],
     api: [djrev({ 'djrev/x.js': 'export const u = "/api/tracks";' }), ['cadena-prohibida']],
     stream_en_template: [djrev({ 'djrev/x.js': 'export const u = (id) => `/stream/${id}`;' }), ['cadena-prohibida']],
     fetch_propio: [djrev({ 'djrev/x.js': 'export const b = (u) => fetch(u);' }), ['cadena-prohibida']],
@@ -2210,17 +2210,17 @@ const motorFalso = (log = []) => ({
     excepcion_sin_uso: [djrev({ 'djrev/motor/cue.js': 'export function crearAlmacen(obtener) { return obtener; }' }), ['excepcion-sin-uso']],
     // 0a C3: la hoja de DJRev (djrev/dj.css importada SOLO por index.js con ?inline) y el CSS que no puede entrar.
     hoja_valida: [conHoja(HOJA + '\n/* body { } url( /api/ en un comentario no es CSS */'), []],
-    otro_css: [djrev({ 'djrev/index.js': 'import "./otro.css"; export {};' }), ['css-no-permitido']],
-    importador_equivocado: [djrev({ 'djrev/ConsolaDj.jsx': IDX, 'djrev/dj.css': HOJA }), ['css-no-permitido', 'hoja-sin-importar']],
-    css_del_anfitrion: [djrev({ 'djrev/index.js': 'import "../styles/main.css"; export {};', 'styles/main.css': '.a{}' }), ['css-no-permitido']],
+    otro_css: [djrev({ 'djrev/x.js': 'import "./otro.css"; export {};' }), ['css-no-permitido']],
+    importador_equivocado: [djrev({ 'djrev/index.js': 'export {};', 'djrev/ConsolaDj.jsx': IDX }), ['css-no-permitido', 'hoja-sin-importar']],
+    css_del_anfitrion: [djrev({ 'djrev/x.js': 'import "../styles/main.css"; export {};', 'styles/main.css': '.a{}' }), ['css-no-permitido']],
     hoja_sin_inline: [djrev({ 'djrev/index.js': 'import "./dj.css"; export {};', 'djrev/dj.css': HOJA }), ['css-no-permitido', 'hoja-sin-importar']],
     hoja_dinamica: [djrev({ 'djrev/index.js': 'export const f = () => import("./dj.css?inline");', 'djrev/dj.css': HOJA }), ['css-no-permitido', 'hoja-sin-importar']],
     extra_css: [conHoja(HOJA, { 'djrev/extra.css': '.dj-z{}' }), ['extension-inesperada']],
     scss: [djrev({ 'djrev/dj.scss': '.dj-z{}' }), ['extension-inesperada']],
-    hoja_sin_importar: [djrev({ 'djrev/dj.css': HOJA }), ['hoja-sin-importar']],
+    hoja_sin_importar: [djrev({ 'djrev/index.js': 'export {};' }), ['hoja-sin-importar']],
     hoja_dos_veces: [djrev({ 'djrev/index.js': IDX + '\nimport otra from "./dj.css?inline"; export { otra };', 'djrev/dj.css': HOJA }), ['hoja-importada-mas-de-una-vez']],
-    hoja_importada_sin_archivo: [djrev({ 'djrev/index.js': IDX }), ['no-resuelve']],
-    hoja_obligatoria_falta: [djrev({}, {}, { hojaObligatoria: true }), ['hoja-falta']],
+    hoja_importada_sin_archivo: [djrev({ 'djrev/dj.css': null }), ['no-resuelve']],
+    hoja_obligatoria_falta: [djrev({ 'djrev/index.js': 'export {};', 'djrev/dj.css': null }), ['hoja-falta']],
     hoja_no_parsea: [conHoja('.dj-a { color: red;'), ['no-parsea']],
     hoja_ilegible: [djrev({ 'djrev/index.js': IDX, 'djrev/dj.css': HOJA }, { ilegibles: ['djrev/dj.css'] }), ['ilegible']],
     arroba_import: [conHoja('@import "./otra.css";\n' + HOJA), ['css-prohibido']],

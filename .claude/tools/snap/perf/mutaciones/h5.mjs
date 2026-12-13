@@ -23,7 +23,7 @@ export const mutaciones = [
     que: "la biblioteca del DJ con un ancho fijo de 1200 px",
     cambios: [
       {
-        archivo: "music-client/src/styles/main.css",
+        archivo: "music-client/src/djrev/dj.css",
         ancla: ".dj-biblioteca { margin-top: 20px; }\n",
         reemplazo: ".dj-biblioteca { margin-top: 20px; width: 1200px; }\n",
       },
@@ -34,7 +34,7 @@ export const mutaciones = [
     que: "la fila de «Audífonos (cue)» no se parte (flex-wrap: nowrap)",
     cambios: [
       {
-        archivo: "music-client/src/styles/main.css",
+        archivo: "music-client/src/djrev/dj.css",
         ancla: ".dj-cue-fila { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }\n",
         reemplazo: ".dj-cue-fila { display: flex; flex-wrap: nowrap; align-items: center; gap: 8px 16px; }\n",
       },
@@ -45,7 +45,7 @@ export const mutaciones = [
     que: "el selector de la salida de audífonos con un ancho mínimo de 900 px",
     cambios: [
       {
-        archivo: "music-client/src/styles/main.css",
+        archivo: "music-client/src/djrev/dj.css",
         ancla: ".dj-cue-salida {\n  flex: 1 1 260px;\n  max-width: 420px;\n  min-width: 0;\n",
         reemplazo: ".dj-cue-salida {\n  flex: 1 1 260px;\n  max-width: 420px;\n  min-width: 900px;\n",
       },
@@ -56,7 +56,7 @@ export const mutaciones = [
     que: "el motivo del botón Cue sube 24 px sobre los controles del deck (margin-top negativo)",
     cambios: [
       {
-        archivo: "music-client/src/styles/main.css",
+        archivo: "music-client/src/djrev/dj.css",
         ancla: ".dj-deck-cue-nota, .dj-deck-cue-motivo { margin: 0; color: var(--text-muted); font-size: 12px; }\n",
         reemplazo: ".dj-deck-cue-nota, .dj-deck-cue-motivo { margin: 0; color: var(--text-muted); font-size: 12px; }\n.dj-deck-cue-motivo { margin-top: -24px; }\n",
       },
@@ -67,7 +67,7 @@ export const mutaciones = [
     que: "el título del deck cortado sin puntos suspensivos (overflow hidden y nowrap, sin text-overflow: ellipsis)",
     cambios: [
       {
-        archivo: "music-client/src/styles/main.css",
+        archivo: "music-client/src/djrev/dj.css",
         ancla: ".dj-deck-titulo, .dj-deck-artista { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }\n",
         reemplazo: ".dj-deck-titulo, .dj-deck-artista { white-space: nowrap; overflow: hidden; }\n.dj-deck-artista { text-overflow: ellipsis; }\n",
       },
@@ -78,7 +78,7 @@ export const mutaciones = [
     que: "los botones ±1 del desfase del cue con 18 px de alto (menos de 24)",
     cambios: [
       {
-        archivo: "music-client/src/styles/main.css",
+        archivo: "music-client/src/djrev/dj.css",
         ancla: ".dj-cue-paso { min-height: 28px; padding: 0 10px; font-size: 13px; font-variant-numeric: tabular-nums; }\n",
         reemplazo: ".dj-cue-paso { min-height: 18px; height: 18px; padding: 0 10px; font-size: 13px; font-variant-numeric: tabular-nums; }\n",
       },
