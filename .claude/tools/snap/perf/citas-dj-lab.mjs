@@ -70,8 +70,8 @@ const E = [  // [archivo, línea, texto que tiene que estar en esa línea]
   ['dj-unit.mjs', 1, 'unitaria del Modo DJ'], ['dj-unit.mjs', 12, 'salida recordada y avisos'], ['dj-func.mjs', 63, 'NO se prueba: el sonido, el corte al resincronizar, clics'],
   ['dj-func.mjs', 51, 'NO se prueba'], ['dj-func.mjs', 72, 'NO se prueba: el getter de'], ['dj-func.mjs', 73, 'dos pestañas'], ['regresion.mjs', 22, 'vite preview en 4173'],
   ['regresion.mjs', 377, "'vite', 'preview'"], ['tablet-util.mjs', 26, '--autoplay-policy=no-user-gesture-required'], ['dj-func.mjs', 1691, 'no-user-gesture-required'],
-  ['main.jsx', 10, '<StrictMode>'], ['mutar.mjs', 4, 'node mutar.mjs mutaciones/<sub-paso>.mjs'], ['mutar.mjs', 5, 'node mutar.mjs --restaurar'], ['mutar.mjs', 27, '--revisar:'],
-  ['mutar.mjs', 31, 'ESTADOS:'], ['mutar.mjs', 37, 'CÓDIGO:'], ['mutar.mjs', 22, 'Ctrl+C (o SIGTERM): restaura YA'], ['regresion.mjs', 9, ':3000 (otro proyecto: no se toca)'], ['regresion.mjs', 50, 'PORT_API = 3100'], ['regresion.mjs', 51, 'PORT_WEB = 4173'],
+  ['main.jsx', 10, '<StrictMode>'], ['mutar.mjs', 4, 'node mutar.mjs mutaciones/<sub-paso>.mjs'], ['mutar.mjs', 5, 'node mutar.mjs --restaurar'], ['mutar.mjs', 31, '--revisar:'],
+  ['mutar.mjs', 35, 'ESTADOS:'], ['mutar.mjs', 41, 'CÓDIGO:'], ['mutar.mjs', 26, 'Ctrl+C (o SIGTERM): restaura YA'], ['regresion.mjs', 9, ':3000 (otro proyecto: no se toca)'], ['regresion.mjs', 50, 'PORT_API = 3100'], ['regresion.mjs', 51, 'PORT_WEB = 4173'],
   ['CueDj.jsx', 76, 'Cada cambio corta el cue un instante'], ['cue.js', 28, 'medido por Oscar en Edge 157'], ['motor.js', 674, 'derivaMs'], ['motor.js', 697, 'derivaMs:'],
   // h4 · regla 4.4 (el motivo del botón Cue, exacto):
   ['cue.js', 279, "estado === 'abriendo' || estado === 'lista'"], ['ConsolaDj.jsx', 263, 'className="dj-deck-cue-motivo" id={idMotivo}'],
@@ -91,8 +91,8 @@ const E = [  // [archivo, línea, texto que tiene que estar en esa línea]
   ['dj-unit.mjs', 1605, 'const gemMax = gem.map((s) => ({ ...s, maxChannelCount: 4 }))'],
   ['dj-unit.mjs', 1608, "ok('cue_e4_restaurar_permiso_master_y_canales'"],
   // h5f · sección 7 (mutar --suites) y sección 9 (la matriz visual):
-  ['mutar.mjs', 39, '--suites a,b (h5a): corre ESAS suites'], ['mutar.mjs', 43, 'SOBREVIVE · POR EXCEPCIÓN'],
-  ['mutar.mjs', 192, "['regresion.mjs', '--solo', 'dj-matriz']"],
+  ['mutar.mjs', 43, '--suites a,b (h5a): corre ESAS suites'], ['mutar.mjs', 47, 'SOBREVIVE · POR EXCEPCIÓN'],
+  ['mutar.mjs', 212, "['regresion.mjs', '--solo', 'dj-matriz']"],
   ['baseline.json', 102, '"nombre": "dj-matriz", "archivo": "dj-matriz.mjs", "modo": "name-line", "esperado": { "ok": 739, "total": 739 }'],
   ['regresion.mjs', 296, "--solo con scripts que no están en el baseline"], ['regresion.mjs', 365, 'if (!SIN_BUILD) {'],
   ['dj-biblioteca-fija.mjs', 48, 'Array.from({ length: 40 }'], ['dj-falsos.mjs', 42, "const SINK_FALSO = { 'sb-0001': null"],

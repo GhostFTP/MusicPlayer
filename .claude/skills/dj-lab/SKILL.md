@@ -250,14 +250,14 @@ siendo de Edge con la DDJ-400.
   (`vite preview`, `regresion.mjs:377`), sin doble montaje.
 - **`mutar.mjs`** (`.claude/tools/snap/perf/`): `node mutar.mjs mutaciones/<sub-paso>.mjs [--ids A,B] [--revisar]`
   y `node mutar.mjs --restaurar [--sin-build]` (`mutar.mjs:4`, `mutar.mjs:5`). `--revisar` sólo cuenta las anclas;
-  `--restaurar` vuelve a dejar los archivos de una corrida cortada (`mutar.mjs:27`). Estados y códigos:
-  `mutar.mjs:31`, `mutar.mjs:37`. **No uses Ctrl+C durante dj-func:** el manejador restaura de inmediato
-  (`mutar.mjs:22`) pero ese camino no está probado y el `dist` puede quedar con la mutación; si hace falta cortar,
+  `--restaurar` vuelve a dejar los archivos de una corrida cortada (`mutar.mjs:31`). Estados y códigos:
+  `mutar.mjs:35`, `mutar.mjs:41`. **No uses Ctrl+C durante dj-func:** el manejador restaura de inmediato
+  (`mutar.mjs:26`) pero ese camino no está probado y el `dist` puede quedar con la mutación; si hace falta cortar,
   después `--restaurar`. Pasá `MUSIC_DB_PATH` si el worktree no tiene base.
 - **`mutar.mjs --suites a,b`** corre ESAS suites en lugar de las que exporta el archivo de mutaciones; `dj-matriz` =
-  build + la matriz por el runner con el baseline normal (`regresion.mjs --solo dj-matriz`, `mutar.mjs:192`). Con
+  build + la matriz por el runner con el baseline normal (`regresion.mjs --solo dj-matriz`, `mutar.mjs:212`). Con
   `--suites` o con `dj-matriz` el estado es genérico: DETECTADA (la vieron todas las suites corridas, aunque sea
-  una) · SOLO … · SOBREVIVE · POR EXCEPCIÓN (`mutar.mjs:39`–`43`). Los controles de la matriz:
+  una) · SOLO … · SOBREVIVE · POR EXCEPCIÓN (`mutar.mjs:43`–`47`). Los controles de la matriz:
   `node mutar.mjs mutaciones/h5.mjs --suites dj-matriz` (sección 9).
 - **Puertos:** el runner usa 3100 y 4173 (`regresion.mjs:50`, `regresion.mjs:51`); el 3000 es de otro proyecto y
   no se toca (`regresion.mjs:9`); 3310 y 4310 son manuales de Oscar y no se usan [no verificado: no están en el
