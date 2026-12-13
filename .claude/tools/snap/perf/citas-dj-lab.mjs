@@ -36,6 +36,9 @@ const F = {
   // DJ-V2 0c3: la frontera (la guarda, la API publica y el arnes).
   'frontera-djrev.mjs': '.claude/tools/snap/perf/frontera-djrev.mjs', 'index.js': 'music-client/src/djrev/index.js',
   'construir.mjs': '.claude/tools/snap/perf/djrev-arnes/construir.mjs',
+  // DJ-V2 0a C7: la identidad en pantalla y las mutaciones de los tokens y del arnes.
+  'dj-matriz-identidad.mjs': '.claude/tools/snap/perf/dj-matriz-identidad.mjs', 'dj-identico.mjs': '.claude/tools/snap/perf/dj-identico.mjs',
+  'c5.mjs': '.claude/tools/snap/perf/mutaciones/c5.mjs', 'c6.mjs': '.claude/tools/snap/perf/mutaciones/c6.mjs',
   // f1: el freno del reproductor normal.
   'Layout.jsx': 'music-client/src/components/Layout.jsx',
 };
@@ -146,6 +149,29 @@ const E = [  // [archivo, línea, texto que tiene que estar en esa línea]
   ['proveedor.js', 34, 'export function validarProveedor(p)'], ['proveedor.js', 70, 'export function llamarGancho(anfitrion, nombre)'],
   ['dj-unit.mjs', 2256, "ok('frontera_controles_djrev_falla_cerrada'"], ['construir.mjs', 22, 'outDir: SALIDA'],
   ['dj-func.mjs', 2062, "const ORIGEN = 'http://djrev.test'"], ['dj-func.mjs', 2146, "ok('ar3_arnes_bundle_sin_sonorarev'"],
+  // DJ-V2 0a C7: la hoja, los tokens, la consistencia, ar4, la identidad en pantalla y las mutaciones c5/c6.
+  ['frontera-djrev.mjs', 32, 'export const HOJAS_DJREV'],
+  ['frontera-djrev.mjs', 35, 'export const HOJA_OBLIGATORIA = true'],
+  ['frontera-djrev.mjs', 43, 'export const REGLAS_DJREV_EN_ANFITRION = 0'],
+  ['frontera-djrev.mjs', 123, 'function revisarHoja('],
+  ['frontera-djrev.mjs', 142, '// 0a C5: los TOKENS.'],
+  ['frontera-djrev.mjs', 185, 'export function revisarCssAnfitrion('],
+  ['frontera-djrev.mjs', 216, 'export function revisarTokensDj('],
+  ['index.js', 15, "import hojaDj from './dj.css?inline'"],
+  ['index.js', 21, "estilo.setAttribute('data-djrev', '')"],
+  ['main.css', 6852, '.dj-page {'],
+  ['main.css', 6855, '--dj-text-muted: var(--text-muted);'],
+  ['dj-unit.mjs', 2298, "ok('frontera_tokens_anfitrion_consistentes'"],
+  ['dj-unit.mjs', 2326, "ok('frontera_controles_tokens_falla_cerrada'"],
+  ['dj-func.mjs', 2148, '// ar4 (0a C6)'],
+  ['dj-func.mjs', 2195, "ok('ar4_arnes_layout_con_la_hoja_real'"],
+  ['dj-matriz-identidad.mjs', 25, "export const ESTILOS = process.env.DJ_MATRIZ_ESTILOS === '1'"],
+  ['dj-matriz-identidad.mjs', 26, "export const FLAGS_CAPTURA = Object.freeze(['--disable-partial-raster', '--disable-gpu', '--disable-gpu-rasterization', '--disable-lcd-text', '--force-color-profile=srgb'])"],
+  ['dj-matriz-identidad.mjs', 27, 'export const MS_FIJO = 100'],
+  ['dj-identico.mjs', 3, 'node dj-identico.mjs <antes> <despues>'],
+  ['mutar.mjs', 145, "!r.startsWith('music-client/src/')"],
+  ['c5.mjs', 39, "id: 'T3'"],
+  ['c6.mjs', 15, "id: 'G1'"],
 ];
 if (process.argv[2] === '--archivos') { console.log(JSON.stringify([...new Set(E.map(([k]) => F[k] ?? null))].sort())); process.exit(0); }
 const lineas = {};

@@ -13,7 +13,7 @@
 // un ancestro), visibility 'visible' y caja de ancho y alto > 0:
 //   · sin_solapes: en CADA elemento de .dj-page (y .dj-page misma) con dos o más hijos visibles, ningún par de hermanos se
 //     intersecta en más de 0,5 px de ancho Y de alto; se reporta el par de clases, los px y el contenedor. Contenedores de
-//     filas que hay en /dj (leídos en DjPage.jsx, CueDj.jsx, ControlDj.jsx y main.css:6252–6470; todos se revisan solos,
+//     filas que hay en /dj (leídos en DjPage.jsx, CueDj.jsx, ControlDj.jsx, djrev/dj.css y el bloque del anfitrion de main.css:6843-6887; todos se revisan solos,
 //     porque se recorren TODOS): .dj-page, .section-header › .lib-heading › .lib-headtext, .dj-decks, .dj-deck y sus hijos
 //     .dj-deck-cabeza (lado, pista, chip), .dj-deck-pista (título, artista), .dj-deck-tiempos, .dj-deck-controles
 //     (Play, Al inicio, Cue, estado), .dj-deck-aviso y .dj-deck-aviso-acciones; .dj-mezcla, .dj-mezcla-cabeza, .dj-midi,
@@ -37,19 +37,19 @@
 //     (rangos < 44 y sus cajas). Registro: cuántos controles miden menos de 44×44 (menos44).
 //   · sin_colapsados: todo control (range incluido, habilitado o no) visible por CSS con caja de menos de 1 px de ancho
 //     o de alto FALLA.
-//   · decks_a_la_vista (sólo ventanas SIN cola y de 768 px de alto o más): la PROMESA literal de main.css:6278–6280,
+//   · decks_a_la_vista (sólo ventanas SIN cola y de 768 px de alto o más): la PROMESA literal de djrev/dj.css:18-20,
 //     «La lista de la biblioteca scrollea en su PROPIA caja (.dj-lista-scroll, el scroller de useWindowedRows): los
 //     decks quedan siempre a la vista.» → con el scroll de .main-content arriba, los dos .dj-deck enteros dentro de lo
-//     visible de .main-content. main.css:6435–6437 (el 807) no promete nada visible: es la medida de cs12 (dj-func), que
+//     visible de .main-content. djrev/dj.css:174-177 (el 807) no promete nada visible: es la medida de cs12 (dj-func), que
 //     no se duplica; acá sólo se REGISTRAN el scroll vertical de .main-content (scrollV) y la X fuera de la lista
-//     (la fórmula de medirAlto, dj-func.mjs:1072–1083).
+//     (la fórmula de medirAlto, dj-func.mjs:1177-1188).
 //   Antes de medir cada celda, el scroll de .main-content se pone arriba (el clic de Playwright al armar el estado lo
 //   puede mover; no cambia nada en horizontal).
 //   Red anti pase en falso, DENTRO de cada métrica: .dj-page existe, se midió al menos un elemento y la medida se
 //   estabilizó. Espera estable: tras cada setViewportSize, dos frames y dos medidas IGUALES seguidas (no un sleep).
 //
 // VENTANAS (con ratón): 900×800, 1024×768, 1280×800, 1366×768, 1440×900 y 1920×1080 con la cola cerrada; con la COLA
-// ABIERTA (showQueue: Layout.jsx:266 y :292, la 3.ª columna del grid de main.css:5809, ancho --queue-w de main.css:29)
+// ABIERTA (showQueue: Layout.jsx:266 y :292, la 3.ª columna del grid de main.css:6400, ancho --queue-w de main.css:29)
 // cuentan 1280×800, 1366×768, 1440×900 y 1920×1080; 900×800 y 1024×768 con la cola se miden pero van al REGISTRO (el
 // contenido queda por debajo de lo usable: es una decisión de producto, no un fallo de la matriz).
 //
@@ -443,7 +443,7 @@ async function celda(e, w, h, cola, cuenta) {
   ok(`${e}_${v}_objetivos_24px`, medido && m.ctrl.medidos > 0 && m.ctrl.medidos === m.ctrl.contados && m.ctrl.chicos.length === 0,
     { ...red, medidosCtrl: m?.ctrl?.medidos ?? null, contados: m?.ctrl?.contados ?? null, chicos: m?.ctrl?.chicos?.slice(0, 8) ?? null, nChicos: m?.ctrl?.chicos?.length ?? null, evid: m && m.ctrl && m.ctrl.medidos > 0 && m.ctrl.medidos === m.ctrl.contados ? m.ctrl.chicos : null });
   ok(`${e}_${v}_sin_colapsados`, medido && m.colapsados.length === 0, { ...red, colapsados: m?.colapsados ?? null, evid: m?.colapsados ?? null });
-  // (D) La promesa de main.css:6278–6280 («los decks quedan siempre a la vista»): sólo sin cola y con 768 px de alto o más.
+  // (D) La promesa de djrev/dj.css:18-20 («los decks quedan siempre a la vista»): sólo sin cola y con 768 px de alto o más.
   if (!cola && h >= 768) ok(`${e}_${v}_decks_a_la_vista`, medido && m.alto.scrollTop === 0 && m.alto.decks.length === 2 && m.alto.decks.every((d) => d.dentro),
     { ...red, scrollTop: m?.alto?.scrollTop ?? null, visible: m?.alto?.visible ?? null, decks: m?.alto?.decks ?? null });
 }

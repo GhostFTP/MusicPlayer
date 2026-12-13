@@ -645,7 +645,7 @@ try {
   const a2 = await ac();
   ok('m2_carga_b_mismo_contexto', !!dB && dB.titulo === n2.title && dB.duracionTxt === '2:00' && a2.creados === 1 && a2.vivos === 1, { titulo: dB?.titulo, ...a2 });
 
-  // cf1 (mini-paso c-fix): las perillas de los sliders de /dj se ven SIN hover (main.css, sección DJ:
+  // cf1 (mini-paso c-fix): las perillas de los sliders de /dj se ven SIN hover (main.css, regla del ANFITRION, sigue alli desde 0a C4:
   // .dj-page input[type="range"]::-webkit-slider-thumb { opacity: 1 }; la regla global las deja en 0 hasta el
   // :hover). getComputedStyle(el, '::-webkit-slider-thumb') NO sirve en este Chromium: ignora el pseudo y da el
   // estilo del <input> (opacity 1 y el ancho del input, con la regla o sin ella; medido el 2026-11-15). Se lee por
@@ -1260,7 +1260,7 @@ try {
     && q10a.sinks.length === q10.sinks.length && q10b.sinks.length === q10.sinks.length && q10a.cues === q10.cues && q10b.cues === q10.cues,
   { q10, q10a, q10b, u10a: u10a.textoEstado, u10b: u10b.textoEstado });
   REG.alto_en_sesion = await medirAlto();
-  // cs12: el alto de la biblioteca (main.css, .dj-lista-scroll = calc(100vh − 807px), medido en este mismo estado:
+  // cs12: el alto de la biblioteca (djrev/dj.css desde 0a C4, .dj-lista-scroll = calc(100vh − 807px), medido en este mismo estado:
   // decks cargados con su registro, «Mezcla» y «Audífonos (cue)» con una salida lista, el aviso de 3-4 y, desde e3b,
   // la fila de volumen y desfase). A 1280×1080 la lista mide 1080 − 807 = 273 px, la página no scrollea por fuera y debajo de la lista sólo
   // quedan los paddings de abajo (el hueco a 800 px de alto, donde la lista está en su mínimo y la página

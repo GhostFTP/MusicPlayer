@@ -6,7 +6,7 @@ import { useRadio } from '../context/RadioContext.jsx';
 // DjPage y todo lo que importa (el motor, el MIDI, el cue, ControlDj y CueDj) van en su propio chunk: se descargan la
 // primera vez que se abre /dj y no antes. Lo que tiene que funcionar SIN el chunk se queda en Layout y no cambia: la
 // barra oculta (.layout--dj sale de djActivo, antes de pintar), el freno del reproductor normal (FrenoDj) y HayRadio.
-// El CSS del DJ sigue en main.css (~1,7 kB gzip).
+// El CSS de la consola viaja en ese chunk (djrev/dj.css, que djrev/index.js inyecta como <style data-djrev>, 0a C4); en main.css solo queda el del anfitrion.
 // Layout lo importa con el mismo nombre de siempre (DjPage): las props pasan tal cual.
 const DjPage = lazy(() => import('../dj/DjPage.jsx'));
 

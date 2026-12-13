@@ -1,6 +1,6 @@
 ---
 name: dj-lab
-description: Contrato as-built del Modo DJ web de SonoraRev (/dj) — motor de dos AudioContext (master y cue a audífonos), canales 3-4 opt-in, lo que se guarda en localStorage (djCue) y lo que nunca, salidas que faltan y vuelven, teclado tapado en /dj, alcance, qué prueban dj-unit/dj-func y qué no, la matriz visual (dj-matriz: 11 estados × 10 ventanas, 7 métricas, capturas y hojas de contacto), cómo usar mutar.mjs, límites de V1 y checklist manual con la DDJ-400. Úsala SIEMPRE antes de tocar, revisar o auditar cualquier cosa de music-client/src/dj/ (DjPage.jsx, proveedorSonoraRev.js) y music-client/src/djrev/ (index.js, proveedor.js, ConsolaDj.jsx, BibliotecaDj.jsx, CueDj.jsx, ControlDj.jsx, motor/*.js), el CSS de /dj, la frontera djrev/ vs src/dj/ (frontera-djrev.mjs, el arnés djrev-arnes/), o sus suites (dj-unit.mjs, dj-func.mjs, dj-matriz.mjs, mutaciones/*.mjs).
+description: Contrato as-built del Modo DJ web de SonoraRev (/dj) — motor de dos AudioContext (master y cue a audífonos), canales 3-4 opt-in, lo que se guarda en localStorage (djCue) y lo que nunca, salidas que faltan y vuelven, teclado tapado en /dj, alcance, qué prueban dj-unit/dj-func y qué no, la matriz visual (dj-matriz: 11 estados × 10 ventanas, 7 métricas, capturas y hojas de contacto), cómo usar mutar.mjs, límites de V1 y checklist manual con la DDJ-400. Úsala SIEMPRE antes de tocar, revisar o auditar cualquier cosa de music-client/src/dj/ (DjPage.jsx, proveedorSonoraRev.js) y music-client/src/djrev/ (index.js, dj.css, proveedor.js, ConsolaDj.jsx, BibliotecaDj.jsx, CueDj.jsx, ControlDj.jsx, motor/*.js), el CSS de /dj, la frontera djrev/ vs src/dj/ (frontera-djrev.mjs, el arnés djrev-arnes/), o sus suites (dj-unit.mjs, dj-func.mjs, dj-matriz.mjs, mutaciones/*.mjs).
 ---
 
 # DJ Lab — contrato del Modo DJ (as-built)
@@ -16,7 +16,7 @@ con hardware y prototipos: `sonorarev-dj-audio`. Esta skill no las repite.
 
 ## Archivos del sistema
 
-### La frontera: `djrev/` es el producto, `src/dj/` es el anfitrión (DJ-V2 0c1–0c3)
+### La frontera: `djrev/` es el producto, `src/dj/` es el anfitrión (DJ-V2 0c1–0c3 y 0a)
 
 - **`music-client/src/djrev/` = DJRev, el producto**: el motor, la consola, el cue y la Biblioteca. No sabe quién lo
   monta. Sólo importa `djrev/` (relativo, a un archivo que existe) y exactamente `react` / `react-dom`
@@ -46,8 +46,42 @@ con hardware y prototipos: `sonorarev-dj-audio`. Esta skill no las repite.
   - hay una extensión que no es `.js`/`.jsx`;
   - `djrev/` tiene menos de `MINIMO_DJREV` archivos (`frontera-djrev.mjs:27`): una carpeta vacía no pasa.
 
-  Casos: los `frontera_*` de dj-unit, con 27 + 9 controles en archivos falsos que tienen que dar cada uno su regla
-  (`dj-unit.mjs:2256`). Es un cable trampa sobre el texto, no un sandbox: una cadena armada por partes no la ve.
+  Casos: los `frontera_*` de dj-unit. Cada regla tiene controles en archivos falsos en memoria que tienen que dar,
+  cada uno, su regla exacta: 61 de `djrev/` (`dj-unit.mjs:2256`), 11 de la inversa, 10 del CSS del anfitrión y 18 de
+  los tokens (`dj-unit.mjs:2326`). Es un cable trampa sobre el texto, no un sandbox: una cadena armada por partes no
+  la ve.
+- **La hoja de DJRev (0a C3–C4).** El CSS de la consola vive en `djrev/dj.css` y la guarda acepta **una sola** hoja,
+  importada **sólo** desde `index.js` y **sólo** como `'./dj.css?inline'` (`frontera-djrev.mjs:32`). Es obligatoria:
+  sin ella, FALLA `hoja-falta` (`frontera-djrev.mjs:35`). Cualquier otro `.css`, otro importador o el mismo archivo
+  sin `?inline` es FALLA.
+  - `index.js` la importa como texto (`index.js:15`) y la inyecta al evaluar el módulo como `<style data-djrev>` al
+    final del `<head>` (`index.js:21`), después del CSS del anfitrión. Viaja dentro del chunk del Modo DJ: sin
+    `<link>`, sin petición propia y sin tocar el JS inicial. Si el módulo se evalúa otra vez (HMR), reusa la etiqueta.
+  - `revisarHoja` (`frontera-djrev.mjs:123`) la lee con el postcss del worktree, sin comentarios. FALLA si: una
+    at-regla no es `@media`/`@keyframes` (`@import`, `@font-face`, `@property`…); un `@keyframes` no es `dj-*`;
+    aparece `url(`; un selector no es de clases `dj-` (o toca `html`, `body`, `:root`, `#id` o `*`); o aparece una
+    de las cadenas prohibidas.
+  - **Al revés** (`revisarCssAnfitrion`, `frontera-djrev.mjs:185`): en el CSS de `music-client/src` fuera de
+    `djrev/` sólo quedan las clases `dj-` del anfitrión (`.dj-page`, `.dj-nota-normal`, `.dj-solo-escritorio`,
+    `.dj-cargando` y su `@keyframes`). Ninguna regla de DJRev en el anfitrión (`frontera-djrev.mjs:43`).
+- **Los tokens `--dj-*` (0a C5).** `dj.css` no lee ninguna variable de SonoraRev: cada color sale de
+  `var(--dj-<nombre>, <respaldo literal>)`. El respaldo es el valor que esa variable tiene HOY en el `:root` de
+  `main.css`. Los 4 colores literales propios de DJRev (el fondo, el borde y el texto ámbar de los avisos, y el borde lavanda del deck que suena) no son tokens.
+  - **El anfitrión mapea** los 9 tokens SÓLO en la regla `.dj-page` de `main.css` (`main.css:6852`), con la forma
+    `--dj-x: var(--x)` (`main.css:6855`). Dentro de `/dj` manda el mapeo; el respaldo sólo se ve donde no hay mapeo
+    (DJRev montado por otro anfitrión, o el arnés).
+  - **La guarda de la hoja** (`frontera-djrev.mjs:142`) da FALLA si: un `var(` no es `--dj-*`; no tiene respaldo; tiene
+    respaldo vacío o con otro `var()` adentro; aparece fuera de un valor; o la hoja define una variable que no es
+    `--dj-*`.
+  - **La consistencia del lado del anfitrión** (`revisarTokensDj`, `frontera-djrev.mjs:216`; caso
+    `dj-unit.mjs:2298`):
+    - (a) los `--dj-*` que lee `dj.css` son EXACTAMENTE los que mapea `.dj-page`;
+    - (b) cada mapeo apunta a su variable (`--dj-border` → `--border`);
+    - (c) cada respaldo es igual al valor de hoy en `:root`, y esa variable se define UNA sola vez. **Si SonoraRev
+      cambia su tema** (o un tema/`@media` redefine la variable), (c) FALLA **a propósito**: el respaldo se actualiza
+      con intención, en el mismo commit (decisión de Oscar en C5: la regla queda estricta).
+  - En pantalla un token mal puesto **no siempre se ve**: un respaldo distinto o un mapeo que falta quedan tapados por
+    el mapeo (mutaciones T1/T2). Por eso los atrapa dj-unit, y el arnés (ar4) mira los respaldos sin mapeo.
 - **El arnés** (`.claude/tools/snap/perf/djrev-arnes/`) monta SÓLO `djrev/index.js` con un proveedor falso (WAV
   deterministas generados en memoria y almacén en un `Map`).
   - Lo construye `construir.mjs`, con el vite y el plugin de React del worktree, hacia `djrev-arnes/salida/`
@@ -55,11 +89,21 @@ con hardware y prototipos: `sonorarev-dj-audio`. Esta skill no las repite.
     que es lo que sirve el 4310.
   - dj-func lo sirve con `ctx.route` desde un origen falso, sin abrir puertos (`dj-func.mjs:2062`). Lo que no sea de
     ese origen se aborta y se anota.
-  - Casos `ar1`–`ar3`:
+  - **Base propia (0a C6):** `djrev-arnes/index.html` trae lo mínimo que DJRev hereda del anfitrión: el reset `*`,
+    `font-family` y `color-scheme: dark`, fondo y color del body, la fuente heredada de los controles, el slider con la
+    perilla visible y las barras de scroll. Va escrito a mano, con valores literales y un comentario con la regla de
+    `main.css` de la que sale cada bloque. No importa nada de `src/` y **no define ningún `--dj-*`**: la consola se ve
+    con sus respaldos (DJRev standalone). `main.jsx` del arnés la monta dentro de un `.dj-page` sólo como contenedor
+    (la consola es un fragmento).
+  - Casos `ar1`–`ar4`:
     - `ar1`: carga por `proveedor.bajar` y suena.
     - `ar2`: ninguna petición ni WebSocket sale del origen falso.
     - `ar3`: el bundle no trae nada de SonoraRev: ningún módulo de `src/` fuera de `djrev/`, ni `sonorarev`, `/api/`,
       `/stream/`, `Bearer` o `djCue` (`dj-func.mjs:2146`).
+    - `ar4` (`dj-func.mjs:2148`, caso `dj-func.mjs:2195`): con las dos pistas cargadas, a 1280 px los dos decks en la
+      misma fila, sin scroll horizontal (documento y `.dj-page`), ningún elemento fuera de `.dj-page`, fondo del deck =
+      respaldo de `--dj-surface` y texto del botón play = respaldo de `--dj-text`; a 1024 px otra vez el layout.
+      **No depende de la base:** sin el reset o sin `color-scheme` sigue pasando (G4/G5).
 
 ### Tabla
 
@@ -80,8 +124,10 @@ con hardware y prototipos: `sonorarev-dj-audio`. Esta skill no las repite.
 | `music-client/src/djrev/motor/mezcla.js` · `midi.js` | Crossfader/filtro · Web MIDI del DDJ-400. |
 | `.claude/tools/snap/perf/dj-unit.mjs` · `dj-func.mjs` | Las dos suites del DJ (en `baseline.json`). |
 | `.claude/tools/snap/perf/frontera-djrev.mjs` | (0c3) La guarda de frontera (la importa dj-unit; no es una suite). |
-| `.claude/tools/snap/perf/djrev-arnes/` | (0c3) El arnés: `index.html` + `main.jsx` (sólo `djrev/index.js`), `proveedorFalso.js`, `construir.mjs`; `salida/` ignorada. En el grupo `dj` de `mapa-suites.mjs`. |
+| `.claude/tools/snap/perf/djrev-arnes/` | (0c3) El arnés: `index.html` (desde 0a C6 con su base propia) + `main.jsx` (sólo `djrev/index.js`, dentro de un `.dj-page`), `proveedorFalso.js`, `construir.mjs`; `salida/` ignorada. En el grupo `dj` de `mapa-suites.mjs`. |
 | `.claude/tools/snap/perf/dj-matriz.mjs` · `dj-biblioteca-fija.mjs` · `dj-falsos.mjs` · `dj-hojas.mjs` | La matriz visual de `/dj` (en `baseline.json`), su biblioteca fija, la copia de los falsos de dj-func y las hojas de contacto (sección 9). |
+| `music-client/src/djrev/dj.css` | (0a C4–C5) La hoja de la consola: la importa sólo `index.js` con `?inline`; colores por tokens `--dj-*` con respaldo. |
+| `.claude/tools/snap/perf/dj-matriz-identidad.mjs` · `dj-identico.mjs` | (0a C2) El modo de capturas deterministas y la comparación de identidad (sección 9). |
 | `.claude/tools/snap/perf/mutar.mjs` · `mutaciones/*.mjs` | Mutaciones de control por sub-paso (`c3.mjs`: las de la frontera). |
 
 ## 1. Motor (dos AudioContext)
@@ -259,6 +305,26 @@ siendo de Edge con la DDJ-400.
   `--suites` o con `dj-matriz` el estado es genérico: DETECTADA (la vieron todas las suites corridas, aunque sea
   una) · SOLO … · SOBREVIVE · POR EXCEPCIÓN (`mutar.mjs:43`–`47`). Los controles de la matriz:
   `node mutar.mjs mutaciones/h5.mjs --suites dj-matriz` (sección 9).
+- **Mutaciones de la serie DJ-V2 0a** (resultados medidos; hash restaurado y verificado en todas):
+  - `c3.mjs` (la frontera): F1, F2, F3 y F6 las ven dj-unit y dj-func; F4 (un `import()` que no se puede
+    clasificar) y F5 (DjPage saltándose el índice) **sólo dj-unit**.
+  - `h5.mjs`, retargeteada a `dj.css` en C4 y con D4 reescrita en C5: D1 176 casos, D2 sobrevive, D3 70, D4 80,
+    D5 20, D6 30 (sección 9).
+  - `c5.mjs` (tokens, `c5.mjs:39`): T1 respaldo distinto, T2 falta un mapeo, T3 mapeo a la variable equivocada, T4
+    `var(--text-muted)` viejo y T5 sin respaldo. **Las cinco las ve dj-unit; en pantalla sólo T3.** Ninguna la ve
+    sólo la identidad en pantalla: T1 y T2 quedan tapadas por el mapeo, T4 y T5 resuelven al mismo color.
+  - `c6.mjs` (arnés, `c6.mjs:15`): G1 (un respaldo distinto) la ven ar4 y dj-unit; G2 (decks en una columna) y G3
+    (biblioteca de 1400 px) las ve ar4 y otros casos de dj-func. G4/G5 (la base del arnés sin el reset o sin
+    `color-scheme`) se corren a mano porque mutar sólo acepta `music-client/src/` (`mutar.mjs:145`); **ninguna
+    suite las ve**.
+- **Deudas de las pruebas (abiertas):**
+  - **26 anclas externas sin medir:** papelera M2 M3 M4 M6 M7 M9; s3a S1 S2 S3 S4 S6a S6b; s3b T1 T2 T4 T5 T6 T7; s3c
+    U4; s3d V1–V5; playlists-p0 P10 P11. Son mutaciones de suites que no son del DJ; `mutar.mjs` sólo corre las del
+    DJ, así que su detección no se midió (decisión de Oscar en 0a: deuda anotada).
+  - **share-unit no corre desde el 2026-11-20:** `compartir.ts:27` del repo `sonorarev-ios` importa `"./enlaces"` sin
+    extensión y node no lo resuelve (`ERR_MODULE_NOT_FOUND`). Sale NO CORRIÓ en cada regresión completa; no es del
+    DJ. **Advertencia:** desde esa fecha nadie verificó que el texto de «Compartir» sea el mismo en la web y en iOS.
+    Se arregla en `sonorarev-ios`, no acá.
 - **Puertos:** el runner usa 3100 y 4173 (`regresion.mjs:50`, `regresion.mjs:51`); el 3000 es de otro proyecto y
   no se toca (`regresion.mjs:9`); 3310 y 4310 son manuales de Oscar y no se usan [no verificado: no están en el
   repo, sólo en `sonorarev-trabajo`].
@@ -300,6 +366,30 @@ producción. No lee la base real: la biblioteca son 40 pistas fijas servidas con
   (`dj-matriz.mjs:158`); por defecto un subconjunto, con `DJ_MATRIZ_CAPTURAS_TODAS=1` todo (`dj-matriz.mjs:149`). Sin
   la variable no se escribe nada. **Hojas de contacto:** `node dj-hojas.mjs <carpeta>` (una hoja por estado) y
   `node dj-hojas.mjs --comparar <limpio> <otra>` (`dj-hojas.mjs:5`, `dj-hojas.mjs:7`).
+- **Identidad en pantalla (0a C2)**, para cambios que NO deben verse (mover CSS, tokens…):
+  - **Flags:** `DJ_MATRIZ_CAPTURAS=1` + `DJ_MATRIZ_CAPTURAS_TODAS=1` (138 capturas) + `DJ_MATRIZ_ESTILOS=1`
+    (`dj-matriz-identidad.mjs:25`), y `DJ_MATRIZ_CAPTURAS_SUFIJO=-<nombre>` para reconocer la carpeta.
+  - En ese modo dj-matriz lanza Chromium con 5 flags de raster determinista (`--disable-partial-raster`,
+    `--disable-gpu`, `--disable-gpu-rasterization`, `--disable-lcd-text`, `--force-color-profile=srgb`;
+    `dj-matriz-identidad.mjs:26`).
+  - Antes de capturar congela el registro del deck: los ms medidos de bajada y decodificación pasan a 100
+    (`dj-matriz-identidad.mjs:27`); el elemento no se oculta.
+  - Con `DJ_MATRIZ_ESTILOS=1` vuelca, de cada elemento de `.dj-page`, su caja y su estilo computado RESUELTO,
+    **sin** las propiedades `--*` (los tokens son entradas, no resultado).
+  - **Comparar:** `node dj-identico.mjs <antes> <despues>` (`dj-identico.mjs:3`; carpetas de `shots/dj-matriz/`). Meta:
+    **0 px y 0 diferencias de estilo**, sin tolerancia. Exit 0 idéntico, 1 distinto, 2 uso.
+  - **La corrida «antes» de referencia** es `2026-12-13-013553-piso-3`, hecha en este worktree con HEAD en
+    `a19c424` (tres corridas, piso-1..3, comparadas entre sí con 0). **Si se pierde,** se rehace desde `a19c424`:
+    1. `git worktree add --detach <scratch> a19c424`;
+    2. dar `node_modules` a su `music-client` (con un enlace: **al quitar el worktree, nunca `--force`**, primero
+       `rmdir` del enlace);
+    3. correr dos veces desde ese scratch `node regresion.mjs --solo dj-matriz` con los flags de arriba y
+       `MUSIC_DB_PATH`;
+    4. copiar las carpetas a `shots/dj-matriz/` y exigir antes contra antes = 0.
+
+    [no verificado: en 0a la corrida se hizo en este mismo worktree, no en un scratch.]
+  - **Estática:** comparar las reglas CSS de los dos builds (`dist`), con los tokens resueltos. Es un script de scratch
+    de la serie 0a; no está en el repo.
 - **Controles:** `node mutar.mjs mutaciones/h5.mjs --suites dj-matriz` (sección 7).
 
 **Ventanas** (con ratón): 900×800, 1024×768, 1280×800, 1366×768, 1440×900 y 1920×1080 sin cola
@@ -377,8 +467,9 @@ Chromium (`tablet-util.mjs:26`).
   (exit 0 = cada cita sigue conteniendo su texto esperado; una cita nueva o movida necesita su fila en la tabla del
   script, en el mismo commit) y revisar el diff con el agente de usuario `dj-qa` (`~/.claude/agents/dj-qa.md`; vive
   fuera del repo, así que no viaja con la rama).
-- **Cualquier cambio de layout o de CSS de `/dj`** (DjPage.jsx, CueDj.jsx, ControlDj.jsx o las reglas `.dj-*` de
-  main.css) corre `node regresion.mjs --solo dj-matriz` antes del commit.
+- **Cualquier cambio de layout o de CSS de `/dj`** (DjPage.jsx, CueDj.jsx, ControlDj.jsx, `djrev/dj.css` o las reglas
+  `.dj-*` del anfitrión en main.css) corre `node regresion.mjs --solo dj-matriz` antes del commit. Si el cambio no debe
+  verse, además la identidad en pantalla (sección 9).
 - **Si la matriz da ARREGLADO**, la entrada se quita de CONOCIDOS en el MISMO commit que lo arregló. Un fallo nuevo
   en limpio va a CONOCIDOS con su evidencia, nunca a un umbral (sección 9).
 - Lo volátil (qué sub-paso sigue, números de una sesión) no vive acá.
