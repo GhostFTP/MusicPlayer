@@ -11,6 +11,10 @@
 //     ancla = texto que tiene que aparecer EXACTAMENTE UNA vez (contado sobre el texto ya cambiado por los cambios
 //     anteriores de la MISMA mutación); reemplazo = el texto nuevo ('' borra). esperados = los casos que deberían
 //     detectarla (de cualquier suite); sin esperados no hay aviso COLATERAL.
+//     FIN DE LINEA (0a C1): ancla y reemplazo se escriben con \n. Si el archivo objetivo es TODO CRLF (la copia de
+//     trabajo de main.css con core.autocrlf), los dos se pasan a \r\n antes de contar y de reemplazar; si es todo LF (o
+//     no tiene saltos), van tal cual; si MEZCLA CRLF y LF, NO APLICÓ (falla cerrada). El respaldo y la restauración
+//     siguen siendo de los BYTES crudos con su sha256: esto sólo cambia cómo se busca, nunca cómo se restaura.
 //
 // QUÉ HACE
 //   1. Antes de empezar: valida el archivo; se NIEGA si quedó un respaldo de una corrida cortada (hay que correr
@@ -98,22 +102,24 @@ function carpetaIgnorada() {
 
 // ── respaldo ──
 function leerManifiesto() { try { return JSON.parse(readFileSync(MANIFIESTO, 'utf8')); } catch { return null; } }
-function crearRespaldo(archivos, origen) {
-  mkdirSync(join(RESPALDO, 'archivos'), { recursive: true });
+// (0a C1) `dirs` sólo lo pasa mutar-test.mjs, para probar el respaldo en una carpeta temporal fuera del repo.
+const DIRS = { repo: REPO, respaldo: RESPALDO };
+export function crearRespaldo(archivos, origen, dirs = DIRS) {
+  mkdirSync(join(dirs.respaldo, 'archivos'), { recursive: true });
   const lista = archivos.map((ruta, i) => {
-    const b = readFileSync(join(REPO, ruta));
-    writeFileSync(join(RESPALDO, 'archivos', `${i}.bin`), b);
+    const b = readFileSync(join(dirs.repo, ruta));
+    writeFileSync(join(dirs.respaldo, 'archivos', `${i}.bin`), b);
     return { ruta, copia: `${i}.bin`, sha256: sha(b) };
   });
   // El manifiesto va ÚLTIMO: si existe, las copias están completas.
-  writeFileSync(MANIFIESTO, JSON.stringify({ inicio: new Date().toISOString(), pid: process.pid, origen, archivos: lista }, null, 1));
+  writeFileSync(join(dirs.respaldo, 'manifiesto.json'), JSON.stringify({ inicio: new Date().toISOString(), pid: process.pid, origen, archivos: lista }, null, 1));
   return lista;
 }
 const fase = (datos) => { try { writeFileSync(join(RESPALDO, 'estado.json'), JSON.stringify({ ...datos, pid: process.pid, t: new Date().toISOString() })); } catch { /* informativo */ } };
-const coincide = (lista) => lista.every((a) => existsSync(join(REPO, a.ruta)) && sha(readFileSync(join(REPO, a.ruta))) === a.sha256);
-function restaurar(lista) {
-  for (const a of lista) writeFileSync(join(REPO, a.ruta), readFileSync(join(RESPALDO, 'archivos', a.copia)));
-  return coincide(lista);
+export const coincide = (lista, dirs = DIRS) => lista.every((a) => existsSync(join(dirs.repo, a.ruta)) && sha(readFileSync(join(dirs.repo, a.ruta))) === a.sha256);
+export function restaurar(lista, dirs = DIRS) {
+  for (const a of lista) writeFileSync(join(dirs.repo, a.ruta), readFileSync(join(dirs.respaldo, 'archivos', a.copia)));
+  return coincide(lista, dirs);
 }
 const borrarRespaldo = () => rmSync(RESPALDO, { recursive: true, force: true });
 
@@ -146,14 +152,28 @@ async function cargar(ruta) {
   }
   return { suites, mutaciones };
 }
+// (0a C1) Fin de línea de un texto: 'crlf' (todo salto es \r\n), 'lf' (ninguno lo es, o no hay saltos) o 'mixto'.
+export function finDeLinea(t) {
+  const crlf = (t.match(/\r\n/g) ?? []).length, lf = (t.match(/\n/g) ?? []).length;
+  if (!lf) return 'lf';
+  return crlf === lf ? 'crlf' : crlf === 0 ? 'lf' : 'mixto';
+}
+// Un ancla o reemplazo escrito con \n, al fin de línea del archivo. Si ya trae algún \r, no se toca (se cuenta tal cual).
+const aCrlf = (s) => (s.includes('\r') ? s : s.replace(/\n/g, '\r\n'));
 // El texto de cada archivo tras los cambios, o los conteos de las anclas que no aparecen exactamente una vez.
-function aplicarEnMemoria(m, originales) {
+// El fin de línea se decide sobre el ORIGINAL de cada archivo (los reemplazos se escriben con el mismo, así que el
+// texto ya cambiado por los cambios anteriores de la misma mutación sigue siendo uniforme).
+export function aplicarEnMemoria(m, originales) {
   const txt = {}, malas = [];
   for (const c of m.cambios) {
+    const fin = finDeLinea(originales[c.archivo]);
+    if (fin === 'mixto') { malas.push(`${c.archivo.split('/').pop()}: fin de línea mixto (CRLF y LF)`); continue; }
+    const ancla = fin === 'crlf' ? aCrlf(c.ancla) : c.ancla;
+    const reemplazo = fin === 'crlf' ? aCrlf(c.reemplazo) : c.reemplazo;
     const t = txt[c.archivo] ?? originales[c.archivo];
-    const n = t.split(c.ancla).length - 1;
+    const n = t.split(ancla).length - 1;
     if (n !== 1) { malas.push(`${c.archivo.split('/').pop()}: ancla ${n} veces`); continue; }
-    txt[c.archivo] = t.replace(c.ancla, () => c.reemplazo);
+    txt[c.archivo] = t.replace(ancla, () => reemplazo);
   }
   return malas.length ? { malas } : { txt };
 }
@@ -409,7 +429,8 @@ async function modoMutar(ruta) {
   return sobreviven.length ? 1 : 0;
 }
 
-try {
+// (0a C1) Sólo si se ejecuta directo: mutar-test.mjs importa aplicarEnMemoria, finDeLinea y el respaldo.
+if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) try {
   const ruta = argv.find((a, i) => !a.startsWith('--') && argv[i - 1] !== '--ids' && argv[i - 1] !== '--suites');
   if (argv.includes('--restaurar')) process.exitCode = await modoRestaurar();
   else if (!ruta) { console.log('uso: node mutar.mjs mutaciones/<sub-paso>.mjs [--ids A,B] [--revisar] [--suites a,b] · node mutar.mjs --restaurar [--sin-build]'); process.exitCode = 2; }
