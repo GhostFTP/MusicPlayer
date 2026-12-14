@@ -319,17 +319,40 @@ console.info = () => {};   // cargarPista registra cada carga con console.info: 
   const AC0 = globalThis.AudioContext;
   globalThis.AudioContext = ACFalso;
   const cerca = (a, b, tol = 1e-9) => Math.abs(a - b) <= tol;
-  // El grafo por TOPOLOGÍA (no por orden de creación): el vol de A es al que se conecta la fuente de A.
+  // El grafo por TOPOLOGÍA (no por orden de creación). 1a T2: bus ← xf ← vol ← cfxHP ← cfxLP ← suma ← 3 bandas ← … ← trim;
+  // el canal de A es el que tiene como trim el nodo al que se conecta la fuente de A.
+  const { gananciaTrim, gananciaBanda, frecuenciasCfx, Q_LR4 } = await desde('music-client/src/djrev/motor/canal.js');
   const grafo = (c) => {
-    const entra = (n) => c.nodos.filter((x) => x.salidas.includes(n));
-    const master = entra(c.destination)[0], hp = master && entra(master)[0], lp = hp && entra(hp)[0], bus = lp && entra(lp)[0];
-    const fuentes = c.nodos.filter((n) => n.clase === 'fuente');
-    const volA = fuentes.find((f) => f.deck === 'A')?.salidas[0] ?? null;
-    const xfs = bus ? entra(bus) : [];
-    const volB = xfs.map((x) => entra(x)[0]).find((v) => v && v !== volA) ?? null;
-    const cadena = (n) => { const out = []; for (let x = n, i = 0; x && i < 12; x = x.salidas[0], i++) out.push(x.clase === 'biquad' ? 'biquad:' + x.type : x.clase); return out.join(' → '); };
-    return { master, hp, lp, bus, volA, volB, xfA: volA?.salidas[0], xfB: volB?.salidas[0], cadenaA: volA && cadena(volA), cadenaB: volB && cadena(volB) };
+    const entra = (n) => c.nodos.filter((x) => x.salidas.includes(n) && x.clase !== 'fuente');
+    const master = entra(c.destination)[0] ?? null, bus = master && (entra(master)[0] ?? null);
+    const canal = (xf) => {
+      // Cada eslabón se valida por CLASE y TIPO: con otra topología queda null y los casos fallan por nombre (no lanzan).
+      const es = (n, clase, tipo) => (n && n.clase === clase && (!tipo || n.type === tipo) ? n : null);
+      const vol = es(entra(xf)[0], 'gain'), hp = vol && es(entra(vol)[0], 'biquad', 'highpass'), lp = hp && es(entra(hp)[0], 'biquad', 'lowpass'), suma = lp && es(entra(lp)[0], 'gain');
+      const bandas = suma ? entra(suma) : [];
+      let trim = bandas[0] ?? null;
+      for (let i = 0; trim && entra(trim).length && i < 12; i++) trim = entra(trim)[0];
+      const porEntrada = (tipo, hz) => bandas.find((b) => entra(b)[0]?.type === tipo && entra(b)[0]?.frequency.value === hz) ?? null;
+      return { xf, vol, hp, lp, suma, trim, graves: porEntrada('allpass', 2500), medios: porEntrada('lowpass', 2500), agudos: porEntrada('highpass', 2500) };
+    };
+    const canales = bus ? entra(bus).map(canal) : [];
+    const trimA = c.nodos.find((n) => n.clase === 'fuente' && n.deck === 'A')?.salidas[0] ?? null;
+    const A = canales.find((k) => k.trim === trimA) ?? null, B = canales.find((k) => k !== A) ?? null;
+    return { master, bus, canales, A, B, volA: A?.vol, volB: B?.vol, xfA: A?.xf, xfB: B?.xf };
   };
+  // La firma de un canal: cada rama del trim hasta la suma, y de la suma hasta el bus.
+  const desc = (n) => (!n ? '∅' : n.clase === 'biquad' ? `${n.type}@${n.frequency.value}/${Number(n.Q.value.toFixed(4))}` : n.clase);
+  const tramo = (n, hasta) => { const out = []; for (let x = n, i = 0; x && x !== hasta && i < 8; x = x.salidas[0], i++) out.push(desc(x)); return out.join(' → '); };
+  const firma = (k) => {
+    if (!k?.trim || !k.suma) return null;
+    const [bajo, alto] = k.trim.salidas;
+    const alto2 = alto?.salidas[0];
+    return [`trim(${k.trim.salidas.length})`, tramo(bajo, k.suma), `${tramo(alto, null).split(' → ').slice(0, 2).join(' → ')} (${alto2?.salidas.length})`,
+      tramo(alto2?.salidas[0], k.suma), tramo(alto2?.salidas[1], k.suma), tramo(k.suma, null)].join(' | ');
+  };
+  const FIRMA = 'trim(2) | lowpass@250/-3.0103 → lowpass@250/-3.0103 → allpass@2500/0.7071 → gain | highpass@250/-3.0103 → highpass@250/-3.0103 (2)'
+    + ' | lowpass@2500/-3.0103 → lowpass@2500/-3.0103 → gain | highpass@2500/-3.0103 → highpass@2500/-3.0103 → gain'
+    + ' | gain → lowpass@22050/0.707 → highpass@2/0.707 → gain → gain → gain → gain → destination';
   const tocarA = (m, c) => { m.decks.A.cargarBuffer({ duration: 10 }); m.decks.A.play(); const f = c.nodos.filter((n) => n.clase === 'fuente').at(-1); if (f) f.deck = 'A'; };
   try {
     // Tasa del contexto (sub-paso b).
@@ -338,48 +361,64 @@ console.info = () => {};   // cargarPista registra cada carga con console.info: 
     const c0 = m0.asegurarContexto();
     ok('motor_por_defecto_44100_interactive', sinGesto === 0 && creados.length === 1 && c0.sampleRate === 44100
       && JSON.stringify(c0.opciones) === JSON.stringify({ sampleRate: 44100, latencyHint: 'interactive' }), { opciones: c0.opciones, sinGesto });
-    m0.cerrar();
     const m48 = crearMotor({ sampleRate: 48000 });
     const c48 = m48.asegurarContexto();
-    m48.cerrar();
     const mNat = crearMotor({ sampleRate: null });
     const cNat = mNat.asegurarContexto();
-    mNat.cerrar();
     ok('motor_sampleRate_se_puede_cambiar', c48.opciones.sampleRate === 48000 && c48.opciones.latencyHint === 'interactive'
       && JSON.stringify(cNat.opciones) === JSON.stringify({ latencyHint: 'interactive' }) && cNat.sampleRate === 96000, { c48: c48.opciones, nativo: cNat.opciones });
+    // 1a T2: el CFX de cada canal nace en su centro con la tasa DEL CONTEXTO (44 100, 48 000 y la nativa falsa, 96 000):
+    // lowpass en Nyquist (bypass) y highpass en reposo a 2 Hz, y vuelve a ese objetivo EXACTO (===) al regresar al centro.
+    const bypass = [[m0, c0], [m48, c48], [mNat, cNat]].map(([mm, cc]) => {
+      const g = grafo(cc);
+      const nq = cc.sampleRate / 2;
+      const ini = g.canales.map((k) => [k.lp?.frequency.value, k.hp?.frequency.value]);
+      mm.fijarFiltroCanal('A', 0.1); mm.fijarFiltroCanal('B', 0.9); mm.fijarFiltroCanal('A', 0.5); mm.fijarFiltro(0.03);
+      const vuelta = g.canales.map((k) => [k.lp?.frequency.objetivo(), k.hp?.frequency.objetivo()]);
+      return { tasa: cc.sampleRate, n: g.canales.length, ok: g.canales.length === 2 && [...ini, ...vuelta].every(([lp, hp]) => lp === nq && hp === 2), ini, vuelta };
+    });
+    ok('motor_cfx_centro_exacto_con_la_tasa_del_contexto', bypass.every((b) => b.ok), { bypass });
+    m0.cerrar(); m48.cerrar(); mNat.cerrar();
 
     ok('tau_es_0_01', TAU === 0.01 && Q_FILTRO === 0.707, { TAU, Q_FILTRO });
 
     // Antes del contexto: los setters sólo guardan.
     const m = crearMotor();
     const antes = creados.length;
-    const r0 = [m.fijarVolumen('A', 0.8), m.fijarVolumen('B', 0.3), m.fijarCrossfader(0.25), m.fijarFiltro(-0.5)];
+    const r0 = [m.fijarVolumen('A', 0.8), m.fijarVolumen('B', 0.3), m.fijarCrossfader(0.25), m.fijarFiltro(-0.5), m.fijarTrim('A', 0), m.fijarEq('B', 'graves', 0)];
     const mz0 = m.mezcla();
     ok('motor_mezcla_sin_contexto_solo_guarda', r0.every(Boolean) && creados.length === antes && m.contexto() === null
-      && mz0.volumen.A === 0.8 && mz0.volumen.B === 0.3 && mz0.crossfader === 0.25 && mz0.filtro === -0.5 && cerca(mz0.ganancias.volA, 0.64), mz0);
+      && mz0.volumen.A === 0.8 && mz0.volumen.B === 0.3 && mz0.crossfader === 0.25 && mz0.filtro === -0.5 && cerca(mz0.ganancias.volA, 0.64)
+      && mz0.tasa === 44100 && mz0.canal.A.cfx === 0.25 && mz0.canal.B.cfx === 0.25 && mz0.canal.A.trim === 0 && mz0.canal.B.graves === 0
+      && mz0.frecuencias.A.lp === frecuenciasCfx(0.25, 44100).lp && mz0.frecuencias.B.hp === 2 && mz0.ganancias.B.graves === 0, mz0);
 
     // Al crear el contexto, esos valores son los INICIALES de cada nodo.
     const c = m.asegurarContexto();
     tocarA(m, c);
     const g = grafo(c);
-    const pi = potenciaIgual(0.25), fr = filtroFrecuencias(-0.5);
+    const pi = potenciaIgual(0.25), fr = frecuenciasCfx(0.25, 44100);
     ok('motor_valores_guardados_son_iniciales_al_crear', !!g.volA && !!g.volB && cerca(g.volA.gain.value, 0.64) && cerca(g.volB.gain.value, 0.09)
-      && cerca(g.xfA.gain.value, pi.a) && cerca(g.xfB.gain.value, pi.b) && cerca(g.lp.frequency.value, fr.lp) && g.hp.frequency.value === 20
-      && g.lp.type === 'lowpass' && g.hp.type === 'highpass' && g.lp.Q.value === 0.707 && g.hp.Q.value === 0.707 && g.bus.gain.value === 1 && g.master.gain.value === 1,
-    { volA: g.volA?.gain.value, volB: g.volB?.gain.value, lp: g.lp?.frequency.value });
-    const esperada = 'gain → gain → gain → biquad:lowpass → biquad:highpass → gain → destination';
-    ok('motor_grafo_vol_xf_bus_lp_hp_master', g.cadenaA === esperada && g.cadenaB === esperada && g.xfA !== g.xfB
-      && c.nodos.filter((n) => n.clase === 'biquad').length === 2, { A: g.cadenaA, B: g.cadenaB });
+      && cerca(g.xfA.gain.value, pi.a) && cerca(g.xfB.gain.value, pi.b) && [g.A, g.B].every((k) => k?.lp?.frequency.value === fr.lp && k?.hp?.frequency.value === 2)
+      && g.A?.trim?.gain.value === gananciaTrim(0) && g.B?.trim?.gain.value === 1 && g.B?.graves?.gain.value === 0 && g.A?.graves?.gain.value === 1
+      && g.bus?.gain.value === 1 && g.master?.gain.value === 1,
+    { volA: g.volA?.gain.value, volB: g.volB?.gain.value, lpA: g.A?.lp.frequency.value, trimA: g.A?.trim.gain.value });
+    // 1a T2: la tira de canal por deck (cadena.js) va entre la fuente y el vol; el filtro de V1 ya no está sobre el bus.
+    const firmas = [firma(g.A), firma(g.B)].map((f) => f?.replace(`lowpass@${fr.lp}/`, 'lowpass@22050/'));
+    ok('motor_grafo_canal_por_deck_vol_xf_bus_master', firmas[0] === FIRMA && firmas[1] === FIRMA && !!g.A?.trim && g.A !== g.B && g.A.trim !== g.B?.trim
+      && c.nodos.filter((n) => n.clase === 'biquad').length === 22 && g.canales.length === 2 && c.nodos.filter((n) => n.clase === 'fuente').at(-1)?.salidas[0] === g.A?.trim,
+    { A: firmas[0], B: firmas[1], biquads: c.nodos.filter((n) => n.clase === 'biquad').length });
 
     // Con contexto: rampas con TAU y currentTime, ninguna escritura de .value.
-    const params = [g.volA.gain, g.volB.gain, g.xfA.gain, g.xfB.gain, g.lp.frequency, g.hp.frequency, g.lp.Q, g.hp.Q, g.bus.gain, g.master.gain];
+    const delCanal = (k) => [k.trim.gain, k.graves.gain, k.medios.gain, k.agudos.gain, k.suma.gain, k.lp.frequency, k.hp.frequency, k.lp.Q, k.hp.Q];
+    const params = [g.volA.gain, g.volB.gain, g.xfA.gain, g.xfB.gain, ...delCanal(g.A), ...delCanal(g.B), g.bus.gain, g.master.gain];
     const escr0 = params.map((p) => p.escrituras);
-    const tipos0 = g.lp.tiposEscritos + g.hp.tiposEscritos;
+    const biq = c.nodos.filter((n) => n.clase === 'biquad');
+    const tipos0 = biq.reduce((s, n) => s + n.tiposEscritos, 0);
     c.currentTime = 3.5;
     m.fijarVolumen('A', 0.5); m.fijarVolumen('B', 1); m.fijarCrossfader(0.75); m.fijarFiltro(0.6);
     const ult = (p) => p.rampas.at(-1);
-    const pi75 = potenciaIgual(0.75), fr6 = filtroFrecuencias(0.6);
-    const rampasOk = [[g.volA.gain, 0.25], [g.volB.gain, 1], [g.xfA.gain, pi75.a], [g.xfB.gain, pi75.b], [g.lp.frequency, 20000], [g.hp.frequency, fr6.hp]]
+    const pi75 = potenciaIgual(0.75), fr6 = frecuenciasCfx(0.8, 44100);
+    const rampasOk = [[g.volA.gain, 0.25], [g.volB.gain, 1], [g.xfA.gain, pi75.a], [g.xfB.gain, pi75.b], [g.A.lp.frequency, 22050], [g.A.hp.frequency, fr6.hp], [g.B.lp.frequency, 22050], [g.B.hp.frequency, fr6.hp]]
       .every(([p, v]) => ult(p) && cerca(ult(p).v, v) && ult(p).t === 3.5 && ult(p).tau === TAU);
     ok('motor_setters_rampa_con_tau_sin_escribir_value', rampasOk && params.every((p, i) => p.escrituras === escr0[i]), { rampasOk, escrituras: params.map((p, i) => p.escrituras - escr0[i]) });
 
@@ -387,40 +426,68 @@ console.info = () => {};   // cargarPista registra cada carga con console.info: 
     const xs = [0, 0.25, 0.5, 0.75, 1].map((x) => { m.fijarCrossfader(x); const a = g.xfA.gain.objetivo(), b = g.xfB.gain.objetivo(); return { x, a, b, p: a * a + b * b }; });
     ok('motor_crossfader_potencia_igual', xs.every((r) => cerca(r.p, 1, 1e-12) && cerca(r.a, potenciaIgual(r.x).a) && cerca(r.b, potenciaIgual(r.x).b)) && xs[0].b === 0 && xs[4].a === 0, { xs });
 
-    // Filtro: sólo frecuencias; el .type no se toca después de crear.
-    const fs = [-1, -0.5, 0, 0.5, 1].map((f) => { m.fijarFiltro(f); return { f, lp: g.lp.frequency.objetivo(), hp: g.hp.frequency.objetivo() }; });
-    ok('motor_filtro_mueve_frecuencias_sin_cambiar_tipo', g.lp.tiposEscritos + g.hp.tiposEscritos === tipos0 && g.lp.type === 'lowpass' && g.hp.type === 'highpass'
-      && fs.every((r) => cerca(r.lp, filtroFrecuencias(r.f).lp) && cerca(r.hp, filtroFrecuencias(r.f).hp)) && fs[0].lp === 60 && fs[4].hp === 12000,
-    { fs, tipos: g.lp.tiposEscritos + g.hp.tiposEscritos - tipos0 });
+    // Filtro (la perilla única de V1, 1a T2): mueve el CFX de LOS DOS canales a (f + 1) / 2; sólo frecuencias, nunca .type.
+    const fs = [-1, -0.5, 0, 0.5, 1].map((f) => { m.fijarFiltro(f); return { f, A: [g.A.lp.frequency.objetivo(), g.A.hp.frequency.objetivo()], B: [g.B.lp.frequency.objetivo(), g.B.hp.frequency.objetivo()] }; });
+    const esp = (f) => { const e = frecuenciasCfx((f + 1) / 2, 44100); return [e.lp, e.hp]; };
+    ok('motor_filtro_mueve_los_dos_canales_sin_cambiar_tipo', biq.reduce((s, n) => s + n.tiposEscritos, 0) === tipos0
+      && fs.every((r) => JSON.stringify(r.A) === JSON.stringify(esp(r.f)) && JSON.stringify(r.B) === JSON.stringify(esp(r.f)))
+      && fs[0].A[0] === 60 && fs[4].B[1] === 12000 && fs[2].A[0] === 22050 && fs[2].A[1] === 2 && fs[2].B[0] === 22050 && fs[2].B[1] === 2,
+    { fs, tipos: biq.reduce((s, n) => s + n.tiposEscritos, 0) - tipos0 });
 
-    // Sobreviven a play, seek y cargar otra pista: no se recrean nodos y la fuente nueva va al mismo vol.
-    m.fijarVolumen('A', 0.4); m.fijarVolumen('B', 0.7); m.fijarCrossfader(0.3); m.fijarFiltro(-0.25);
+    // Tira de canal: cada setter lleva SU AudioParam (y sólo ése) con TAU; kill = 0 exacto; el CFX de un canal no toca el otro.
+    const cuenta = () => params.map((p) => p.rampas.length);
+    const n0 = cuenta();
+    c.currentTime = 4.25;
+    const rc = [m.fijarTrim('A', 0), m.fijarEq('B', 'medios', 0), m.fijarEq('A', 'agudos', 1), m.fijarFiltroCanal('B', 0)];
+    const nuevas = cuenta().map((n, i) => n - n0[i]);
+    const tocados = params.map((p, i) => (nuevas[i] ? i : -1)).filter((i) => i >= 0);
+    const idx = (p) => params.indexOf(p);
+    const filtroAntes = m.mezcla().filtro;
+    ok('motor_canal_cada_setter_su_param', rc.every(Boolean)
+      && JSON.stringify(tocados) === JSON.stringify([idx(g.A.trim.gain), idx(g.A.agudos.gain), idx(g.B.medios.gain), idx(g.B.lp.frequency), idx(g.B.hp.frequency)].sort((a, b) => a - b))
+      && ult(g.A.trim.gain).v === gananciaTrim(0) && ult(g.B.medios.gain).v === 0 && ult(g.A.agudos.gain).v === gananciaBanda(1) && ult(g.B.lp.frequency).v === 60 && ult(g.B.hp.frequency).v === 2
+      && [g.A.trim.gain, g.B.medios.gain, g.A.agudos.gain, g.B.lp.frequency].every((p) => ult(p).t === 4.25 && ult(p).tau === TAU)
+      && params.every((p, i) => p.escrituras === escr0[i]) && filtroAntes === 1 && m.mezcla().canal.A.cfx === 1,
+    { tocados, rc, filtroAntes });
+    const mzC = m.mezcla();
+    ok('motor_mezcla_expone_canal_y_frecuencias', mzC.tasa === 44100 && mzC.canal.A.trim === 0 && mzC.canal.B.medios === 0 && mzC.canal.B.cfx === 0
+      && mzC.ganancias.A.trim === gananciaTrim(0) && mzC.ganancias.B.medios === 0 && mzC.frecuencias.B.lp === 60 && mzC.frecuencias.B.hp === 2
+      && mzC.frecuencias.A.lp === 22050 && mzC.frecuencias.A.hp === 12000 && Q_LR4 < 0, mzC);
+
+    // Sobreviven a play, seek y cargar otra pista: no se recrean nodos y la fuente nueva va al mismo trim.
+    m.fijarVolumen('A', 0.4); m.fijarVolumen('B', 0.7); m.fijarCrossfader(0.3); m.fijarFiltro(-0.25); m.fijarEq('A', 'graves', 0.2);
     const antesMz = JSON.stringify(m.mezcla());
     const nodosMezcla = c.nodos.filter((n) => n.clase !== 'fuente').length;
     m.decks.A.pausa(); m.decks.A.play(); m.decks.A.seek(4); m.decks.A.cargarBuffer({ duration: 20 }); m.decks.A.play();
     m.decks.B.cargarBuffer({ duration: 30 });
     const fuenteNueva = c.nodos.filter((n) => n.clase === 'fuente').at(-1);
     ok('motor_valores_sobreviven_play_seek_cargar', JSON.stringify(m.mezcla()) === antesMz && c.nodos.filter((n) => n.clase !== 'fuente').length === nodosMezcla
-      && fuenteNueva.salidas[0] === g.volA && cerca(g.volA.gain.objetivo(), 0.16), { mezcla: m.mezcla() });
+      && fuenteNueva.salidas[0] === g.A.trim && cerca(g.volA.gain.objetivo(), 0.16), { mezcla: m.mezcla() });
 
-    // Valores fuera de rango se recortan; los que no son números se descartan.
-    const rInv = [m.fijarVolumen('A', NaN), m.fijarVolumen('C', 1), m.fijarCrossfader('0.3'), m.fijarFiltro(Infinity), m.fijarVolumen('B', undefined)];
+    // Valores fuera de rango se recortan; los que no son números (o un lado / una banda que no existen) se descartan.
+    const rInv = [m.fijarVolumen('A', NaN), m.fijarVolumen('C', 1), m.fijarCrossfader('0.3'), m.fijarFiltro(Infinity), m.fijarVolumen('B', undefined),
+      m.fijarTrim('C', 1), m.fijarTrim('A', NaN), m.fijarEq('A', 'bajos', 0), m.fijarEq('A', 'graves', '0'), m.fijarEq('Z', 'medios', 0), m.fijarFiltroCanal('B', null), m.fijarFiltroCanal('A', -Infinity)];
     const mInv = JSON.stringify(m.mezcla());
-    m.fijarVolumen('A', 2); m.fijarFiltro(-3); m.fijarCrossfader(-1);
+    m.fijarVolumen('A', 2); m.fijarFiltro(-3); m.fijarCrossfader(-1); m.fijarTrim('A', 2); m.fijarEq('B', 'agudos', -1); m.fijarFiltroCanal('B', 5);
     const mRec = m.mezcla();
     ok('motor_valores_invalidos_se_descartan_y_se_recortan', rInv.every((r) => r === false) && mInv === antesMz
-      && mRec.volumen.A === 1 && mRec.filtro === -1 && mRec.crossfader === 0, { rInv, mRec });
+      && mRec.volumen.A === 1 && mRec.filtro === -1 && mRec.crossfader === 0 && mRec.canal.A.trim === 1 && mRec.canal.B.agudos === 0 && mRec.canal.B.cfx === 1, { rInv, mRec });
 
     // Contexto cerrado (por fuera) y motor cerrado: los setters no lanzan y sólo guardan.
     try {
       c.state = 'closed';
-      const n0 = g.volA.gain.rampas.length;
-      m.fijarVolumen('A', 0.2); m.fijarCrossfader(0.6); m.fijarFiltro(0.1);
-      const sinRampa = g.volA.gain.rampas.length === n0;
+      const n0c = g.volA.gain.rampas.length, t0c = g.A.trim.gain.rampas.length;
+      m.fijarVolumen('A', 0.2); m.fijarCrossfader(0.6); m.fijarFiltro(0.1); m.fijarTrim('A', 0.3); m.fijarEq('A', 'medios', 0.1); m.fijarFiltroCanal('B', 0.2);
+      const sinRampa = g.volA.gain.rampas.length === n0c && g.A.trim.gain.rampas.length === t0c;
       m.cerrar();
-      m.fijarVolumen('B', 0.1); m.fijarCrossfader(0.9); m.fijarFiltro(-0.9);
-      ok('motor_setters_no_lanzan_con_contexto_cerrado', sinRampa && m.mezcla().volumen.A === 0.2 && m.mezcla().volumen.B === 0.1 && m.mezcla().filtro === -0.9, { sinRampa });
+      m.fijarVolumen('B', 0.1); m.fijarCrossfader(0.9); m.fijarFiltro(-0.9); m.fijarTrim('B', 0.7); m.fijarEq('B', 'graves', 0.6); m.fijarFiltroCanal('A', 0.4);
+      ok('motor_setters_no_lanzan_con_contexto_cerrado', sinRampa && m.mezcla().volumen.A === 0.2 && m.mezcla().volumen.B === 0.1 && m.mezcla().filtro === -0.9
+        && m.mezcla().canal.A.trim === 0.3 && m.mezcla().canal.B.trim === 0.7 && m.mezcla().canal.A.cfx === 0.4, { sinRampa });
     } catch (e) { ok('motor_setters_no_lanzan_con_contexto_cerrado', false, { lanzo: String(e) }); }
+  } catch (e) {
+    // Un grafo que los lectores no reconocen (otra topología) no tumba la suite: los casos que alcanzaron a correr
+    // fallan por nombre y éste registra dónde se cortó el bloque. En una corrida sana no aparece.
+    ok('motor_bloque_sin_excepcion', false, { lanzo: String(e).split('\n')[0] });
   } finally {
     globalThis.AudioContext = AC0;
   }
@@ -2351,10 +2418,10 @@ const motorFalso = (log = []) => ({
 }
 
 // DJ-V2 1a T1: lo PURO de la tira de canal (djrev/motor/canal.js): trim, EQ de banda con kill, filtro CFX por canal con
-// bypass real al centro, constantes del aislador LR4 y la direccion de cada perilla. Se importa aca (y no arriba) para no
+// LP en bypass real y HP en reposo (2 Hz) al centro, constantes del aislador LR4 y la direccion de cada perilla. Se importa aca (y no arriba) para no
 // correr las lineas que cita dj-lab.
 {
-  const { ZONA_MUERTA_CANAL, TRIM_DB, EQ_DB, CRUCES, Q_LR4, Q_ALLPASS, PASO_BAJO_CFX, PASO_ALTO_CFX, HP_BYPASS, INVERTIR,
+  const { ZONA_MUERTA_CANAL, TRIM_DB, EQ_DB, CRUCES, Q_LR4, Q_ALLPASS, PASO_BAJO_CFX, PASO_ALTO_CFX, HP_REPOSO, INVERTIR,
     gananciaTrim, gananciaBanda, frecuenciasCfx, nyquist, orientar } = await desde('music-client/src/djrev/motor/canal.js');
   const TASAS = [44100, 48000];
   const CENTROS = [0.5, 0.5 - ZONA_MUERTA_CANAL, 0.5 + ZONA_MUERTA_CANAL, 0.49, 0.51, 0.481, 0.519, 8192 / 16383];
@@ -2368,9 +2435,9 @@ const motorFalso = (log = []) => ({
   ok('canal_constantes', ZONA_MUERTA_CANAL === 0.02 && CRUCES.gravesMedios === 250 && CRUCES.mediosAgudos === 2500
     && Math.abs(Q_LR4 - -3.0103) < 1e-4 && Math.abs(Math.pow(10, Q_LR4 / 20) - Math.SQRT1_2) < 1e-12 && Q_ALLPASS === Math.SQRT1_2
     && TRIM_DB.min === -12 && TRIM_DB.max === 6 && EQ_DB.min === -Infinity && EQ_DB.max === 6
-    && PASO_BAJO_CFX.hasta === 60 && PASO_ALTO_CFX.desde === 5 && PASO_ALTO_CFX.hasta === 12000 && HP_BYPASS === 0
+    && PASO_BAJO_CFX.hasta === 60 && PASO_ALTO_CFX.desde === 2 && PASO_ALTO_CFX.desde === HP_REPOSO && PASO_ALTO_CFX.hasta === 12000 && HP_REPOSO === 2
     && [TRIM_DB, EQ_DB, CRUCES, PASO_BAJO_CFX, PASO_ALTO_CFX, INVERTIR].every(Object.isFrozen),
-    { ZONA_MUERTA_CANAL, TRIM_DB, EQ_DB, CRUCES, Q_LR4, Q_ALLPASS, PASO_BAJO_CFX, PASO_ALTO_CFX, HP_BYPASS });
+    { ZONA_MUERTA_CANAL, TRIM_DB, EQ_DB, CRUCES, Q_LR4, Q_ALLPASS, PASO_BAJO_CFX, PASO_ALTO_CFX, HP_REPOSO });
   ok('canal_invertir_todo_false', JSON.stringify(Object.keys(INVERTIR)) === JSON.stringify(['trim', 'agudos', 'medios', 'graves', 'cfx'])
     && Object.values(INVERTIR).every((b) => b === false), { INVERTIR });
   const or = [orientar(0.3, false), orientar(0.3, true), orientar(0, true), orientar(1, true), orientar(NaN, true), orientar(0.3, 'si'), orientar(7, false)];
@@ -2401,7 +2468,7 @@ const motorFalso = (log = []) => ({
     { izq: gananciaBanda(0.24), der: gananciaBanda(0.76) });
   ok('canal_eq_invalido_al_centro', INVALIDOS.every((v) => gananciaBanda(v) === 1));
 
-  // Filtro CFX: bypass real al centro (LP en Nyquist de la tasa recibida, HP en 0), extremos, borde, monotonia, a 44 100 y 48 000
+  // Filtro CFX al centro: LP en bypass real (Nyquist de la tasa recibida) y HP en reposo (2 Hz), extremos, borde, monotonia, a 44 100 y 48 000
   const porTasa = Object.fromEntries(TASAS.map((sr) => {
     const nq = sr / 2;
     const cen = CENTROS.map((v) => frecuenciasCfx(v, sr));
@@ -2411,13 +2478,15 @@ const motorFalso = (log = []) => ({
     const sw = barrido((v) => frecuenciasCfx(v, sr));
     return [sr, {
       nq,
-      bypass: nyquist(sr) === nq && cen.every((f) => f.lp === nq && f.hp === 0 && f.bypass === true),
-      extremos: f0.lp === 60 && f0.hp === 0 && f0.bypass === false && f1.lp === nq && f1.hp === 12000 && f1.bypass === false,
-      borde: bI.bypass === false && bI.lp < nq && bI.lp > nq * 0.9999 && bI.hp === 0 && bD.bypass === false && bD.lp === nq && bD.hp > 5 && bD.hp < 5.0001,
-      exponencial: Math.abs(mI.lp - Math.sqrt(nq * 60)) < 1e-6 && mI.hp === 0 && Math.abs(mD.hp - Math.sqrt(5 * 12000)) < 1e-6 && mD.lp === nq,
-      // El LP sube de 60 a Nyquist y luego queda ahi; el HP queda en 0 y luego sube de 5 a 12 000. Nunca pasa de Nyquist.
-      monotono: sw.every((f, i) => i === 0 || (f.lp >= sw[i - 1].lp && f.hp >= sw[i - 1].hp)) && sw.every((f) => f.lp <= nq && f.hp <= 12000 && f.hp >= 0),
-      invalido: INVALIDOS.every((v) => { const f = frecuenciasCfx(v, sr); return f.lp === nq && f.hp === 0 && f.bypass === true; }),
+      bypass: nyquist(sr) === nq && cen.every((f) => f.lp === nq && f.hp === 2 && f.bypass === true),
+      extremos: f0.lp === 60 && f0.hp === 2 && f0.bypass === false && f1.lp === nq && f1.hp === 12000 && f1.bypass === false,
+      // Continuo en el borde de la zona muerta, en los DOS filtros (1a T2: el HP arranca en su reposo, sin escalón): a
+      // 1e-9 del borde el LP está a < 1e-6 relativo de Nyquist y el HP a < 1e-6 Hz de los 2 Hz del centro.
+      borde: bI.bypass === false && bI.lp < nq && nq - bI.lp < nq * 1e-6 && bI.hp === 2 && bD.bypass === false && bD.lp === nq && bD.hp > 2 && bD.hp - 2 < 1e-6,
+      exponencial: Math.abs(mI.lp - Math.sqrt(nq * 60)) < 1e-6 && mI.hp === 2 && Math.abs(mD.hp - Math.sqrt(2 * 12000)) < 1e-6 && mD.lp === nq,
+      // El LP sube de 60 a Nyquist y luego queda ahi; el HP queda en 2 y luego sube de 2 a 12 000. Nunca pasa de Nyquist.
+      monotono: sw.every((f, i) => i === 0 || (f.lp >= sw[i - 1].lp && f.hp >= sw[i - 1].hp)) && sw.every((f) => f.lp <= nq && f.hp <= 12000 && f.hp >= 2),
+      invalido: INVALIDOS.every((v) => { const f = frecuenciasCfx(v, sr); return f.lp === nq && f.hp === 2 && f.bypass === true; }),
       muestra: { cen: cen[0], f0, f1, bI, bD, mI, mD },
     }];
   }));

@@ -72,22 +72,22 @@ export const Q_LR4 = 20 * Math.log10(Math.SQRT1_2);
 export const Q_ALLPASS = Math.SQRT1_2;
 
 // ── FILTRO CFX DEL CANAL: un 'lowpass' y un 'highpass' FIJOS en serie (nunca cambia el .type, como V1). En la zona
-// muerta los dos quedan en BYPASS REAL: el lowpass en Nyquist (frecuenciaMuestreo / 2) y el highpass en 0 Hz son
-// los casos límite de la especificación de Web Audio y dejan pasar la señal tal cual, muestra por muestra (medido en
-// 1a-DIAG: 0,000 dB en todo el espectro; el centro de V1, en 20 000 / 20 Hz, colorea +0,75 dB a 20 Hz, +1,12 a 40 Hz
-// y +1,63 a 19 kHz).
-//   · Izquierda: el lowpass baja de Nyquist a PASO_BAJO_CFX.hasta (60 Hz); el highpass queda en 0 Hz.
-//   · Derecha: el highpass sube de PASO_ALTO_CFX.desde (5 Hz) a PASO_ALTO_CFX.hasta (12 000 Hz); el lowpass queda en
-//     Nyquist. Arranca en 5 Hz y no en 0 porque el recorrido es exponencial (desde 0 no se puede), y en 5 Hz el
-//     escalón al salir de la zona muerta es ≤ 0,05 dB y sin clic (medido en 1a-DIAG; desde 20 Hz, como V1, era
-//     +1,12 dB a 40 Hz).
+// muerta el lowpass queda en BYPASS REAL (Nyquist, frecuenciaMuestreo / 2: el caso límite de la especificación de Web
+// Audio, pasa la señal muestra por muestra) y el highpass DESCANSA en HP_REPOSO (2 Hz), NO en 0. El 0 Hz también es
+// bypass exacto, pero Chromium salta a él como caso especial y tira el estado del filtro: VOLVER al centro desde la
+// derecha daba un clic de 141x a 40 Hz y 392x a 20 Hz (render offline, 1a T2). En 2 Hz el clic es <= 1,15x y el centro
+// colorea +0,07 dB a 20 Hz y +0,02 a 40 (el de V1, en 20 000 / 20 Hz, +0,75 dB a 20 Hz, +1,12 a 40 y +1,63 a 19 kHz).
+//   · Izquierda: el lowpass baja de Nyquist a PASO_BAJO_CFX.hasta (60 Hz); el highpass sigue en HP_REPOSO.
+//   · Derecha: el highpass sube de PASO_ALTO_CFX.desde (= HP_REPOSO, 2 Hz) a PASO_ALTO_CFX.hasta (12 000 Hz); el
+//     lowpass queda en Nyquist. Arranca JUSTO en el reposo: la curva es continua en el borde de la zona muerta y no hay
+//     escalón (arrancando en 5 Hz, salir del centro subía 0,27 dB a 20 Hz; render offline, 1a T2).
 // Recorrido EXPONENCIAL (f = desde · (hasta/desde)^d): el oído oye octavas.
 // El límite del lowpass sale de la frecuencia de muestreo DEL CONTEXTO que se recibe, nunca de un 22 050 fijo: a
 // 48 000 Hz Nyquist es 24 000. Una frecuencia de muestreo que no es un número finito positivo LANZA (es un error del
 // que llama: el grafo siempre pasa ctx.sampleRate).
 export const PASO_BAJO_CFX = Object.freeze({ hasta: 60 });
-export const PASO_ALTO_CFX = Object.freeze({ desde: 5, hasta: 12000 });
-export const HP_BYPASS = 0;
+export const HP_REPOSO = 2;
+export const PASO_ALTO_CFX = Object.freeze({ desde: HP_REPOSO, hasta: 12000 });
 
 export function nyquist(frecuenciaMuestreo) {
   if (typeof frecuenciaMuestreo !== 'number' || !Number.isFinite(frecuenciaMuestreo) || frecuenciaMuestreo <= 0) {
@@ -101,8 +101,8 @@ const exponencial = (desde, hasta, d) => desde * Math.pow(hasta / desde, d);
 export function frecuenciasCfx(v, frecuenciaMuestreo) {
   const lpBypass = nyquist(frecuenciaMuestreo);
   const { lado, d } = ubicar(v);
-  if (lado === 0) return { lp: lpBypass, hp: HP_BYPASS, bypass: true };
-  if (lado < 0) return { lp: d === 1 ? PASO_BAJO_CFX.hasta : exponencial(lpBypass, PASO_BAJO_CFX.hasta, d), hp: HP_BYPASS, bypass: false };
+  if (lado === 0) return { lp: lpBypass, hp: HP_REPOSO, bypass: true };
+  if (lado < 0) return { lp: d === 1 ? PASO_BAJO_CFX.hasta : exponencial(lpBypass, PASO_BAJO_CFX.hasta, d), hp: HP_REPOSO, bypass: false };
   return { lp: lpBypass, hp: d === 1 ? PASO_ALTO_CFX.hasta : exponencial(PASO_ALTO_CFX.desde, PASO_ALTO_CFX.hasta, d), bypass: false };
 }
 

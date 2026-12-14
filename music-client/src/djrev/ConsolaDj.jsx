@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { crearMotor, MEZCLA_INICIAL } from './motor/motor.js';
+import { crearMotor, MEZCLA_INICIAL, TASA_DJ } from './motor/motor.js';
 import { antesDeBajar, cargarPista, mbTexto } from './motor/carga.js';
-import { filtroFrecuencias, LP_NEUTRA, HP_NEUTRA } from './motor/mezcla.js';
+import { frecuenciasCfx } from './motor/canal.js';
 import { crearConexionMidi } from './motor/midi.js';
 import CueDj from './CueDj.jsx';
 import ControlDj, { num } from './ControlDj.jsx';
@@ -296,10 +296,12 @@ function Deck({ lado, deck, estado, ui, vistas, onCargar, onCancelar, cueActivo,
 // hay AudioContext: el setter sólo guarda el valor. Doble clic vuelve al valor por defecto.
 
 const hzTexto = (hz) => (hz >= 1000 ? `${String(Math.round(hz / 100) / 10).replace('.', ',')} kHz` : `${Math.round(hz)} Hz`);
-function textoFiltro(f) {
-  const fr = filtroFrecuencias(f);
-  if (fr.lp < LP_NEUTRA) return `${num(f)} · paso bajo ${hzTexto(fr.lp)}`;
-  if (fr.hp > HP_NEUTRA) return `+${num(f)} · paso alto ${hzTexto(fr.hp)}`;
+// Las frecuencias son las REALES del CFX (frecuenciasCfx, con la tasa del contexto; 1a T2): la perilla única lleva los
+// dos canales a v = (f + 1) / 2.
+function textoFiltro(f, tasa) {
+  const fr = frecuenciasCfx((f + 1) / 2, tasa);
+  if (!fr.bypass && f < 0) return `${num(f)} · paso bajo ${hzTexto(fr.lp)}`;
+  if (!fr.bypass) return `+${num(f)} · paso alto ${hzTexto(fr.hp)}`;
   return `${num(f)} · plano`;
 }
 
@@ -339,7 +341,7 @@ function MezclaDj({ motor, refrescar, midi, onConectarMidi }) {
         <ControlDj clase="dj-crossfader" etiqueta="Crossfader" min={0} max={1} valor={m.crossfader} porDefecto={0.5}
           texto={num(m.crossfader)} extremos={['A', 'B']} onCambio={con((mo, v) => mo.fijarCrossfader(v))} />
         <ControlDj clase="dj-filtro" etiqueta="Filtro" min={-1} max={1} valor={m.filtro} porDefecto={0}
-          texto={textoFiltro(m.filtro)} extremos={['Paso bajo', 'Paso alto']} onCambio={con((mo, v) => mo.fijarFiltro(v))} />
+          texto={textoFiltro(m.filtro, m.tasa ?? TASA_DJ)} extremos={['Paso bajo', 'Paso alto']} onCambio={con((mo, v) => mo.fijarFiltro(v))} />
       </div>
     </section>
   );

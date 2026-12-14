@@ -19,8 +19,8 @@
 //         baja sin aviso de memoria (el aviso en sí lo prueba dj-unit con 96 000); 401 y HTML con 200 avisan sin tocar el deck ni dar error de página; salir de /dj
 //         cierra el contexto, volver crea otro sólo al cargar, y nunca hay dos vivos.
 //   · x   (sub-paso c, la mezcla con ratón) mover la mezcla antes de «Cargar» no crea AudioContext y
-//         esos valores son los iniciales de los nodos; grafo vol → xf → bus → lowpass → highpass →
-//         master por deck; cada control llega a SU AudioParam tras ≥ 0,12 s de currentTime (volumen
+//         esos valores son los iniciales de los nodos; grafo canal (trim, aislador, CFX) → vol → xf →
+//         bus → master por deck; cada control llega a SU AudioParam tras ≥ 0,12 s de currentTime (volumen
 //         v², crossfader de igual potencia en 5 posiciones, frecuencia de cada biquad); 0 escrituras
 //         directas de .value y 0 cambios de .type mientras se mueve, con setTargetAtTime; doble clic al
 //         valor por defecto; sobreviven a play, seek y cargar otra pista; F y M tapadas en sus range.
@@ -129,7 +129,7 @@ await ctx.addInitScript(() => {
   // Mezcla (sub-paso c): conexiones entre nodos, escrituras DIRECTAS de AudioParam.value, llamadas a
   // setTargetAtTime y cambios de BiquadFilterNode.type. Los getters quedan nativos (leer .value da el
   // valor que el AudioParam tiene en ese momento, con la rampa aplicada).
-  reg.aristas = []; reg.escrituras = 0; reg.rampas = 0; reg.tipos = 0; reg.volA = null;
+  reg.aristas = []; reg.escrituras = 0; reg.rampas = 0; reg.tipos = 0; reg.entradaA = null;
   // Cue (sub-paso e2b): cada setSinkId con el índice de SU contexto en reg.lista (el master no debe recibir
   // ninguno). El master = el último contexto creado SIN sinkId en el constructor (el de cue lo trae: { type:
   // 'none' }); el grafo y las lecturas de la mezcla son siempre del master.
@@ -154,36 +154,92 @@ await ctx.addInitScript(() => {
   AudioParam.prototype.setTargetAtTime = function (...a) { reg.rampas++; return sta.apply(this, a); };
   const dt = Object.getOwnPropertyDescriptor(BiquadFilterNode.prototype, 'type');
   Object.defineProperty(BiquadFilterNode.prototype, 'type', { configurable: true, enumerable: dt.enumerable, get: dt.get, set(v) { reg.tipos++; dt.set.call(this, v); } });
-  // El grafo del contexto vivo por TOPOLOGÍA, no por orden de creación. volA = el nodo al que se conectó
-  // la fuente del deck A (marcarA, llamado justo después del play de A); volB = el otro vol.
+  // El grafo del contexto vivo por TOPOLOGÍA, no por orden de creación. 1a T2: por deck, trim ─ aislador ─ cfxLP ─ cfxHP ─
+  // vol ─ xf ─ bus. marcarA guarda la ENTRADA del canal de A (el trim: el nodo al que se conectó la fuente de A, llamado
+  // justo después del play de A); el canal de A es el que sube hasta ese trim, el de B el otro.
   reg.marcarA = () => {
     const c = reg.master();
     const f = reg.aristas.filter(([s]) => s instanceof AudioBufferSourceNode && s.context === c).at(-1);
-    reg.volA = f ? f[1] : null;
-    return !!reg.volA;
+    reg.entradaA = f ? f[1] : null;
+    return !!reg.entradaA;
   };
   reg.grafo = () => {
     const c = reg.master();
     if (!c) return null;
     const ar = reg.aristas.filter(([s]) => s.context === c && !(s instanceof AudioBufferSourceNode));
     const entra = (n) => [...new Set(ar.filter(([, d]) => d === n).map(([s]) => s))];
+    const sale = (n) => [...new Set(ar.filter(([s]) => s === n).map(([, d]) => d))];
     const uno = (n) => (n ? entra(n)[0] ?? null : null);
-    const master = uno(c.destination), hp = uno(master), lp = uno(hp), bus = uno(lp);
+    const master = uno(c.destination), bus = uno(master);
     const xfs = bus ? entra(bus) : [];
-    const vols = xfs.map((x) => uno(x));
-    const iA = reg.volA ? vols.indexOf(reg.volA) : -1;
-    const iB = iA < 0 ? -1 : 1 - iA;
+    const canal = (xf) => {
+      // Cada eslabón se valida por TIPO: con otra topología queda null y los casos fallan por nombre (no lanzan).
+      const es = (n, C, tipo) => (n instanceof C && (!tipo || n.type === tipo) ? n : null);
+      const vol = es(uno(xf), GainNode), hp = vol && es(uno(vol), BiquadFilterNode, 'highpass'), lp = hp && es(uno(hp), BiquadFilterNode, 'lowpass'), suma = lp && es(uno(lp), GainNode);
+      const bandas = suma ? entra(suma) : [];
+      let trim = bandas[0] ?? null;
+      for (let i = 0; trim && entra(trim).length && i < 12; i++) trim = uno(trim);
+      const porEntrada = (tipo) => bandas.find((b) => uno(b)?.type === tipo && uno(b)?.frequency.value === 2500) ?? null;
+      return { xf, vol, hp, lp, suma, trim, graves: porEntrada('allpass'), medios: porEntrada('lowpass'), agudos: porEntrada('highpass') };
+    };
+    const canales = xfs.map(canal);
+    const A = canales.find((k) => k.trim && k.trim === reg.entradaA) ?? null, B = A ? canales.find((k) => k !== A) ?? null : null;
     const nombre = (n) => (n instanceof BiquadFilterNode ? `BiquadFilterNode:${n.type}` : n.constructor.name);
     const cadena = (n) => { const out = []; for (let x = n, i = 0; x && i < 12; i++) { out.push(nombre(x)); x = ar.find(([s]) => s === x)?.[1] ?? null; } return out.join(' → '); };
-    return { c, master, hp, lp, bus, nXf: xfs.length, volA: iA < 0 ? null : vols[iA], volB: vols[iB] ?? null, xfA: xfs[iA] ?? null, xfB: xfs[iB] ?? null, cadena };
+    // Firma del aislador: cada rama del trim hasta la suma (tipo@frecuencia/Q de cada biquad).
+    const desc = (n) => (n instanceof BiquadFilterNode ? `${n.type}@${n.frequency.value}/${Number(n.Q.value.toFixed(4))}` : n.constructor.name);
+    const tramo = (n, hasta) => { const out = []; for (let x = n, i = 0; x && x !== hasta && i < 8; x = sale(x)[0], i++) out.push(desc(x)); return out.join(' → '); };
+    const firma = (k) => {
+      if (!k?.trim || !k.suma) return null;
+      const [bajo, alto] = sale(k.trim), alto2 = alto && sale(alto)[0];
+      return [`trim(${sale(k.trim).length})`, tramo(bajo, k.suma), `${tramo(alto, alto2 && sale(alto2)[0])} (${alto2 ? sale(alto2).length : 0})`,
+        tramo(alto2 && sale(alto2)[0], k.suma), tramo(alto2 && sale(alto2)[1], k.suma), cadena(k.suma).split(' → ').slice(0, 8).join(' → ')].join(' | ');
+    };
+    return { c, master, bus, nXf: xfs.length, canales, A, B, volA: A?.vol ?? null, volB: B?.vol ?? null, xfA: A?.xf ?? null, xfB: B?.xf ?? null, cadena, firma, sale };
   };
   reg.leer = () => {
     const g = reg.grafo();
-    if (!g || !g.volA || !g.volB || !g.lp || !g.hp) return null;
+    if (!g || !g.A?.lp || !g.B?.lp || !g.A.trim || !g.B.trim || !g.volA || !g.volB) return null;
+    const { A, B } = g;
     return {
       t: g.c.currentTime, volA: g.volA.gain.value, volB: g.volB.gain.value, xfA: g.xfA.gain.value, xfB: g.xfB.gain.value,
-      lp: g.lp.frequency.value, hp: g.hp.frequency.value, lpTipo: g.lp.type, hpTipo: g.hp.type, lpQ: g.lp.Q.value, hpQ: g.hp.Q.value,
+      lp: A.lp.frequency.value, hp: A.hp.frequency.value, lpTipo: A.lp.type, hpTipo: A.hp.type, lpQ: A.lp.Q.value, hpQ: A.hp.Q.value,
+      lpB: B.lp.frequency.value, hpB: B.hp.frequency.value, lpTipoB: B.lp.type, hpTipoB: B.hp.type,
+      trimA: A.trim.gain.value, trimB: B.trim.gain.value, bandasA: [A.graves, A.medios, A.agudos].map((b) => b?.gain.value), bandasB: [B.graves, B.medios, B.agudos].map((b) => b?.gain.value),
     };
+  };
+  // 1a T2, (i) RESPUESTA ANALÍTICA del canal vivo: H(f) del trim al vol, compuesta sobre las aristas REALES (un DAG, sin
+  // nombres fijos): H(n) = factor(n) · Σ H(hijo), con factor = gain.value de un GainNode o getFrequencyResponse (complejo)
+  // de un BiquadFilterNode. `sustituir` = [[nodo, ganancia]] usa otra ganancia SOLO en la cuenta (el kill de una banda
+  // sin tocar el grafo). Devuelve |H| en dB en cada frecuencia.
+  reg.respuesta = (lado, frecs, sustituir = []) => {
+    const g = reg.grafo();
+    const k = g?.[lado];
+    if (!k?.trim || !k.vol) return null;
+    const F = Float32Array.from(frecs), n = F.length;
+    const otra = new Map(sustituir.map(([nodo, v]) => [nodo, v]));
+    const memo = new Map();
+    const H = (x, prof = 0) => {
+      if (x === k.vol) return { re: new Float64Array(n).fill(1), im: new Float64Array(n) };
+      if (memo.has(x)) return memo.get(x);
+      if (prof > 40) throw new Error('ciclo');
+      const suma = { re: new Float64Array(n), im: new Float64Array(n) };
+      for (const h of g.sale(x)) { const r = H(h, prof + 1); for (let i = 0; i < n; i++) { suma.re[i] += r.re[i]; suma.im[i] += r.im[i]; } }
+      let out;
+      if (x instanceof BiquadFilterNode) {
+        const mag = new Float32Array(n), fase = new Float32Array(n);
+        x.getFrequencyResponse(F, mag, fase);
+        out = { re: new Float64Array(n), im: new Float64Array(n) };
+        for (let i = 0; i < n; i++) { const a = mag[i] * Math.cos(fase[i]), b = mag[i] * Math.sin(fase[i]); out.re[i] = a * suma.re[i] - b * suma.im[i]; out.im[i] = a * suma.im[i] + b * suma.re[i]; }
+      } else {
+        const v = otra.has(x) ? otra.get(x) : x.gain.value;
+        out = { re: suma.re.map((y) => y * v), im: suma.im.map((y) => y * v) };
+      }
+      memo.set(x, out);
+      return out;
+    };
+    const r = H(k.trim);
+    return Array.from({ length: n }, (_, i) => 10 * Math.log10(r.re[i] * r.re[i] + r.im[i] * r.im[i]));
   };
 });
 await simularCanales(ctx);   // m0: la función está al final del archivo
@@ -586,22 +642,28 @@ try {
   // curva del código se rompe, el test no se rompe con ella.
   const LADOS_X = ['A', 'B'];
   const MZ = { 'vol-a': '.dj-vol-a input', 'vol-b': '.dj-vol-b input', xf: '.dj-crossfader input', fil: '.dj-filtro input' };
-  const lpEsperada = (f) => (f < -0.04 ? 20000 * Math.pow(60 / 20000, Math.min(1, (-f / 2 - 0.02) / 0.48)) : 20000);
-  const hpEsperada = (f) => (f > 0.04 ? 20 * Math.pow(12000 / 20, Math.min(1, (f / 2 - 0.02) / 0.48)) : 20);
+  // 1a T2: el CFX de cada canal con la tasa del contexto (44 100): lowpass de Nyquist (22 050) a 60 Hz, highpass de 2 a
+  // 12 000 Hz (arranca en su reposo: continuo); al centro el lowpass en bypass (22 050) y el highpass en reposo a 2 Hz (HP0; en 0 volver al centro daba
+  // clic). El centro se exige EXACTO (1e-6 Hz): tras asentar, Chromium deja el AudioParam justo en su objetivo (medido en
+  // tiempo real, 3/3: a los ~0,11 s de reloj de audio).
+  const NQ = 22050, HP0 = 2;
+  const lpEsperada = (f) => (f < -0.04 ? NQ * Math.pow(60 / NQ, Math.min(1, (-f / 2 - 0.02) / 0.48)) : NQ);
+  const hpEsperada = (f) => (f > 0.04 ? HP0 * Math.pow(12000 / HP0, Math.min(1, (f / 2 - 0.02) / 0.48)) : HP0);
   const cercaAbs = (a, b, tol = 1e-3) => typeof a === 'number' && Math.abs(a - b) <= tol;
   const cercaRel = (a, b, tol = 1e-3) => typeof a === 'number' && Math.abs(a - b) <= tol * Math.abs(b);
+  const cercaHz = (a, b) => (b === HP0 || b === NQ ? cercaAbs(a, b, 1e-6) : cercaRel(a, b));
   const moverMezcla = (cual, v) => p.evaluate(({ s, v }) => {
     const el = document.querySelector(s);
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, String(v));
     el.dispatchEvent(new Event('input', { bubbles: true }));
   }, { s: MZ[cual], v });
   const valoresUi = () => p.evaluate(() => Object.fromEntries([...document.querySelectorAll('.dj-control')].map((c) => [c.classList[1], Number(c.querySelector('.dj-control-valor')?.dataset.valor)])));
-  // Espera ≥ 0,12 s de reloj de AUDIO (currentTime) después del último cambio: 12·TAU, el AudioParam está a
-  // e^−12 ≈ 6e-6 del objetivo. Después lee los AudioParam reales del grafo.
+  // Espera ≥ 0,3 s de reloj de AUDIO (currentTime) después del último cambio (era 0,12 s = 12·TAU; 1a T2: el bypass se
+  // exige exacto, y Chromium lo deja exacto a los ~0,11 s, así que hace falta margen). Después lee los AudioParam reales.
   const asentarYLeer = () => p.evaluate(async () => {
     const c = window.__ac.master();
     const t0 = c.currentTime, w0 = performance.now();
-    while (c.currentTime < t0 + 0.12 && performance.now() - w0 < 3000) await new Promise((r) => setTimeout(r, 20));
+    while (c.currentTime < t0 + 0.3 && performance.now() - w0 < 3000) await new Promise((r) => setTimeout(r, 20));
     return { ...window.__ac.leer(), espera: c.currentTime - t0 };
   });
   const contadores = () => p.evaluate(() => ({ escrituras: window.__ac.escrituras, rampas: window.__ac.rampas, tipos: window.__ac.tipos }));
@@ -691,8 +753,9 @@ try {
   const marcado = await p.evaluate(() => window.__ac.marcarA());
   const iniX1 = await p.evaluate(() => window.__ac.leer());
   ok('x1_valores_previos_son_iniciales_al_crear', marcado && !!iniX1 && cercaAbs(iniX1.volA, 0.64, 1e-6) && cercaAbs(iniX1.volB, 1, 1e-6)
-    && cercaAbs(iniX1.xfA, Math.SQRT1_2, 1e-6) && cercaAbs(iniX1.xfB, Math.SQRT1_2, 1e-6) && cercaRel(iniX1.lp, lpEsperada(-0.5), 1e-4) && cercaAbs(iniX1.hp, 20, 1e-4)
-    && iniX1.lpTipo === 'lowpass' && iniX1.hpTipo === 'highpass', { marcado, iniX1, lpEsperada: lpEsperada(-0.5) });
+    && cercaAbs(iniX1.xfA, Math.SQRT1_2, 1e-6) && cercaAbs(iniX1.xfB, Math.SQRT1_2, 1e-6) && cercaRel(iniX1.lp, lpEsperada(-0.5), 1e-4) && iniX1.hp === HP0
+    && cercaRel(iniX1.lpB, lpEsperada(-0.5), 1e-4) && iniX1.hpB === HP0 && iniX1.trimA === 1 && iniX1.trimB === 1 && [...iniX1.bandasA, ...iniX1.bandasB].every((b) => b === 1)
+    && iniX1.lpTipo === 'lowpass' && iniX1.hpTipo === 'highpass' && iniX1.lpTipoB === 'lowpass' && iniX1.hpTipoB === 'highpass', { marcado, iniX1, lpEsperada: lpEsperada(-0.5) });
   await p.locator(sel('A', '.dj-play')).click();
   const pausado = await esperarDeck('A', (d) => d.estado === 'pausa', 2000);
   const v2 = await avance('A');
@@ -721,10 +784,13 @@ try {
   await p.evaluate(() => document.activeElement?.blur());
 
   // ── x: la mezcla con el contexto vivo (A en pausa, B con n2) ──
-  // x2: el grafo por deck: vol → xf → bus → lowpass → highpass → master → destination; un xf por deck.
-  const gr = await p.evaluate(() => { const g = window.__ac.grafo(); return g && { A: g.volA && g.cadena(g.volA), B: g.volB && g.cadena(g.volB), nXf: g.nXf, distintos: g.xfA !== g.xfB && g.volA !== g.volB }; });
-  const cadenaEsperada = 'GainNode → GainNode → GainNode → BiquadFilterNode:lowpass → BiquadFilterNode:highpass → GainNode → AudioDestinationNode';
-  ok('x2_grafo_vol_xf_bus_lp_hp_master', !!gr && gr.A === cadenaEsperada && gr.B === cadenaEsperada && gr.nXf === 2 && gr.distintos, gr);
+  // x2 (1a T2): el grafo por deck: trim → aislador (LR4 250/2500, allpass en la rama de graves) → suma → lowpass → highpass
+  // (el CFX) → vol → xf → bus → master → destination; un canal y un xf por deck. El filtro ya no está sobre el bus.
+  const gr = await p.evaluate(() => { const g = window.__ac.grafo(); return g && { A: g.firma(g.A), B: g.firma(g.B), nXf: g.nXf, distintos: g.xfA !== g.xfB && g.volA !== g.volB && !!g.A && g.A.trim !== g.B?.trim }; });
+  const firmaEsperada = 'trim(2) | lowpass@250/-3.0103 → lowpass@250/-3.0103 → allpass@2500/0.7071 → GainNode | highpass@250/-3.0103 → highpass@250/-3.0103 (2)'
+    + ' | lowpass@2500/-3.0103 → lowpass@2500/-3.0103 → GainNode | highpass@2500/-3.0103 → highpass@2500/-3.0103 → GainNode'
+    + ' | GainNode → BiquadFilterNode:lowpass → BiquadFilterNode:highpass → GainNode → GainNode → GainNode → GainNode → AudioDestinationNode';
+  ok('x2_grafo_canal_vol_xf_bus_master', !!gr && gr.A === firmaEsperada && gr.B === firmaEsperada && gr.nXf === 2 && gr.distintos, gr);
 
   // Las lecturas van con los DOS decks sonando: Chromium sólo actualiza el .value de un AudioParam cuando
   // procesa su nodo, y un GainNode sin audio que le llegue (deck en pausa) no se procesa: su .value se queda
@@ -751,14 +817,15 @@ try {
   for (const f of [-1, -0.5, -0.03, 0.5, 1, 0]) {
     await moverMezcla('fil', f);
     const l = await asentarYLeer();
-    filtrosX6.push({ f, lp: l.lp, hp: l.hp, lpEsp: lpEsperada(f), hpEsp: hpEsperada(f), tipos: [l.lpTipo, l.hpTipo] });
+    filtrosX6.push({ f, lp: l.lp, hp: l.hp, lpB: l.lpB, hpB: l.hpB, lpEsp: lpEsperada(f), hpEsp: hpEsperada(f), tipos: [l.lpTipo, l.hpTipo, l.lpTipoB, l.hpTipoB] });
   }
   const extremosFiltro = await p.evaluate(() => [...document.querySelectorAll('.dj-filtro .dj-control-extremos span')].map((s) => s.textContent));
-  ok('x6_filtro_mueve_la_frecuencia_de_cada_biquad', filtrosX6.every((r) => cercaRel(r.lp, r.lpEsp) && cercaRel(r.hp, r.hpEsp) && r.tipos[0] === 'lowpass' && r.tipos[1] === 'highpass')
+  ok('x6_filtro_mueve_el_cfx_de_los_dos_canales', filtrosX6.every((r) => cercaHz(r.lp, r.lpEsp) && cercaHz(r.hp, r.hpEsp) && cercaHz(r.lpB, r.lpEsp) && cercaHz(r.hpB, r.hpEsp)
+      && JSON.stringify(r.tipos) === JSON.stringify(['lowpass', 'highpass', 'lowpass', 'highpass']))
     && JSON.stringify(extremosFiltro) === JSON.stringify(['Paso bajo', 'Paso alto']), { filtros: filtrosX6, extremosFiltro });
   const kx1 = await contadores();
-  // 2 (vol) + 5×2 (crossfader) + 6×2 (filtro) = 24 rampas como mínimo.
-  ok('x7_sin_escrituras_directas_y_con_setTargetAtTime', kx1.escrituras - kx0.escrituras === 0 && kx1.rampas - kx0.rampas >= 24 && kx1.tipos - kx0.tipos === 0,
+  // 2 (vol) + 5×2 (crossfader) + 6×4 (filtro: lowpass y highpass de los dos canales, 1a T2) = 36 rampas como mínimo.
+  ok('x7_sin_escrituras_directas_y_con_setTargetAtTime', kx1.escrituras - kx0.escrituras === 0 && kx1.rampas - kx0.rampas >= 36 && kx1.tipos - kx0.tipos === 0,
     { escrituras: kx1.escrituras - kx0.escrituras, rampas: kx1.rampas - kx0.rampas, tipos: kx1.tipos - kx0.tipos });
 
   // x8: doble clic vuelve al valor por defecto (vol 1, crossfader 0,5, filtro 0).
@@ -766,7 +833,39 @@ try {
   for (const s of Object.values(MZ)) await p.locator(s).dispatchEvent('dblclick');
   const lx8 = await asentarYLeer(), ux8 = await valoresUi();
   ok('x8_doble_clic_vuelve_al_valor_por_defecto', cercaAbs(lx8.volA, 1) && cercaAbs(lx8.volB, 1) && cercaAbs(lx8.xfA, Math.SQRT1_2) && cercaAbs(lx8.xfB, Math.SQRT1_2)
-    && cercaRel(lx8.lp, 20000) && cercaRel(lx8.hp, 20) && ux8['dj-vol-a'] === 1 && ux8['dj-vol-b'] === 1 && ux8['dj-crossfader'] === 0.5 && ux8['dj-filtro'] === 0, { leido: lx8, ui: ux8 });
+    && cercaHz(lx8.lp, NQ) && cercaHz(lx8.hp, HP0) && cercaHz(lx8.lpB, NQ) && cercaHz(lx8.hpB, HP0) && ux8['dj-vol-a'] === 1 && ux8['dj-vol-b'] === 1 && ux8['dj-crossfader'] === 0.5 && ux8['dj-filtro'] === 0, { leido: lx8, ui: ux8 });
+  // r (1a T2, respuesta analítica (i)): |H(f)| del trim al vol de cada canal VIVO, compuesta con getFrequencyResponse sobre
+  // las aristas reales (window.__ac.respuesta). x8 dejó todo al centro: plano. El kill de cada banda se calcula sustituyendo
+  // su ganancia por 0 SÓLO en la cuenta (no hay UI de EQ todavía; los setters los prueba dj-unit). Profundidades de
+  // 1a-DIAG (offline): graves −49,6 dB a 60 Hz y −32,1 a 100; medios −33,3 a 700 y −31,1 a 1 kHz; agudos −32,5 a 6 kHz y
+  // −54,5 a 10 kHz. Fuera de la banda muerta el resto pasa (≥ −1 dB).
+  const FR = Array.from({ length: 61 }, (_, i) => 20 * Math.pow(1000, i / 60));   // 20 Hz … 20 kHz
+  const PUNTOS = [60, 100, 700, 1000, 6000, 10000];
+  const resp = await p.evaluate(({ FR, PUNTOS }) => {
+    const g = window.__ac.grafo();
+    const r = {};
+    for (const lado of ['A', 'B']) {
+      const k = g?.[lado];
+      if (!k?.graves || !k.medios || !k.agudos) return null;
+      r[lado] = { plano: window.__ac.respuesta(lado, FR), ...Object.fromEntries(['graves', 'medios', 'agudos'].map((b) => [b, window.__ac.respuesta(lado, PUNTOS, [[k[b], 0]])])) };
+    }
+    return r;
+  }, { FR, PUNTOS });
+  const db = (x) => Math.round(x * 1000) / 1000;
+  // El highpass en reposo a 2 Hz (Q_CFX = 0,707 dB de resonancia) colorea los graves extremos: +0,07 dB a 20 Hz (render
+  // offline). Plano ±0,05 dB desde 40 Hz; de 20 a 40 Hz, ≤ 0,1 dB.
+  const planoMax = (desde, hasta) => resp ? Math.max(...['A', 'B'].flatMap((l) => resp[l].plano.filter((_, i) => FR[i] >= desde && FR[i] < hasta).map((x) => Math.abs(x)))) : null;
+  const pAlto = planoMax(40, Infinity), pBajo = planoMax(0, 40);
+  ok('r1_respuesta_analitica_plana_al_centro', pAlto !== null && Number.isFinite(pAlto) && pAlto <= 0.05 && pBajo <= 0.1, { pAlto, pBajo, A: resp?.A.plano.map(db) });
+  const kill = (l) => { const k = resp?.[l]; if (!k) return null; const [f60, f100, f700, f1k, f6k, f10k] = [0, 1, 2, 3, 4, 5];
+    return { graves: k.graves[f60] <= -45 && k.graves[f100] <= -30 && k.graves[f6k] >= -1 && k.graves[f10k] >= -1,
+      medios: k.medios[f700] <= -30 && k.medios[f1k] <= -30 && k.medios[f60] >= -1 && k.medios[f10k] >= -1,
+      agudos: k.agudos[f6k] <= -30 && k.agudos[f10k] <= -50 && k.agudos[f60] >= -1 && k.agudos[f700] >= -1 }; };
+  const kA = kill('A'), kB = kill('B');
+  ok('r2_respuesta_analitica_kill_por_banda', !!kA && !!kB && Object.values(kA).every(Boolean) && Object.values(kB).every(Boolean),
+    { kA, kB, puntos: PUNTOS, A: resp && Object.fromEntries(['graves', 'medios', 'agudos'].map((b) => [b, resp.A[b].map(db)])) });
+  const difAB = resp ? Math.max(...['plano', 'graves', 'medios', 'agudos'].flatMap((c) => resp.A[c].map((x, i) => Math.abs(x - resp.B[c][i])))) : null;
+  ok('r3_respuesta_analitica_a_igual_que_b', difAB !== null && difAB <= 1e-6, { difAB });
 
   // x10: en un control de la mezcla (range), F y M se tapan y las flechas no (como en la barra de posición).
   await p.evaluate(() => { window.__teclasRango = []; });
@@ -819,8 +918,8 @@ try {
   await cargarEn('B', n3);
   const dx9 = await esperarDeck('B', (d) => d.estado === 'pausa' && d.titulo === n3.title);
   const despuesX9 = await asentarYLeer(), ux9 = await valoresUi();
-  const esperadoX9 = { volA: 0.25, volB: 0.09, xfA: Math.cos(0.25 * Math.PI / 2), xfB: Math.sin(0.25 * Math.PI / 2), lp: 20000, hp: hpEsperada(0.4) };
-  const igualX9 = (l) => cercaAbs(l.volA, esperadoX9.volA) && cercaAbs(l.volB, esperadoX9.volB) && cercaAbs(l.xfA, esperadoX9.xfA) && cercaAbs(l.xfB, esperadoX9.xfB) && cercaRel(l.lp, esperadoX9.lp) && cercaRel(l.hp, esperadoX9.hp);
+  const esperadoX9 = { volA: 0.25, volB: 0.09, xfA: Math.cos(0.25 * Math.PI / 2), xfB: Math.sin(0.25 * Math.PI / 2), lp: NQ, hp: hpEsperada(0.4) };
+  const igualX9 = (l) => cercaAbs(l.volA, esperadoX9.volA) && cercaAbs(l.volB, esperadoX9.volB) && cercaAbs(l.xfA, esperadoX9.xfA) && cercaAbs(l.xfB, esperadoX9.xfB) && cercaHz(l.lp, esperadoX9.lp) && cercaHz(l.hp, esperadoX9.hp) && cercaHz(l.lpB, esperadoX9.lp) && cercaHz(l.hpB, esperadoX9.hp);
   ok('x9_mezcla_sobrevive_play_seek_cargar', igualX9(antesX9) && igualX9(despuesX9) && !!dx9
     && ux9['dj-vol-a'] === 0.5 && ux9['dj-vol-b'] === 0.3 && ux9['dj-crossfader'] === 0.25 && ux9['dj-filtro'] === 0.4,
   { antes: antesX9, despues: despuesX9, esperado: esperadoX9, ui: ux9, b: dx9?.titulo });
@@ -860,17 +959,17 @@ try {
   const fA = 2 * pos14(13000) - 1, fB = 2 * pos14(2000) - 1;
   ok('k1_cada_control_llega_a_su_audioparam', cercaAbs(lk1.volA, pos14(12000) ** 2) && cercaAbs(lk1.volB, pos14(4000) ** 2)
     && cercaAbs(lk1.xfA, Math.cos(pos14(3000) * Math.PI / 2)) && cercaAbs(lk1.xfB, Math.sin(pos14(3000) * Math.PI / 2))
-    && cercaRel(lk1.hp, hpEsperada(fA)) && cercaRel(lk1.lp, 20000) && cercaRel(lk1b.lp, lpEsperada(fB)) && cercaRel(lk1b.hp, 20)
+    && cercaHz(lk1.hp, hpEsperada(fA)) && cercaHz(lk1.lp, NQ) && cercaHz(lk1b.lp, lpEsperada(fB)) && cercaHz(lk1b.hp, HP0) && cercaHz(lk1.hpB, hpEsperada(fA)) && cercaHz(lk1b.lpB, lpEsperada(fB))
     && uk1['dj-vol-a'] === pos14(12000) && uk1['dj-vol-b'] === pos14(4000) && uk1['dj-crossfader'] === pos14(3000) && cercaAbs(uk1['dj-filtro'], fA, 1e-12) && cercaAbs(uk1b['dj-filtro'], fB, 1e-12),
   { lk1, lk1b, uk1, uk1b, esperado: { volA: pos14(12000) ** 2, volB: pos14(4000) ** 2, hp: hpEsperada(fA), lp: lpEsperada(fB) } });
   // k2: los 14 bits: 0 → 0, 16383 → 1, (100 << 7 | 50) = 12850; el centro 8192 del crossfader = 0,50003 y
-  // el del filtro cae en la zona muerta (lp 20 000, hp 20).
+  // el del filtro cae en la zona muerta (1a T2: lp 22 050 y hp 2 en los dos canales).
   const v = [];
   for (const [cual, v14] of [['volA', 0], ['volA', 16383], ['volA', 12850]]) { await enviarMidi(midi(cual, v14)); await dosCuadros(); v.push((await valoresUi())['dj-vol-a']); }
   await enviarMidi([...midi('xf', 8192), ...midi('fil', 8192)]);
   const lk2 = await asentarYLeer(); await dosCuadros(); const uk2 = await valoresUi();
   ok('k2_14_bits_y_centro_del_filtro_en_zona_muerta', v[0] === 0 && v[1] === 1 && v[2] === pos14(12850) && uk2['dj-crossfader'] === pos14(8192)
-    && Math.abs(uk2['dj-crossfader'] - 0.50003) < 1e-5 && cercaAbs(uk2['dj-filtro'], 2 * pos14(8192) - 1, 1e-12) && cercaRel(lk2.lp, 20000) && cercaRel(lk2.hp, 20)
+    && Math.abs(uk2['dj-crossfader'] - 0.50003) < 1e-5 && cercaAbs(uk2['dj-filtro'], 2 * pos14(8192) - 1, 1e-12) && cercaHz(lk2.lp, NQ) && cercaHz(lk2.hp, HP0) && cercaHz(lk2.lpB, NQ) && cercaHz(lk2.hpB, HP0)
     && cercaAbs(lk2.volA, pos14(12850) ** 2) && cercaAbs(lk2.xfA, Math.cos(pos14(8192) * Math.PI / 2)), { v, uk2, lk2 });
   // k3: duplicados: MSB, MSB, LSB, LSB idénticos de a pares → 2 setTargetAtTime (uno por valor nuevo), no 4.
   const r3a = (await contadores()).rampas;

@@ -5,7 +5,8 @@
 //   node mutar.mjs --restaurar [--sin-build]
 //
 // ARCHIVO DE MUTACIONES (mutaciones/*.mjs): SÓLO DATOS LITERALES, sin lógica. Exporta
-//   · suites: las suites a correr, de SUITES ('dj-unit', 'dj-func' y, desde h5a, 'dj-matriz').
+//   · suites: las suites a correr, de SUITES ('dj-unit', 'dj-func', desde h5a 'dj-matriz' y desde DJ-V2 1a T2
+//     'dj-render': el render offline de la tira de canal, directo como dj-unit, sin build ni servidores).
 //   · mutaciones: [{ id, que, cambios: [{ archivo, ancla, reemplazo }], esperados? }]
 //     archivo = ruta relativa al repo bajo music-client/src/ (nunca las suites, regresion.mjs ni baseline.json);
 //     ancla = texto que tiene que aparecer EXACTAMENTE UNA vez (contado sobre el texto ya cambiado por los cambios
@@ -57,8 +58,8 @@ const REPO = resolve(HERE, '..', '..', '..', '..');
 const CARPETA = join(REPO, '.claude', 'tools', 'snap', 'shots', 'mutar');
 const RESPALDO = join(CARPETA, 'respaldo');
 const MANIFIESTO = join(RESPALDO, 'manifiesto.json');
-const SUITES = ['dj-unit', 'dj-func', 'dj-matriz'];
-const CORTO = { 'dj-unit': 'UNIT', 'dj-func': 'FUNC', 'dj-matriz': 'MATRIZ' };
+const SUITES = ['dj-unit', 'dj-func', 'dj-matriz', 'dj-render'];
+const CORTO = { 'dj-unit': 'UNIT', 'dj-func': 'FUNC', 'dj-matriz': 'MATRIZ', 'dj-render': 'RENDER' };
 const PSEUDO = new Set(['excepcion', '(build)', '(timeout)', '(sin resultados)']);
 const T_UNIT = 3 * 60 * 1000, T_RUNNER = 15 * 60 * 1000;
 const WIN = process.platform === 'win32';
@@ -190,6 +191,13 @@ async function correrUnit(dir, id) {
   if (r.vencido) return { casos: ['(timeout)'], linea: 'timeout' };
   const casos = casosQueFallan(r.out);
   return { casos: casos ?? ['(sin resultados)'], linea: (r.out.match(/dj-unit: \d+\/\d+/) ?? ['dj-unit: ?'])[0] };
+}
+async function correrRender(dir, id) {
+  const r = await correr(process.execPath, ['dj-render.mjs'], { cwd: HERE, ms: T_UNIT });
+  writeFileSync(join(dir, `${id}-dj-render.txt`), r.out);
+  if (r.vencido) return { casos: ['(timeout)'], linea: 'timeout' };
+  const casos = casosQueFallan(r.out);
+  return { casos: casos ?? ['(sin resultados)'], linea: (r.out.match(/dj-render: \d+\/\d+/) ?? ['dj-render: ?'])[0] };
 }
 async function correrFunc(dir, id) {
   const json = join(dir, `${id}-dj-func.json`);
@@ -335,7 +343,7 @@ async function modoMutar(ruta) {
   const pedidas = argv.includes('--suites') ? (opcion('--suites') ?? '').split(',').map((s) => s.trim()).filter(Boolean) : null;
   if (pedidas && (!pedidas.length || pedidas.some((s) => !SUITES.includes(s)) || new Set(pedidas).size !== pedidas.length)) throw new Aborto(`--suites tiene que ser una lista sin repetidos de ${SUITES.join(', ')}`);
   const suites = pedidas ?? delArchivo;
-  const generico = !!pedidas || suites.includes('dj-matriz');
+  const generico = !!pedidas || suites.includes('dj-matriz') || suites.includes('dj-render');
   const ids = opcion('--ids')?.split(',').map((s) => s.trim()).filter(Boolean);
   const mutaciones = ids ? todas.filter((m) => ids.includes(m.id)) : todas;
   if (ids && mutaciones.length !== ids.length) throw new Aborto(`ids desconocidos: ${ids.filter((i) => !todas.some((m) => m.id === i)).join(', ')}`);
@@ -386,22 +394,23 @@ async function modoMutar(ruta) {
     if (!coincide(respaldo)) throw new Aborto(`antes de ${m.id} los archivos ya no son los del respaldo (¿alguien los editó?): no toco nada; revisá y corré --restaurar.`);
     const r = aplicarEnMemoria(m, originales);
     if (r.malas) { filas.push({ id: m.id, que: m.que, estado: 'NO APLICÓ', avisos: [], malas: r.malas }); log(`${m.id} NO APLICÓ: ${r.malas.join('; ')}`); continue; }
-    let unit = null, func = null, matriz = null;
+    let unit = null, func = null, matriz = null, render = null;
     try {
       fase({ mutacion: m.id, fase: 'aplicando' });
       for (const [a, t] of Object.entries(r.txt)) writeFileSync(join(REPO, a), t);
       if (suites.includes('dj-unit')) { fase({ mutacion: m.id, fase: 'dj-unit' }); unit = await correrUnit(dir, m.id); }
       if (suites.includes('dj-func')) { fase({ mutacion: m.id, fase: 'dj-func' }); func = await correrFunc(dir, m.id); }
       if (suites.includes('dj-matriz')) { fase({ mutacion: m.id, fase: 'dj-matriz' }); matriz = await correrMatriz(dir, m.id); }
+      if (suites.includes('dj-render')) { fase({ mutacion: m.id, fase: 'dj-render' }); render = await correrRender(dir, m.id); }
     } finally {
       if (!cortado && !restaurar(respaldo)) { log(`⚠ tras ${m.id} el hash no coincide: dejo el respaldo; corré --restaurar.`); process.exit(4); }
       fase({ mutacion: m.id, fase: 'restaurada' });
     }
-    const res = { 'dj-unit': unit, 'dj-func': func, 'dj-matriz': matriz };
+    const res = { 'dj-unit': unit, 'dj-func': func, 'dj-matriz': matriz, 'dj-render': render };
     const c = generico ? clasificarN(m, suites, res) : clasificar(m, unit, func);
-    const fila = generico ? { id: m.id, que: m.que, unit, func, matriz, res, ...c, hashRestaurado: true } : { id: m.id, que: m.que, unit, func, ...c, hashRestaurado: true };
+    const fila = generico ? { id: m.id, que: m.que, unit, func, matriz, render, res, ...c, hashRestaurado: true } : { id: m.id, que: m.que, unit, func, ...c, hashRestaurado: true };
     filas.push(fila);
-    log(`${m.id} ${[c.estado, ...c.avisos].join(' · ')} · unit: ${lista(unit?.casos)} · func: ${lista(func?.casos)}${suites.includes('dj-matriz') ? ` · matriz: ${lista(matriz?.casos)}` : ''}`);
+    log(`${m.id} ${[c.estado, ...c.avisos].join(' · ')} · unit: ${lista(unit?.casos)} · func: ${lista(func?.casos)}${suites.includes('dj-matriz') ? ` · matriz: ${lista(matriz?.casos)}` : ''}${suites.includes('dj-render') ? ` · render: ${lista(render?.casos)}` : ''}`);
   } }
 
   const aplicadas = mutaciones.filter((m) => filas.find((f) => f.id === m.id)?.estado !== 'NO APLICÓ');

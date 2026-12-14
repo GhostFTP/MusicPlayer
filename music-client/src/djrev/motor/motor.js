@@ -1,15 +1,17 @@
 // MODO DJ · motor de audio (Web Audio). Sin React. Independiente del reproductor normal: no toca el
 // <audio> de PlayerContext ni MediaSession.
 //
-// GRAFO (sub-paso c, la mezcla; con ratón y, desde el sub-paso d, con el DDJ-400 por midi.js):
-//   deck A: fuente ─ volA ─ xfA ─┐
-//                                ├─ bus ─ lp ─ hp ─ master ─ destination
-//   deck B: fuente ─ volB ─ xfB ─┘
-//   · volA/volB (GainNode): volumen del deck, ganancia = v² (gananciaVolumen de mezcla.js).
+// GRAFO (sub-paso c, la mezcla; con ratón y, desde el sub-paso d, con el DDJ-400 por midi.js; DJ-V2 1a T2: la tira
+// de canal por deck):
+//   deck A: fuente ─ [canal A] ─ volA ─ xfA ─┐
+//                                            ├─ bus ─ master ─ destination
+//   deck B: fuente ─ [canal B] ─ volB ─ xfB ─┘
+//   · [canal] (cadena.js, armarCanal): trim ─ aislador de 3 bandas (LR4 250/2500) ─ filtro CFX ('lowpass' y
+//     'highpass' fijos; al centro, lowpass en Nyquist y highpass en reposo a 2 Hz). Curvas de canal.js; tasa del contexto.
+//   · volA/volB (GainNode): volumen del deck, ganancia = v² (gananciaVolumen de mezcla.js). Va DESPUÉS del canal.
 //   · xfA/xfB (GainNode): crossfader de igual potencia (potenciaIgual: cos / sin).
-//   · bus (GainNode, 1): suma los dos decks. lp y hp (BiquadFilterNode 'lowpass' y 'highpass', en
-//     serie, SIEMPRE conectados): el filtro, sobre la mezcla, en el mismo punto que el prototipo. El
-//     control sólo mueve sus frecuencias (filtroFrecuencias); el .type se pone al crearlos y nunca más.
+//   · bus (GainNode, 1): suma los dos decks. El filtro de V1 sobre la mezcla ya no existe: fijarFiltro (la perilla
+//     única de la UI y del MIDI de V1) mueve el CFX de LOS DOS canales a la vez.
 //   · master (GainNode, 1). SIN limitador ni compresor: dos pistas fuertes sumadas pueden pasar de 0 dBFS.
 //
 // LOS VALORES DE MEZCLA (fijarVolumen, fijarCrossfader, fijarFiltro) viven en el motor, no en el
@@ -70,7 +72,8 @@
 //     etapa (sin setSinkId, sin contexto nuevo, sin resincronizar); antes de un setSinkId a otra salida la
 //     etapa '3-4' se desmonta y el destination vuelve a 2 canales 'speakers'.
 
-import { potenciaIgual, gananciaVolumen, filtroFrecuencias } from './mezcla.js';
+import { potenciaIgual, gananciaVolumen } from './mezcla.js';
+import { armarCanal, objetivosCanal, Q_CFX, BANDAS, CANAL_INICIAL } from './cadena.js';
 import { VOLUMEN_CUE_INICIAL, volumenCue, recortarDesfase, offsetRelojes, planCue, textoAviso, validarCanales } from './cue.js';
 
 // TASA DEL CONTEXTO DEL MODO DJ: 44 100 Hz, no la nativa de la salida. decodeAudioData remuestrea a la
@@ -87,11 +90,11 @@ export const TASA_DJ = 44100;
 // Constante de tiempo de las rampas de mezcla (s): en 5·TAU = 50 ms el parámetro recorre el 99,3 % del
 // salto. Es la del prototipo (sección 5, «sin zipper»).
 export const TAU = 0.01;
-// Q de los dos biquad, la del prototipo. En 'lowpass'/'highpass' la Q de BiquadFilterNode es una
-// resonancia en dB en el corte, no la Q clásica: 0,707 dB es un pico chico, no un Butterworth.
-export const Q_FILTRO = 0.707;
-// Valores de mezcla de un motor nuevo: volumen al máximo, crossfader al centro, filtro plano.
-export const MEZCLA_INICIAL = Object.freeze({ volumen: Object.freeze({ A: 1, B: 1 }), crossfader: 0.5, filtro: 0 });
+// Q de los dos biquad del filtro, la del prototipo (desde 1a T2, los del CFX de cada canal: Q_CFX de cadena.js). En
+// 'lowpass'/'highpass' la Q de BiquadFilterNode es una resonancia en dB en el corte, no la Q clásica.
+export const Q_FILTRO = Q_CFX;
+// Valores de mezcla de un motor nuevo: volumen al máximo, crossfader al centro, filtro plano y cada canal al centro.
+export const MEZCLA_INICIAL = Object.freeze({ volumen: Object.freeze({ A: 1, B: 1 }), crossfader: 0.5, filtro: 0, canal: Object.freeze({ A: CANAL_INICIAL, B: CANAL_INICIAL }) });
 // Cue: cada fuente de cue arranca GUARDA_CUE s después de programarla (así el instante no queda en el
 // pasado del reloj del cue), y el contexto de cue tiene ESPERA_CUE_MS para volver a 'running' después
 // de setSinkId (en Chromium pasa ~5 ms por 'suspended'); si no vuelve, es un error.
@@ -108,7 +111,7 @@ const finito = (v) => typeof v === 'number' && Number.isFinite(v);
 function crearDeck(avisar, alFuente = () => {}) {
   const avisarCue = (evento) => { try { alFuente(evento); } catch { /* el cue nunca frena al master */ } };
   let ctx = null;
-  let entrada = null;   // el GainNode de volumen del deck: cada fuente nueva se conecta acá
+  let entrada = null;   // la entrada del canal del deck (el trim, 1a T2): cada fuente nueva se conecta acá
   let buffer = null;
   let meta = null;
   let fuente = null;
@@ -220,7 +223,7 @@ function crearDeck(avisar, alFuente = () => {}) {
 // 'running' después de setSinkId (ESPERA_CUE_MS; las pruebas lo bajan).
 export function crearMotor({ sampleRate = TASA_DJ, latencyHint = 'interactive', esperaCueMs = ESPERA_CUE_MS } = {}) {
   let ctx = null;
-  let nodos = null;   // { A: { vol, xf }, B: { vol, xf }, bus, lp, hp, master } mientras hay contexto
+  let nodos = null;   // { A: { canal, vol, xf }, B: { canal, vol, xf }, bus, master } mientras hay contexto
   let cerrado = false;
   const oyentes = new Set();
   const alCierre = new Set();   // lo que hay que soltar al cerrar (alCerrar)
@@ -242,7 +245,18 @@ export function crearMotor({ sampleRate = TASA_DJ, latencyHint = 'interactive', 
   const ahora = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
   const decks = { A: crearDeck(avisar, (ev) => alFuenteDeck('A', ev)), B: crearDeck(avisar, (ev) => alFuenteDeck('B', ev)) };
   // Valores OBJETIVO de la mezcla (los del control, no lo que vale el AudioParam en este instante).
-  const mezcla = { volumen: { ...MEZCLA_INICIAL.volumen }, crossfader: MEZCLA_INICIAL.crossfader, filtro: MEZCLA_INICIAL.filtro };
+  const mezcla = { volumen: { ...MEZCLA_INICIAL.volumen }, crossfader: MEZCLA_INICIAL.crossfader, filtro: MEZCLA_INICIAL.filtro,
+    canal: { A: { ...CANAL_INICIAL }, B: { ...CANAL_INICIAL } } };
+  // La tasa con la que se calculan las frecuencias del CFX: la del contexto si existe (la REAL); si todavía no hay, la
+  // pedida, y si se pidió la nativa, TASA_DJ (sólo para mezcla(): al crear el contexto se recalcula desde las posiciones).
+  const tasa = () => ctx?.sampleRate ?? sampleRate ?? TASA_DJ;
+  // Lleva un canal a sus objetivos con rampas: sólo los AudioParam de `claves` (trim, graves, medios, agudos, lp, hp).
+  function rampaCanal(lado, claves) {
+    const v = objetivosCanal(mezcla.canal[lado], ctx.sampleRate);
+    const n = nodos[lado].canal;
+    const param = { trim: n.trim.gain, graves: n.bandas.graves.gain, medios: n.bandas.medios.gain, agudos: n.bandas.agudos.gain, lp: n.lp.frequency, hp: n.hp.frequency };
+    for (const k of claves) rampa(param[k], v[k]);
+  }
 
   // Con el contexto vivo, una rampa hacia `v`; sin contexto (o cerrado), nada: el valor ya quedó
   // guardado en `mezcla` y se aplica al crear los nodos. Nunca lanza.
@@ -489,25 +503,21 @@ export function crearMotor({ sampleRate = TASA_DJ, latencyHint = 'interactive', 
       ctx = new AudioContext(sampleRate ? { sampleRate, latencyHint } : { latencyHint });
       // Los valores guardados son los INICIALES de cada nodo: es la única vez que se escribe .value.
       const xf = potenciaIgual(mezcla.crossfader);
-      const fr = filtroFrecuencias(mezcla.filtro);
       const ganancia = (v) => { const g = ctx.createGain(); g.gain.value = v; return g; };
-      const biquad = (tipo, hz) => { const f = ctx.createBiquadFilter(); f.type = tipo; f.frequency.value = hz; f.Q.value = Q_FILTRO; return f; };
       const bus = ganancia(1);
-      const lp = biquad('lowpass', fr.lp);
-      const hp = biquad('highpass', fr.hp);
       const master = ganancia(1);
-      bus.connect(lp);
-      lp.connect(hp);
-      hp.connect(master);
+      bus.connect(master);
       master.connect(ctx.destination);
-      nodos = { bus, lp, hp, master };
+      nodos = { bus, master };
       for (const lado of ['A', 'B']) {
+        const canal = armarCanal(ctx, mezcla.canal[lado]);
         const vol = ganancia(gananciaVolumen(mezcla.volumen[lado]));
         const cruce = ganancia(lado === 'A' ? xf.a : xf.b);
+        canal.salida.connect(vol);
         vol.connect(cruce);
         cruce.connect(bus);
-        nodos[lado] = { vol, xf: cruce };
-        decks[lado]._conectar(ctx, nodos[lado].vol);
+        nodos[lado] = { canal, vol, xf: cruce };
+        decks[lado]._conectar(ctx, canal.entrada);
       }
       duenoActual = motor;
       return ctx;
@@ -545,28 +555,58 @@ export function crearMotor({ sampleRate = TASA_DJ, latencyHint = 'interactive', 
       avisar();
       return true;
     },
-    // f de −1 (paso bajo al máximo) a 1 (paso alto al máximo); 0 = plano. Sólo frecuencias, nunca .type.
+    // La perilla ÚNICA de V1 (UI y MIDI 7:23): f de −1 (paso bajo al máximo) a 1 (paso alto al máximo); 0 = plano.
+    // Desde 1a T2 es un ADAPTADOR: lleva el CFX de LOS DOS canales a v = (f + 1) / 2. Sólo frecuencias, nunca .type.
     fijarFiltro(f) {
       if (!finito(f)) return false;
       mezcla.filtro = recortar(f, -1, 1);
-      if (vivo()) {
-        const fr = filtroFrecuencias(mezcla.filtro);
-        rampa(nodos.lp.frequency, fr.lp);
-        rampa(nodos.hp.frequency, fr.hp);
+      for (const lado of ['A', 'B']) {
+        mezcla.canal[lado].cfx = (mezcla.filtro + 1) / 2;
+        if (vivo()) rampaCanal(lado, ['lp', 'hp']);
       }
       avisar();
       return true;
     },
-    // Los valores objetivo (copia): los del control y lo que se le pide a cada AudioParam.
+    // ── Tira de canal (1a T2). lado 'A' | 'B'; v de 0 a 1 (centro 0,5 = plano), recortado. Un lado o una banda que no
+    // existen, o un v que no es un número finito, se DESCARTAN (false, sin cambiar nada). Las curvas, en canal.js.
+    fijarTrim(lado, v) {
+      if (!(lado in decks) || !finito(v)) return false;
+      mezcla.canal[lado].trim = recortar(v, 0, 1);
+      if (vivo()) rampaCanal(lado, ['trim']);
+      avisar();
+      return true;
+    },
+    // banda 'graves' | 'medios' | 'agudos': kill (0 exacto) a la izquierda, +6 dB a la derecha.
+    fijarEq(lado, banda, v) {
+      if (!(lado in decks) || !BANDAS.includes(banda) || !finito(v)) return false;
+      mezcla.canal[lado][banda] = recortar(v, 0, 1);
+      if (vivo()) rampaCanal(lado, [banda]);
+      avisar();
+      return true;
+    },
+    // El CFX de UN canal (el MIDI lo usará desde T5). No toca mezcla.filtro: ése es el valor de la perilla única.
+    fijarFiltroCanal(lado, v) {
+      if (!(lado in decks) || !finito(v)) return false;
+      mezcla.canal[lado].cfx = recortar(v, 0, 1);
+      if (vivo()) rampaCanal(lado, ['lp', 'hp']);
+      avisar();
+      return true;
+    },
+    // Los valores objetivo (copia): los del control y lo que se le pide a cada AudioParam. `tasa` es la de las
+    // frecuencias (la del contexto si existe).
     mezcla() {
       const g = potenciaIgual(mezcla.crossfader);
-      const fr = filtroFrecuencias(mezcla.filtro);
+      const t = tasa();
+      const obj = { A: objetivosCanal(mezcla.canal.A, t), B: objetivosCanal(mezcla.canal.B, t) };
+      const gan = (o) => ({ trim: o.trim, graves: o.graves, medios: o.medios, agudos: o.agudos });
       return {
         volumen: { ...mezcla.volumen },
         crossfader: mezcla.crossfader,
         filtro: mezcla.filtro,
-        ganancias: { volA: gananciaVolumen(mezcla.volumen.A), volB: gananciaVolumen(mezcla.volumen.B), xfA: g.a, xfB: g.b },
-        frecuencias: { lp: fr.lp, hp: fr.hp },
+        canal: { A: { ...mezcla.canal.A }, B: { ...mezcla.canal.B } },
+        tasa: t,
+        ganancias: { volA: gananciaVolumen(mezcla.volumen.A), volB: gananciaVolumen(mezcla.volumen.B), xfA: g.a, xfB: g.b, A: gan(obj.A), B: gan(obj.B) },
+        frecuencias: { A: { lp: obj.A.lp, hp: obj.A.hp }, B: { lp: obj.B.lp, hp: obj.B.hp } },
       };
     },
 
