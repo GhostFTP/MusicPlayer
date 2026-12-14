@@ -2350,6 +2350,94 @@ const motorFalso = (log = []) => ({
     { lanzo, local, djr });
 }
 
+// DJ-V2 1a T1: lo PURO de la tira de canal (djrev/motor/canal.js): trim, EQ de banda con kill, filtro CFX por canal con
+// bypass real al centro, constantes del aislador LR4 y la direccion de cada perilla. Se importa aca (y no arriba) para no
+// correr las lineas que cita dj-lab.
+{
+  const { ZONA_MUERTA_CANAL, TRIM_DB, EQ_DB, CRUCES, Q_LR4, Q_ALLPASS, PASO_BAJO_CFX, PASO_ALTO_CFX, HP_BYPASS, INVERTIR,
+    gananciaTrim, gananciaBanda, frecuenciasCfx, nyquist, orientar } = await desde('music-client/src/djrev/motor/canal.js');
+  const TASAS = [44100, 48000];
+  const CENTROS = [0.5, 0.5 - ZONA_MUERTA_CANAL, 0.5 + ZONA_MUERTA_CANAL, 0.49, 0.51, 0.481, 0.519, 8192 / 16383];
+  const INVALIDOS = [NaN, undefined, null, '0.3', Infinity, -Infinity, {}];
+  const eps = 1e-9;
+  const barrido = (f) => { const out = []; for (let i = 0; i <= 1000; i++) out.push(f(i / 1000)); return out; };
+  // Monotona: nunca baja; y fuera de la zona muerta (indices < 480 y > 520) SUBE de verdad.
+  const monotona = (ys) => ys.every((y, i) => i === 0 || y >= ys[i - 1]) && ys.every((y, i) => i === 0 || (i > 480 && i <= 520) || y > ys[i - 1]);
+
+  // Constantes
+  ok('canal_constantes', ZONA_MUERTA_CANAL === 0.02 && CRUCES.gravesMedios === 250 && CRUCES.mediosAgudos === 2500
+    && Math.abs(Q_LR4 - -3.0103) < 1e-4 && Math.abs(Math.pow(10, Q_LR4 / 20) - Math.SQRT1_2) < 1e-12 && Q_ALLPASS === Math.SQRT1_2
+    && TRIM_DB.min === -12 && TRIM_DB.max === 6 && EQ_DB.min === -Infinity && EQ_DB.max === 6
+    && PASO_BAJO_CFX.hasta === 60 && PASO_ALTO_CFX.desde === 5 && PASO_ALTO_CFX.hasta === 12000 && HP_BYPASS === 0
+    && [TRIM_DB, EQ_DB, CRUCES, PASO_BAJO_CFX, PASO_ALTO_CFX, INVERTIR].every(Object.isFrozen),
+    { ZONA_MUERTA_CANAL, TRIM_DB, EQ_DB, CRUCES, Q_LR4, Q_ALLPASS, PASO_BAJO_CFX, PASO_ALTO_CFX, HP_BYPASS });
+  ok('canal_invertir_todo_false', JSON.stringify(Object.keys(INVERTIR)) === JSON.stringify(['trim', 'agudos', 'medios', 'graves', 'cfx'])
+    && Object.values(INVERTIR).every((b) => b === false), { INVERTIR });
+  const or = [orientar(0.3, false), orientar(0.3, true), orientar(0, true), orientar(1, true), orientar(NaN, true), orientar(0.3, 'si'), orientar(7, false)];
+  ok('canal_orientar', or[0] === 0.3 && Math.abs(or[1] - 0.7) < 1e-12 && or[2] === 1 && or[3] === 0 && or[4] === 0.5 && or[5] === 0.3 && or[6] === 1, { or });
+
+  // Trim: -12 dB a la izquierda, +6 a la derecha, 0 dB exacto al centro
+  const t0 = gananciaTrim(0), t1 = gananciaTrim(1);
+  ok('canal_trim_extremos_exactos', t0 === Math.pow(10, -12 / 20) && t1 === Math.pow(10, 6 / 20)
+    && Math.abs(20 * Math.log10(t0) + 12) < 1e-12 && Math.abs(20 * Math.log10(t1) - 6) < 1e-12, { t0, t1 });
+  ok('canal_trim_zona_muerta_unidad_exacta', CENTROS.every((v) => gananciaTrim(v) === 1), { vals: CENTROS.map(gananciaTrim) });
+  const tr = barrido(gananciaTrim);
+  ok('canal_trim_monotono', monotona(tr));
+  const tb = [gananciaTrim(0.5 - ZONA_MUERTA_CANAL - eps), gananciaTrim(0.5 + ZONA_MUERTA_CANAL + eps)];
+  ok('canal_trim_continuo_en_el_borde', tb.every((g) => g !== 1 && Math.abs(g - 1) < 1e-6), { tb });
+  const tm = gananciaTrim(0.24);   // mitad de la izquierda (d = 0,5): -6 dB
+  ok('canal_trim_lineal_en_db', Math.abs(20 * Math.log10(tm) + 6) < 1e-9 && Math.abs(20 * Math.log10(gananciaTrim(0.76)) - 3) < 1e-9, { tm });
+  ok('canal_trim_invalido_al_centro_y_recorte', INVALIDOS.every((v) => gananciaTrim(v) === 1) && gananciaTrim(-3) === t0 && gananciaTrim(7) === t1);
+
+  // EQ de banda: kill = 0 exacto, +6 dB, 1 exacto al centro
+  const e0 = gananciaBanda(0), e1 = gananciaBanda(1);
+  ok('canal_eq_kill_cero_exacto', e0 === 0 && gananciaBanda(-5) === 0 && gananciaBanda(1e-6) > 0, { e0, casi: gananciaBanda(1e-6) });
+  ok('canal_eq_maximo_6_db', e1 === Math.pow(10, 6 / 20) && Math.abs(20 * Math.log10(e1) - 6) < 1e-12 && gananciaBanda(9) === e1, { e1 });
+  ok('canal_eq_zona_muerta_unidad_exacta', CENTROS.every((v) => gananciaBanda(v) === 1), { vals: CENTROS.map(gananciaBanda) });
+  ok('canal_eq_monotona', monotona(barrido(gananciaBanda)));
+  const eb = [gananciaBanda(0.5 - ZONA_MUERTA_CANAL - eps), gananciaBanda(0.5 + ZONA_MUERTA_CANAL + eps)];
+  ok('canal_eq_continua_en_el_borde', eb.every((g) => g !== 1 && Math.abs(g - 1) < 1e-6), { eb });
+  ok('canal_eq_curvas', Math.abs(gananciaBanda(0.24) - 0.25) < 1e-12 && Math.abs(20 * Math.log10(gananciaBanda(0.76)) - 3) < 1e-9,
+    { izq: gananciaBanda(0.24), der: gananciaBanda(0.76) });
+  ok('canal_eq_invalido_al_centro', INVALIDOS.every((v) => gananciaBanda(v) === 1));
+
+  // Filtro CFX: bypass real al centro (LP en Nyquist de la tasa recibida, HP en 0), extremos, borde, monotonia, a 44 100 y 48 000
+  const porTasa = Object.fromEntries(TASAS.map((sr) => {
+    const nq = sr / 2;
+    const cen = CENTROS.map((v) => frecuenciasCfx(v, sr));
+    const f0 = frecuenciasCfx(0, sr), f1 = frecuenciasCfx(1, sr);
+    const bI = frecuenciasCfx(0.5 - ZONA_MUERTA_CANAL - eps, sr), bD = frecuenciasCfx(0.5 + ZONA_MUERTA_CANAL + eps, sr);
+    const mI = frecuenciasCfx(0.24, sr), mD = frecuenciasCfx(0.76, sr);
+    const sw = barrido((v) => frecuenciasCfx(v, sr));
+    return [sr, {
+      nq,
+      bypass: nyquist(sr) === nq && cen.every((f) => f.lp === nq && f.hp === 0 && f.bypass === true),
+      extremos: f0.lp === 60 && f0.hp === 0 && f0.bypass === false && f1.lp === nq && f1.hp === 12000 && f1.bypass === false,
+      borde: bI.bypass === false && bI.lp < nq && bI.lp > nq * 0.9999 && bI.hp === 0 && bD.bypass === false && bD.lp === nq && bD.hp > 5 && bD.hp < 5.0001,
+      exponencial: Math.abs(mI.lp - Math.sqrt(nq * 60)) < 1e-6 && mI.hp === 0 && Math.abs(mD.hp - Math.sqrt(5 * 12000)) < 1e-6 && mD.lp === nq,
+      // El LP sube de 60 a Nyquist y luego queda ahi; el HP queda en 0 y luego sube de 5 a 12 000. Nunca pasa de Nyquist.
+      monotono: sw.every((f, i) => i === 0 || (f.lp >= sw[i - 1].lp && f.hp >= sw[i - 1].hp)) && sw.every((f) => f.lp <= nq && f.hp <= 12000 && f.hp >= 0),
+      invalido: INVALIDOS.every((v) => { const f = frecuenciasCfx(v, sr); return f.lp === nq && f.hp === 0 && f.bypass === true; }),
+      muestra: { cen: cen[0], f0, f1, bI, bD, mI, mD },
+    }];
+  }));
+  for (const k of ['bypass', 'extremos', 'borde', 'exponencial', 'monotono', 'invalido']) {
+    ok(`canal_cfx_${k}_44100_y_48000`, TASAS.every((sr) => porTasa[sr][k]), { porTasa: Object.fromEntries(TASAS.map((sr) => [sr, { ok: porTasa[sr][k], ...porTasa[sr].muestra }])) });
+  }
+  // El limite del LP sale de la tasa recibida: a 48 000 es 24 000 (nunca un 22 050 fijo), a 96 000 es 48 000.
+  ok('canal_cfx_lp_sale_de_la_tasa', frecuenciasCfx(0.5, 48000).lp === 24000 && frecuenciasCfx(0.5, 44100).lp === 22050 && frecuenciasCfx(1, 96000).lp === 48000,
+    { a48: frecuenciasCfx(0.5, 48000), a96: frecuenciasCfx(1, 96000) });
+  const tasasMalas = [0, -44100, NaN, Infinity, undefined, null, '44100'];
+  const lanzan = tasasMalas.map((sr) => { try { frecuenciasCfx(0.5, sr); return 'no lanzo'; } catch (e) { return e instanceof RangeError ? 'RangeError' : String(e); } });
+  ok('canal_cfx_tasa_invalida_lanza', lanzan.every((x) => x === 'RangeError'), { lanzan });
+
+  // Puro: ningun import ni nada del navegador en el codigo (sin comentarios).
+  const { readFileSync } = await import('node:fs');
+  const codigo = readFileSync(join(ROOT, 'music-client/src/djrev/motor/canal.js'), 'utf8').split('\n').map((l) => l.replace(/\/\/.*$/, '')).join('\n');
+  const vistos = ['import', 'AudioContext', 'document', 'window', 'globalThis', 'navigator', 'localStorage', 'fetch'].filter((p) => codigo.includes(p));
+  ok('canal_puro_sin_imports_ni_navegador', vistos.length === 0, { vistos });
+}
+
 const fails = Object.entries(R).filter(([, v]) => (typeof v === 'object' ? !v.ok : !v));
 console.log(JSON.stringify(R, null, 1));
 console.log(`\ndj-unit: ${Object.keys(R).length - fails.length}/${Object.keys(R).length}`);
