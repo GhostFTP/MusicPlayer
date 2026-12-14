@@ -47,8 +47,8 @@ con hardware y prototipos: `sonorarev-dj-audio`. Esta skill no las repite.
   - `djrev/` tiene menos de `MINIMO_DJREV` archivos (`frontera-djrev.mjs:27`): una carpeta vacía no pasa.
 
   Casos: los `frontera_*` de dj-unit. Cada regla tiene controles en archivos falsos en memoria que tienen que dar,
-  cada uno, su regla exacta: 61 de `djrev/` (`dj-unit.mjs:2323`), 11 de la inversa, 10 del CSS del anfitrión y 18 de
-  los tokens (`dj-unit.mjs:2393`). Es un cable trampa sobre el texto, no un sandbox: una cadena armada por partes no
+  cada uno, su regla exacta: 61 de `djrev/` (`dj-unit.mjs:2465`), 11 de la inversa, 10 del CSS del anfitrión y 18 de
+  los tokens (`dj-unit.mjs:2535`). Es un cable trampa sobre el texto, no un sandbox: una cadena armada por partes no
   la ve.
 - **La hoja de DJRev (0a C3–C4).** El CSS de la consola vive en `djrev/dj.css` y la guarda acepta **una sola** hoja,
   importada **sólo** desde `index.js` y **sólo** como `'./dj.css?inline'` (`frontera-djrev.mjs:32`). Es obligatoria:
@@ -74,7 +74,7 @@ con hardware y prototipos: `sonorarev-dj-audio`. Esta skill no las repite.
     respaldo vacío o con otro `var()` adentro; aparece fuera de un valor; o la hoja define una variable que no es
     `--dj-*`.
   - **La consistencia del lado del anfitrión** (`revisarTokensDj`, `frontera-djrev.mjs:216`; caso
-    `dj-unit.mjs:2365`):
+    `dj-unit.mjs:2507`):
     - (a) los `--dj-*` que lee `dj.css` son EXACTAMENTE los que mapea `.dj-page`;
     - (b) cada mapeo apunta a su variable (`--dj-border` → `--border`);
     - (c) cada respaldo es igual al valor de hoy en `:root`, y esa variable se define UNA sola vez. **Si SonoraRev
@@ -87,7 +87,7 @@ con hardware y prototipos: `sonorarev-dj-audio`. Esta skill no las repite.
   - Lo construye `construir.mjs`, con el vite y el plugin de React del worktree, hacia `djrev-arnes/salida/`
     (`construir.mjs:22`). Esa carpeta la ignora el `.gitignore` de la carpeta. Nunca escribe en `music-client/dist`,
     que es lo que sirve el 4310.
-  - dj-func lo sirve con `ctx.route` desde un origen falso, sin abrir puertos (`dj-func.mjs:2161`). Lo que no sea de
+  - dj-func lo sirve con `ctx.route` desde un origen falso, sin abrir puertos (`dj-func.mjs:2228`). Lo que no sea de
     ese origen se aborta y se anota.
   - **Base propia (0a C6):** `djrev-arnes/index.html` trae lo mínimo que DJRev hereda del anfitrión: el reset `*`,
     `font-family` y `color-scheme: dark`, fondo y color del body, la fuente heredada de los controles, el slider con la
@@ -99,8 +99,8 @@ con hardware y prototipos: `sonorarev-dj-audio`. Esta skill no las repite.
     - `ar1`: carga por `proveedor.bajar` y suena.
     - `ar2`: ninguna petición ni WebSocket sale del origen falso.
     - `ar3`: el bundle no trae nada de SonoraRev: ningún módulo de `src/` fuera de `djrev/`, ni `sonorarev`, `/api/`,
-      `/stream/`, `Bearer` o `djCue` (`dj-func.mjs:2245`).
-    - `ar4` (`dj-func.mjs:2247`, caso `dj-func.mjs:2294`): con las dos pistas cargadas, a 1280 px los dos decks en la
+      `/stream/`, `Bearer` o `djCue` (`dj-func.mjs:2312`).
+    - `ar4` (`dj-func.mjs:2314`, caso `dj-func.mjs:2361`): con las dos pistas cargadas, a 1280 px los dos decks en la
       misma fila, sin scroll horizontal (documento y `.dj-page`), ningún elemento fuera de `.dj-page`, fondo del deck =
       respaldo de `--dj-surface` y texto del botón play = respaldo de `--dj-text`; a 1024 px otra vez el layout.
       **No depende de la base:** sin el reset o sin `color-scheme` sigue pasando (G4/G5).
@@ -133,15 +133,15 @@ con hardware y prototipos: `sonorarev-dj-audio`. Esta skill no las repite.
 ## 1. Motor (dos AudioContext)
 
 1. **El master nunca recibe `setSinkId`.** Queda en la salida predeterminada (`motor.js:40`). Se crea en
-   `asegurarContexto` sin `sinkId` (`motor.js:503`); el ÚNICO `setSinkId` del motor es sobre el contexto de cue
-   (`motor.js:464`). dj-func lo cuenta (`sinksMaster`, cs9).
+   `asegurarContexto` sin `sinkId` (`motor.js:517`); el ÚNICO `setSinkId` del motor es sobre el contexto de cue
+   (`motor.js:474`). dj-func lo cuenta (`sinksMaster`, cs9).
 2. **El cue es un SEGUNDO AudioContext, perezoso**, creado con `sinkId: { type: 'none' }` (no abre ningún
-   dispositivo) y a `TASA_DJ` (`motor.js:371`, `motor.js:375`); después `setSinkId(id)` y se espera `'running'`
-   (`esperarRunning`, `motor.js:350`) con tope `ESPERA_CUE_MS = 2000` (`motor.js:102`). Si `setSinkId` falla, el
-   contexto queda mudo y se cierra: nunca suena por la predeterminada (`motor.js:52`–`54`).
-3. **Sin gesto del usuario nunca se abre un contexto.** Los que abren son `asegurarContexto` (`motor.js:496`, el
-   master), `fijarSalidaCue(…, { abrir: true })` (`motor.js:627`), `fijarCue` (`motor.js:672`) y `abrirSalidaCue`
-   (`motor.js:665`). Sólo se llaman desde clics:
+   dispositivo) y a `TASA_DJ` (`motor.js:381`, `motor.js:385`); después `setSinkId(id)` y se espera `'running'`
+   (`esperarRunning`, `motor.js:360`) con tope `ESPERA_CUE_MS = 2000` (`motor.js:107`). Si `setSinkId` falla, el
+   contexto queda mudo y se cierra: nunca suena por la predeterminada (`motor.js:57`–`59`).
+3. **Sin gesto del usuario nunca se abre un contexto.** Los que abren son `asegurarContexto` (`motor.js:510`, el
+   master), `fijarSalidaCue(…, { abrir: true })` (`motor.js:641`), `fijarCue` (`motor.js:686`) y `abrirSalidaCue`
+   (`motor.js:679`). Sólo se llaman desde clics:
    - `asegurarContexto` y `abrirSalidaCue` en `cargar` (`ConsolaDj.jsx:101`, `ConsolaDj.jsx:105`), que llaman los botones
      «A»/«B» y «Cargar igual» (`BibliotecaDj.jsx:47`, `BibliotecaDj.jsx:48`, `ConsolaDj.jsx:280`);
    - `fijarCue` en `alternarCue` (`ConsolaDj.jsx:135`), desde el botón Cue (`ConsolaDj.jsx:257`);
@@ -153,48 +153,56 @@ con hardware y prototipos: `sonorarev-dj-audio`. Esta skill no las repite.
    - Excepción a propósito: con `?diag=1`, `window.__djCue` expone `fijarSalidaCue` y `fijarCue` para la consola
      (`ConsolaDj.jsx:67`, `ConsolaDj.jsx:68`).
    - El MIDI del DDJ-400 no llama a ninguno: su mapa sólo tiene volúmenes, crossfader y filtro (`midi.js:34`).
-4. **Deck en pausa o terminado = sin fuente de cue** (`motor.js:57`, `motor.js:293`). Por eso la nota de V1
+4. **Deck en pausa o terminado = sin fuente de cue** (`motor.js:62`, `motor.js:303`). Por eso la nota de V1
    (`cue.js:288`).
 5. **Una sola resincronización al cambiar de salida con «Usar».** `aplicar` llama `fijarSalidaCue` y, en el mismo
    clic, `fijarDesfaseCue` con el desfase guardado de esa salida (`CueDj.jsx:248`, `CueDj.jsx:251`,
    `CueDj.jsx:256`). Como el motor ya está en `'abriendo'`, eso sólo para las fuentes; la que arranca es la de
-   `abrirCue` al quedar lista (`motor.js:488`). Razonamiento en `CueDj.jsx:64`. Medido en dj-func (registro
+   `abrirCue` al quedar lista (`motor.js:502`). Razonamiento en `CueDj.jsx:64`. Medido en dj-func (registro
    `cue_usar_con_cue_sonando`, fuera del conteo): 1 fuente nueva, 1 `setSinkId`, 0 contextos.
 6. **Fallos del cue** (rechazo, no llega a `'running'`, `sinkchange` no pedido, `'closed'`): cue apagado, contexto
-   cerrado, `'error'` con aviso, master intacto (`motor.js:58`, `fallaCue` en `motor.js:343`, oyente de
-   `sinkchange` en `motor.js:389`).
+   cerrado, `'error'` con aviso, master intacto (`motor.js:63`, `fallaCue` en `motor.js:353`, oyente de
+   `sinkchange` en `motor.js:399`).
+7. **La tira de canal (DJ-V2 1a T2/T3) va en los DOS contextos, con un solo estado.** `armarCanal` (cadena.js: trim,
+   aislador LR4 250/2500 y CFX) arma un canal por deck en el master (`motor.js:527`) y otro en el cue al crear sus nodos,
+   con los valores de `mezcla.canal` y la tasa de ESE contexto (`motor.js:490`); la fuente de cue entra al canal y el
+   canal sale a cueA/cueB, así que el cue sigue PRE-fader: ni vol, ni xf, ni bus (`motor.js:314`, `motor.js:46`).
+   `rampaCanal` (`motor.js:261`) lleva el master si está vivo y el cue si tiene nodos, encendido o apagado, con la tasa
+   y el reloj de cada uno (`motor.js:268`). planCue, K y el desfase no se compensan: el retardo del aislador (~2,2 ms a
+   60 Hz, render) es el mismo en los dos caminos. Lo prueban `motor_cue_canal_topologia` (`dj-unit.mjs:905`), la tasa
+   propia (`dj-unit.mjs:959`) y la respuesta analítica del cue igual a la del master (`dj-func.mjs:1588`).
 
 ## 2. Canales
 
 1. **'3-4' es opt-in** y **nunca se deduce de `maxChannelCount`** (`cue.js:153`): una Sound Blaster reporta 6 u 8
    canales y ahí los 3-4 son centro y subwoofer.
 2. `validarCanales` (`cue.js:155`): `undefined` → '1-2'; '1-2' o '3-4' → ése; lo demás → `null` (inválido).
-3. `maxChannelCount` se lee SÓLO al montar la etapa '3-4' (`montarSalidaCue`, `motor.js:400`); con menos de 4 →
-   fallo `'sin-canales-3-4'` (`motor.js:410`), con su aviso (`cue.js:176`).
+3. `maxChannelCount` se lee SÓLO al montar la etapa '3-4' (`montarSalidaCue`, `motor.js:410`); con menos de 4 →
+   fallo `'sin-canales-3-4'` (`motor.js:420`), con su aviso (`cue.js:176`).
 
 **Nota: hoy 2.1 se cumple porque el dato no llega.** `filtrarSalidas` (`cue.js:106`–`120`) arma cada salida como
 `{ id, nombre, grupo, esMaster }` (`cue.js:117`) y no copia `maxChannelCount`; ésa es la lista que la página le pasa
 a `decidirRestauracion` (`salidas.js:50`, `CueDj.jsx:207`). La mutación e4a M2a (deducir '3-4' de
 `salida.maxChannelCount` en `cue.js:509`) sólo ejercita esa rama con los datos falsos de dj-unit, que agregan
-`maxChannelCount: 4` a mano a las salidas (`dj-unit.mjs:1672`, caso `cue_e4_restaurar_permiso_master_y_canales`,
-`dj-unit.mjs:1675`). Si algún día `filtrarSalidas` copia ese campo, 2.1 necesita un caso en dj-func.
+`maxChannelCount: 4` a mano a las salidas (`dj-unit.mjs:1814`, caso `cue_e4_restaurar_permiso_master_y_canales`,
+`dj-unit.mjs:1817`). Si algún día `filtrarSalidas` copia ese campo, 2.1 necesita un caso en dj-func.
 
 **Canales simulados en las pruebas (m0).** El `maxChannelCount` real del destination es el de la tarjeta de la PC (6
 el 2026-11-14, 2 el 2026-12-01) y con menos de 4 el motor rechaza '3-4': dj-func dependía de qué salida tenía Windows.
 Desde m0 las suites de navegador lo FINGEN sólo en los contextos de CUE (los creados con `sinkId`): 4 por defecto
 (`dj-falsos.mjs:59`), u otro número con `{ canales: n }` en `__fdCfg`; `channelCount` acepta hasta ese número y, si
 no, lanza `IndexSizeError` como el nativo (`dj-falsos.mjs:75`). El master no se toca. El falso está DOS veces y se
-cambian juntas: `simularCanales` al final de dj-func (`dj-func.mjs:2318`, instalado en `dj-func.mjs:245`) y su copia
+cambian juntas: `simularCanales` al final de dj-func (`dj-func.mjs:2385`, instalado en `dj-func.mjs:284`) y su copia
 `instalarCanales` para la matriz (`dj-falsos.mjs:56`–`57`). El fallo `'sin-canales-3-4'` en la página lo cubre
-`cs10b_con_2_canales_rechaza_34` (`dj-func.mjs:2108`): con 2 canales y el Cue A sonando por 1-2, «Usar» con 3-4 da el
+`cs10b_con_2_canales_rechaza_34` (`dj-func.mjs:2175`): con 2 canales y el Cue A sonando por 1-2, «Usar» con 3-4 da el
 aviso exacto, cierra el contexto de cue, apaga y deshabilita los Cue, deja el master intacto y no pisa lo guardado.
 cs4, cs10 y cs12 ya no dependen de la tarjeta. **No prueba** el `maxChannelCount` real de ninguna salida: eso sigue
 siendo de Edge con la DDJ-400.
 
 ## 3. Estado y almacenamiento (`djCue`)
 
-1. **El volumen del cue no se guarda** y arranca en 0,5 (`cue.js:31`, `cue.js:33`, `motor.js:238`).
-2. **El cue arranca apagado** en los dos decks (`motor.js:237`) y tampoco se guarda.
+1. **El volumen del cue no se guarda** y arranca en 0,5 (`cue.js:31`, `cue.js:33`, `motor.js:243`).
+2. **El cue arranca apagado** en los dos decks (`motor.js:242`) y tampoco se guarda.
 3. **Esquema** (`cue.js:343`): clave LÓGICA `CLAVE_CUE = 'cue'` (0c2; el proveedor de SonoraRev la guarda en `localStorage` `'djCue'`, la de siempre: `proveedorSonoraRev.js:133`; lo guardado antes de 0c2 se sigue leyendo, lo prueba dj-unit), `VERSION_CUE = 1`, `TOPE_SALIDAS = 8`
    (`cue.js:353`–`355`), `{ v, actual: { id, nombre CRUDO, canales } | null, salidas: [{ id, nombre, desfaseMs,
    usada }] }`. Lo que nunca se guarda ni se lee (cue encendido, volumen, `maxChannelCount`): `cue.js:349`.
@@ -247,7 +255,7 @@ siendo de Edge con la DDJ-400.
 1. **Espacio, ←, →, M y F se tapan** con un `keydown` en fase de CAPTURA (`DjPage.jsx:65`, `DjPage.jsx:128`,
    `DjPage.jsx:130`): los atajos globales miran `e.defaultPrevented` y se callan.
 2. **Espacio sobre un botón NO lo activa, a propósito; Enter sí** (`DjPage.jsx:56`; Enter no está en el conjunto,
-   `DjPage.jsx:65`). Lo fija dj-func ce10 (`dj-func.mjs:1614`, `dj-func.mjs:1615`). Decisión de diseño: no se cambia.
+   `DjPage.jsx:65`). Lo fija dj-func ce10 (`dj-func.mjs:1681`, `dj-func.mjs:1682`). Decisión de diseño: no se cambia.
 3. **Sobre un `<input type="range">` pasan Espacio y flechas** (son del control); M y F se siguen tapando
    (`DjPage.jsx:67`, `DjPage.jsx:123`, `DjPage.jsx:124`). En campos de texto y `select` no se tapa nada
    (`DjPage.jsx:125`); con Ctrl, Alt o Meta tampoco (`DjPage.jsx:121`).
@@ -259,7 +267,7 @@ siendo de Edge con la DDJ-400.
    para pausar el reproductor normal al entrar, y `FrenoDj` (en Layout.jsx, f1) lee lo mismo para el freno del punto 5. `git log main..HEAD -- music-client/src/context/PlayerContext.jsx`
    da 0 commits en `feat/web-dj`.
 2. **Tope de 900 s por pista** (`MAX_SEG`, `carga.js:12`).
-3. **Contexto a 44 100 Hz** (`TASA_DJ`, `motor.js:88`), el del master y el del cue (`motor.js:375`).
+3. **Contexto a 44 100 Hz** (`TASA_DJ`, `motor.js:93`), el del master y el del cue (`motor.js:385`).
 4. **Con radio activa** `/dj` muestra «Sal de la radio para usar el Modo DJ» y no monta la consola
    (`DjPage.jsx:149`; `ocupado`, `ConsolaDj.jsx:364`), ni pausa nada (`ConsolaDj.jsx:360`: con `ocupado` no se llama `alActivar`).
 5. **Sin radio, el reproductor normal no suena encima del DJ (f1).** `FrenoDj` (`Layout.jsx:347`), un componente sin UI
@@ -285,13 +293,13 @@ siendo de Edge con la DDJ-400.
 | Qué | Prueba | No prueba |
 |---|---|---|
 | `dj-unit.mjs` (node, sin navegador) | Lo puro: `mezcla.js`, `carga.js`, `motor.js` con un AudioContext falso, `midi.js` y `cue.js` (`dj-unit.mjs:1`–`12`). | Nada de DOM ni de navegador. |
-| `dj-func.mjs` (Chromium headless, build de producción) | La página entera con `mediaDevices`, `setSinkId` y los canales del cue falsos (sección 2): cuenta contextos de cue, `setSinkId` y fuentes. | El sonido, el corte al resincronizar, clics (`dj-func.mjs:63`); que el audio salga por otro dispositivo y los eventos reales al desenchufar (`dj-func.mjs:51`); el getter de `window.localStorage` que lanza, dos pestañas, «sólo esta vez» de Edge (`dj-func.mjs:72`–`73`). |
+| `dj-func.mjs` (Chromium headless, build de producción) | La página entera con `mediaDevices`, `setSinkId` y los canales del cue falsos (sección 2): cuenta contextos de cue, `setSinkId` y fuentes. | El sonido, el corte al resincronizar, clics (`dj-func.mjs:63`); que el audio salga por otro dispositivo y los eventos reales al desenchufar (`dj-func.mjs:51`); el getter de `window.localStorage` que lanza, dos pestañas, «sólo esta vez» de Edge (`dj-func.mjs:74`–`75`). |
 | `dj-matriz.mjs` (Chromium headless, build de producción, biblioteca fija) | El LAYOUT de `/dj`: 11 estados × 10 ventanas con 7 métricas (sección 9); en `baseline.json` con 739/739 (`baseline.json:103`). | El sonido, el `setSinkId` real, Edge, el dedo real, el texto dentro de un select o un botón, solapes entre elementos que no son hermanos (sección 9). |
 | `regresion.mjs` | Build + las suites del baseline contra `vite preview` (`regresion.mjs:22`, `regresion.mjs:377`). | — |
 
 - **El flag de autoplay es de la suite, no del runner:** dj-func lanza Chromium con
   `--autoplay-policy=no-user-gesture-required` (`tablet-util.mjs:26`, en `.claude/tools/snap/perf/`). Un
-  contexto sin gesto NO queda `'suspended'` ahí: «no se abrió nada» se mide **contando** (`dj-func.mjs:1790`).
+  contexto sin gesto NO queda `'suspended'` ahí: «no se abrió nada» se mide **contando** (`dj-func.mjs:1857`).
 - **StrictMode no se ejercita:** la app lo monta (`main.jsx:10`) pero el runner usa el build de producción
   (`vite preview`, `regresion.mjs:377`), sin doble montaje.
 - **`mutar.mjs`** (`.claude/tools/snap/perf/`): `node mutar.mjs mutaciones/<sub-paso>.mjs [--ids A,B] [--revisar]`
@@ -336,7 +344,7 @@ siendo de Edge con la DDJ-400.
 - **Cada cambio de desfase corta el cue un instante** (resincroniza; `CueDj.jsx:76`).
 - **El desfase es manual, a oído:** el navegador reporta la misma latencia para todas las salidas (`cue.js:28`).
 - **Deriva de ~2 ms/min** entre los relojes del master y del cue: [no verificado] (no hay una línea con ese
-  número). Se puede medir con `window.__djCue.diag()` y `?diag=1` (`derivaMs`, `motor.js:714`, `motor.js:737`).
+  número). Se puede medir con `window.__djCue.diag()` y `?diag=1` (`derivaMs`, `motor.js:728`, `motor.js:751`).
 - Al desenchufar con un cue sonando, que no siga por la salida predeterminada depende de los eventos reales de
   Edge, que dj-func no reproduce (`dj-func.mjs:51`).
 

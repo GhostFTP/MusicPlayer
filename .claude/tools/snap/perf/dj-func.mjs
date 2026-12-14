@@ -62,6 +62,8 @@
 //         pista DDJ sólo con 1-2 (ce17); con el deck vacío, la otra nota (ce18). El cue se cuenta por sus
 //         AudioBufferSourceNode en el contexto de cue. NO se prueba: el sonido, el corte al resincronizar, clics.
 //         e4a cambió ce14 y ce15 (decisión 2): la que vuelve con el MISMO id se rearma sola, sin abrir y con los cues apagados.
+//   · ct  (1a T3, la tira de canal replicada en el cue) tras ce3: |H(f)| del canal del cue = la del master, al centro, con
+//         el kill de cada banda y con el Filtro a cada lado (ct1). NO se prueba el sonido: eso es dj-render y Edge.
 //   · cr  (sub-paso e4a, recordar el cue en localStorage 'djCue') restaura sin abrir nada (cr1) y el primer «Cargar»
 //         la abre (cr2); id cambiado → por nombre crudo único y el id se actualiza (cr3); nombre repetido (cr4) y
 //         desenchufada (cr5) → aviso y lo guardado idéntico, y la desenchufada que vuelve con el mismo id se rearma
@@ -212,19 +214,56 @@ await ctx.addInitScript(() => {
   // nombres fijos): H(n) = factor(n) · Σ H(hijo), con factor = gain.value de un GainNode o getFrequencyResponse (complejo)
   // de un BiquadFilterNode. `sustituir` = [[nodo, ganancia]] usa otra ganancia SOLO en la cuenta (el kill de una banda
   // sin tocar el grafo). Devuelve |H| en dB en cada frecuencia.
+  // 1a T3: la composición sale a componer(sale, inicio, fin, …) para servir al master (trim → vol) y al cue (trim → cueX).
   reg.respuesta = (lado, frecs, sustituir = []) => {
     const g = reg.grafo();
     const k = g?.[lado];
     if (!k?.trim || !k.vol) return null;
+    return componer(g.sale, k.trim, k.vol, frecs, sustituir);
+  };
+  // 1a T3: los canales del ÚLTIMO contexto de cue, por topología: cueVol (el GainNode que entra al destination, salida 1-2)
+  // ← cueA/cueB ← hp ← lp ← suma ← 3 bandas ← … ← trim, validando cada eslabón por tipo. El canal de A es el que recibe la
+  // última fuente de cue (donde se usa, sólo A tiene cue con su deck sonando).
+  reg.canalesCue = () => {
+    const cs = reg.lista.filter((c, i) => reg.opciones[i] && typeof reg.opciones[i] === 'object' && 'sinkId' in reg.opciones[i]);
+    const c = cs.at(-1);
+    if (!c) return null;
+    const ar = reg.aristas.filter(([s]) => s.context === c && !(s instanceof AudioBufferSourceNode));
+    const entra = (n) => [...new Set(ar.filter(([, d]) => d === n).map(([s]) => s))];
+    const sale = (n) => [...new Set(ar.filter(([s]) => s === n).map(([, d]) => d))];
+    const uno = (n) => (n ? entra(n)[0] ?? null : null);
+    const es = (n, C, tipo) => (n instanceof C && (!tipo || n.type === tipo) ? n : null);
+    const vol = entra(c.destination).find((n) => n instanceof GainNode) ?? null;
+    const canal = (fin) => {
+      const hp = es(uno(fin), BiquadFilterNode, 'highpass'), lp = hp && es(uno(hp), BiquadFilterNode, 'lowpass'), suma = lp && es(uno(lp), GainNode);
+      const bandas = suma ? entra(suma) : [];
+      let trim = bandas[0] ?? null;
+      for (let i = 0; trim && entra(trim).length && i < 12; i++) trim = uno(trim);
+      const porEntrada = (tipo) => bandas.find((b) => uno(b)?.type === tipo && uno(b)?.frequency.value === 2500) ?? null;
+      return { fin, hp, lp, suma, trim: trim instanceof GainNode ? trim : null, graves: porEntrada('allpass'), medios: porEntrada('lowpass'), agudos: porEntrada('highpass') };
+    };
+    const canales = vol ? entra(vol).map(canal) : [];
+    const fA = reg.aristas.filter(([s]) => s instanceof AudioBufferSourceNode && s.context === c).at(-1)?.[1] ?? null;
+    const A = canales.find((k) => k.trim && k.trim === fA) ?? null, B = A ? canales.find((k) => k !== A) ?? null : null;
+    return { c, sale, n: canales.length, A, B };
+  };
+  // |H| del canal de cue de un lado, del trim a cueX; `banda` = la que se sustituye por 0 en la cuenta (kill).
+  reg.respuestaCue = (lado, frecs, banda = null) => {
+    const g = reg.canalesCue();
+    const k = g?.[lado];
+    if (!k?.trim || !k.fin || !k.hp) return null;
+    return componer(g.sale, k.trim, k.fin, frecs, banda && k[banda] ? [[k[banda], 0]] : []);
+  };
+  const componer = (sale, inicio, fin, frecs, sustituir) => {
     const F = Float32Array.from(frecs), n = F.length;
     const otra = new Map(sustituir.map(([nodo, v]) => [nodo, v]));
     const memo = new Map();
     const H = (x, prof = 0) => {
-      if (x === k.vol) return { re: new Float64Array(n).fill(1), im: new Float64Array(n) };
+      if (x === fin) return { re: new Float64Array(n).fill(1), im: new Float64Array(n) };
       if (memo.has(x)) return memo.get(x);
       if (prof > 40) throw new Error('ciclo');
       const suma = { re: new Float64Array(n), im: new Float64Array(n) };
-      for (const h of g.sale(x)) { const r = H(h, prof + 1); for (let i = 0; i < n; i++) { suma.re[i] += r.re[i]; suma.im[i] += r.im[i]; } }
+      for (const h of sale(x)) { const r = H(h, prof + 1); for (let i = 0; i < n; i++) { suma.re[i] += r.re[i]; suma.im[i] += r.im[i]; } }
       let out;
       if (x instanceof BiquadFilterNode) {
         const mag = new Float32Array(n), fase = new Float32Array(n);
@@ -238,7 +277,7 @@ await ctx.addInitScript(() => {
       memo.set(x, out);
       return out;
     };
-    const r = H(k.trim);
+    const r = H(inicio);
     return Array.from({ length: n }, (_, i) => 10 * Math.log10(r.re[i] * r.re[i] + r.im[i] * r.im[i]));
   };
 });
@@ -1520,6 +1559,34 @@ try {
     await sleep(150);
     const s3b = await fuentesCue(), b3 = await botones();
     ok('ce3_play_crea_la_fuente_de_cue_y_quita_la_nota', s3b.n === s2.n + 1 && s3.mismoBuffer && b3.A.nota === null && b3.A.pressed === 'true', { s2: s2.n, s3b, nota: b3.A.nota });
+
+    // ct1 (1a T3, la tira de canal replicada en el cue): con A sonando y su cue activo, |H(f)| del trim a cueX en el contexto
+    // de CUE (window.__ac.respuestaCue) = la del mismo canal del master (trim → vol), a la misma tasa (44 100 los dos):
+    // plano, el kill de cada banda (sustituido sólo en la cuenta) y con el Filtro movido a cada lado (la perilla única mueve
+    // el CFX de master y cue). Se asienta ≥ 0,3 s en el reloj de CADA contexto antes de leer.
+    const FRc = Array.from({ length: 31 }, (_, i) => 20 * Math.pow(1000, i / 30));
+    const filAntes = (await valoresUi())['dj-filtro'];
+    const comparaCue = () => p.evaluate(async (FRc) => {
+      const r = window.__ac, m = r.master();
+      r.marcarA();
+      const g = r.canalesCue(), gm = r.grafo();
+      if (!g?.A || !g.B || !gm?.A || !gm.B) return { error: 'sin canales', n: g?.n ?? null };
+      const t0 = m.currentTime, c0 = g.c.currentTime, w0 = performance.now();
+      while ((m.currentTime < t0 + 0.3 || g.c.currentTime < c0 + 0.3) && performance.now() - w0 < 3000) await new Promise((res) => setTimeout(res, 20));
+      let dif = 0;
+      for (const lado of ['A', 'B']) for (const b of [null, 'graves', 'medios', 'agudos']) {
+        const cue = r.respuestaCue(lado, FRc, b), mas = r.respuesta(lado, FRc, b ? [[gm[lado][b], 0]] : []);
+        if (!cue || !mas) return { error: `sin respuesta ${lado} ${b}` };
+        for (let i = 0; i < FRc.length; i++) dif = Math.max(dif, Math.abs(cue[i] - mas[i]));
+      }
+      return { dif, n: g.n, tasas: [m.sampleRate, g.c.sampleRate], lpCue: g.A.lp.frequency.value, lpMaster: gm.A.lp.frequency.value, hpCue: g.B.hp.frequency.value, hpMaster: gm.B.hp.frequency.value };
+    }, FRc);
+    await moverMezcla('fil', 0); const ct0 = await comparaCue();
+    await moverMezcla('fil', -0.5); const ctIzq = await comparaCue();
+    await moverMezcla('fil', 0.6); const ctDer = await comparaCue();
+    await moverMezcla('fil', filAntes); await sleep(300);
+    ok('ct1_cue_respuesta_analitica_igual_al_master', [ct0, ctIzq, ctDer].every((x) => !x.error && x.n === 2 && x.dif <= 1e-6 && x.tasas[0] === 44100 && x.tasas[1] === 44100)
+      && ctIzq.lpCue < 2000 && ctDer.hpCue > 100 && ct0.lpCue === 22050, { ct0, ctIzq, ctDer });
 
     // ce4: los dos cues a la vez: «cue A y B»; Cue B en pausa no crea fuente; play en B, una.
     const s4 = await fuentesCue();

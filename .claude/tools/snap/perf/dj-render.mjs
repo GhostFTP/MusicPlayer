@@ -20,6 +20,12 @@
 //     a 2 Hz convierte esa diferencia en su propio ruido de redondeo, infrasónico (hasta ~5e-4, 99,8 % bajo 20 Hz). Las
 //     cifras de esta suite se comparan entre corridas completas aparte: mismo veredicto, índices de clic ±0,05, saltos
 //     de nivel ±0,005 dB, el resto ±1e-3.
+//   · cruzado (1a T3): el cue arma la MISMA cadena en SU contexto, con su tasa, que puede no ser la del master. La cadena a
+//     44 100 contra la cadena a 48 000, con todo al centro y con trim y EQ movidos: magnitud ±0,05 dB hasta 5 kHz, el kill
+//     de graves y medios dentro de su tope a las dos tasas y retardo de grupo (fase de dos senos a f ± 2 Hz) a 60 y 100 Hz
+//     con ≤ 20 µs de diferencia. A la MISMA tasa, dos contextos (master y cue) dan lo mismo hasta la suma (≤ 1e-6). Con el
+//     CFX movido a la izquierda la curva del lowpass está anclada al Nyquist de cada contexto: ahí master y cue difieren a
+//     propósito si las tasas difieren (informativo: lpIzq).
 // Uso: node dj-render.mjs   (exit 0 sólo si todo pasa; última línea «dj-render: ok/total»)
 import { createRequire } from 'node:module';
 import { pathToFileURL, fileURLToPath } from 'node:url';
@@ -124,6 +130,37 @@ try {
       r.salidaEntreRenders = Math.max(maxDif(d[0].y, d[1].y), maxDif(d[0].y, d[2].y));   // informativo: el ruido del HP
       salida[fs] = r;
     }
+    // Cruzado (1a T3): la cadena del master y la del cue con tasas distintas.
+    const POS_X = { centro: CANAL_INICIAL, eq: { ...CANAL_INICIAL, trim: 0.3, graves: 0.25, medios: 0.75, agudos: 0.4 },
+      killGraves: { ...CANAL_INICIAL, graves: 0 }, killMedios: { ...CANAL_INICIAL, medios: 0 } };
+    const FX = [20, 60, 100, 250, 700, 1000, 2500, 5000];
+    const mag = {};
+    for (const fs of TASAS) {
+      mag[fs] = {};
+      for (const [nombre, pos] of Object.entries(POS_X)) {
+        mag[fs][nombre] = {};
+        for (const f of FX) { const x = sen(f, fs, fs); mag[fs][nombre][f] = nivel((await render(fs, x, pos)).y, fs, 0.5, 1) - nivel(x, fs, 0.5, 1); }
+      }
+    }
+    // Fase de un seno respecto de la entrada (proyección en [0,5; 1] s: con f par, número entero de períodos).
+    const fase = (y, f, fs) => { let a = 0, c = 0; for (let i = Math.round(0.5 * fs); i < fs; i++) { const w = 2 * Math.PI * f * i / fs; a += y[i] * Math.sin(w); c += y[i] * Math.cos(w); } return Math.atan2(c, a); };
+    const retardo = {};
+    for (const fs of TASAS) {
+      retardo[fs] = {};
+      for (const nombre of ['centro', 'eq']) {
+        retardo[fs][nombre] = {};
+        for (const f of [60, 100]) {
+          const ph = [];
+          for (const ff of [f - 2, f + 2]) ph.push(fase((await render(fs, sen(ff, fs, fs), POS_X[nombre])).y, ff, fs));
+          let d = ph[1] - ph[0];
+          while (d > Math.PI) d -= 2 * Math.PI;
+          while (d < -Math.PI) d += 2 * Math.PI;
+          retardo[fs][nombre][f] = -d / (2 * Math.PI * 4);   // s
+        }
+      }
+    }
+    const pm = await render(44100, ruido(44100), POS_X.eq), pc = await render(44100, ruido(44100), POS_X.eq);
+    salida.cruzado = { mag, retardo, mismaTasa: maxDif(pm.suma, pc.suma), lpIzq: Object.fromEntries(TASAS.map((fs) => [fs, objetivosCanal({ ...CANAL_INICIAL, cfx: 0.25 }, fs).lp])) };
     return salida;
   }, { TASAS, CRUCE });
 } catch (e) {
@@ -152,6 +189,18 @@ if (res) {
     }
     ok(`render_${fs}_determinista_hasta_la_suma`, r.determinismo <= 1e-6, { maxDif: r.determinismo, salidaEntreRenders: r.salidaEntreRenders });
   }
+  const x = res.cruzado, [t1, t2] = TASAS;
+  const difMag = (nombre) => Object.fromEntries(Object.keys(x.mag[t1][nombre]).map((f) => [f, x.mag[t1][nombre][f] - x.mag[t2][nombre][f]]));
+  const dC = difMag('centro'), dE = difMag('eq');
+  ok('render_cruzado_magnitud_44100_vs_48000', [dC, dE].every((d) => Object.entries(d).every(([f, v]) => +f > 5000 || Math.abs(v) <= 0.05)), { centro: red(dC), eq: red(dE) });
+  const kG = (fs) => x.mag[fs].killGraves, kM = (fs) => x.mag[fs].killMedios;
+  ok('render_cruzado_kill_dentro_del_tope', TASAS.every((fs) => kG(fs)[60] <= -45 && kG(fs)[100] <= -30 && kM(fs)[700] <= -30 && kM(fs)[1000] <= -30),
+    { graves: Object.fromEntries(TASAS.map((fs) => [fs, red(kG(fs))])), medios: Object.fromEntries(TASAS.map((fs) => [fs, red(kM(fs))])) });
+  const us = (v) => Math.round(v * 1e8) / 100;   // s → µs, 2 decimales
+  const difRet = ['centro', 'eq'].flatMap((n) => [60, 100].map((f) => Math.abs(x.retardo[t1][n][f] - x.retardo[t2][n][f])));
+  ok('render_cruzado_retardo_de_grupo_60_100', difRet.every((d) => d <= 20e-6) && TASAS.every((fs) => x.retardo[fs].centro[60] > 1e-3 && x.retardo[fs].centro[60] < 3e-3),
+    { difUs: difRet.map(us), retardoUs: Object.fromEntries(TASAS.map((fs) => [fs, Object.fromEntries(['centro', 'eq'].map((n) => [n, { 60: us(x.retardo[fs][n][60]), 100: us(x.retardo[fs][n][100]) }]))])) });
+  ok('render_cruzado_misma_tasa_identico_hasta_la_suma', x.mismaTasa <= 1e-6, { maxDif: x.mismaTasa, lpIzq: red(x.lpIzq) });
 }
 
 const fails = Object.entries(R).filter(([, v]) => (typeof v === 'object' ? !v.ok : !v));

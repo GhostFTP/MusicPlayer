@@ -599,6 +599,43 @@ console.info = () => {};   // cargarPista registra cada carga con console.info: 
   ACCue.maxPorId = { [ID_DDJ]: 4, [ID2]: 8 };
   const fuentes = (c) => c.nodos.filter((n) => n.clase === 'fuente');
   const gains = (c) => c.nodos.filter((n) => n.clase === 'gain');
+  // 1a T3: el contexto de cue arma una tira de canal por deck (cadena.js): 5 Gain (trim, 3 bandas, suma) y 11 biquad cada
+  // una. Gains del cue = cueA + cueB + cueVol + 2 × 5.
+  const GAINS_CUE = 3 + 2 * 5;
+  const { objetivosCanal } = await desde('music-client/src/djrev/motor/cadena.js');
+  const { frecuenciasCfx: frCfx } = await desde('music-client/src/djrev/motor/canal.js');
+  // El canal del cue que alimenta a cueX, por TOPOLOGÍA y validando clase y tipo (con otra topología, null y el caso
+  // falla por nombre): cueX ← hp ← lp ← suma ← 3 bandas ← … ← trim.
+  const canalCue = (c, cueX) => {
+    const entra = (n) => c.nodos.filter((x) => x.salidas.includes(n) && x.clase !== 'fuente');
+    const es = (n, clase, tipo) => (n && n.clase === clase && (!tipo || n.type === tipo) ? n : null);
+    const hp = cueX && es(entra(cueX)[0], 'biquad', 'highpass'), lp = hp && es(entra(hp)[0], 'biquad', 'lowpass'), suma = lp && es(entra(lp)[0], 'gain');
+    const bandas = suma ? entra(suma) : [];
+    let trim = bandas[0] ?? null;
+    for (let i = 0; trim && entra(trim).length && i < 12; i++) trim = entra(trim)[0];
+    const porEntrada = (tipo, hz) => bandas.find((b) => entra(b)[0]?.type === tipo && entra(b)[0]?.frequency.value === hz) ?? null;
+    if (!hp || !lp || !suma || bandas.length !== 3 || trim?.clase !== 'gain') return null;
+    return { hp, lp, suma, trim, graves: porEntrada('allpass', 2500), medios: porEntrada('lowpass', 2500), agudos: porEntrada('highpass', 2500) };
+  };
+  // cueVol = el Gain que va al destination (1-2); cueA/cueB = los Gain que entran a cueVol. cueA es el que se encendió.
+  const cuesDe = (c) => { const vol = gains(c).find((x) => x.salidas.includes(c.destination)) ?? null; const ab = vol ? gains(c).filter((x) => x.salidas.includes(vol)) : []; return { vol, ab }; };
+  const descC = (n) => (!n ? '∅' : n.clase === 'biquad' ? `${n.type}@${n.frequency.value}/${Number(n.Q.value.toFixed(4))}` : n.clase);
+  const tramoC = (n, hasta) => { const out = []; for (let x = n, i = 0; x && x !== hasta && i < 8; x = x.salidas[0], i++) out.push(descC(x)); return out.join(' → '); };
+  const firmaCue = (k) => {
+    if (!k?.trim || !k.suma) return null;
+    const [bajo, alto] = k.trim.salidas;
+    const alto2 = alto?.salidas[0];
+    return [`trim(${k.trim.salidas.length})`, tramoC(bajo, k.suma), `${tramoC(alto, null).split(' → ').slice(0, 2).join(' → ')} (${alto2?.salidas.length})`,
+      tramoC(alto2?.salidas[0], k.suma), tramoC(alto2?.salidas[1], k.suma), tramoC(k.suma, null)].join(' | ');
+  };
+  const FIRMA_CUE = (nq) => 'trim(2) | lowpass@250/-3.0103 → lowpass@250/-3.0103 → allpass@2500/0.7071 → gain | highpass@250/-3.0103 → highpass@250/-3.0103 (2)'
+    + ' | lowpass@2500/-3.0103 → lowpass@2500/-3.0103 → gain | highpass@2500/-3.0103 → highpass@2500/-3.0103 → gain'
+    + ` | gain → lowpass@${nq}/0.707 → highpass@2/0.707 → gain → gain → destination`;
+  const paramsCanal = (k) => ({ trim: k.trim.gain, graves: k.graves.gain, medios: k.medios.gain, agudos: k.agudos.gain, lp: k.lp.frequency, hp: k.hp.frequency });
+  // Los dos canales del cue (cueA = el que recibió la rampa a 1: el cue encendido es siempre el de A en estos casos).
+  const canalesCue = (c) => { const { ab } = cuesDe(c); const cA = ab.find((n) => n.gain.rampas.at(-1)?.v === 1) ?? null; const cB = ab.find((n) => n !== cA) ?? null; return { ab, A: canalCue(c, cA), B: canalCue(c, cB) }; };
+  // Cada AudioParam del canal en su valor INICIAL = el objetivo del estado con la tasa de ese contexto, sin rampas.
+  const nacioDelEstado = (k, est, tasa) => !!k && Object.entries(paramsCanal(k)).every(([n, p]) => p.value === objetivosCanal(est, tasa)[n] && p.rampas.length === 0 && p.escrituras === 1);
   // Un motor con el master creado, una pista en A sonando desde el master t = 10 (cero = 10) y la salida
   // elegida. Relojes: master en 50 (posición 40), cue en 3.
   // (e2c: `salida` = [id, nombre, opciones] de fijarSalidaCue; por defecto los auriculares, sin opciones.)
@@ -727,18 +764,22 @@ console.info = () => {};   // cargarPista registra cada carga con console.info: 
       ok('motor_cue_none_y_setSinkId', act === true && enElClic.creados === 1 && enElClic.estado === 'abriendo' && !!cc && cc !== cm
         && JSON.stringify(cc.opciones) === JSON.stringify({ sampleRate: 44100, latencyHint: 'interactive', sinkId: { type: 'none' } })
         && JSON.stringify(cc.sinks) === JSON.stringify([ID]) && antesDeRunning.estado === 'abriendo' && antesDeRunning.state === 'suspended' && antesDeRunning.gains === 0
-        && antesDeRunning.fuentes === 0 && m.cue().estado === 'lista' && gains(cc).length === 3 && fuentes(cc).length === 1, { opciones: cc?.opciones, sinks: cc?.sinks, enElClic, antesDeRunning, estado: m.cue().estado });
+        && antesDeRunning.fuentes === 0 && m.cue().estado === 'lista' && gains(cc).length === GAINS_CUE && fuentes(cc).length === 1, { opciones: cc?.opciones, sinks: cc?.sinks, enElClic, antesDeRunning, estado: m.cue().estado });
       m.cerrar();
     }
-    // Grafo del cue: fuente ─ cueA ─ cueVol ─ destination, todo en el contexto de cue, sin biquad y sin
-    // ninguna conexión con el master (PRE-fader); la fuente usa el MISMO AudioBuffer del deck.
+    // Grafo del cue (1a T3): fuente ─ [canal A del cue] ─ cueA ─ cueVol ─ destination, todo en el contexto de cue, sin
+    // ninguna conexión con el master (PRE-fader: ni vol, ni xf, ni bus); la fuente usa el MISMO AudioBuffer del deck.
+    // El camino por la primera salida de cada nodo: trim → rama de graves (LR4 + allpass) → banda → suma → lp → hp.
     const { m, cm, cc, buf } = await armar();
     {
       const f = fuentes(cc).at(-1);
-      const cadena = []; for (let x = f, i = 0; x && i < 6; x = x.salidas[0], i++) cadena.push(x);
+      const cadena = []; for (let x = f, i = 0; x && i < 14; x = x.salidas[0], i++) cadena.push(x);
       const cruzadas = [...cc.nodos.flatMap((n) => n.salidas.filter((d) => d.context !== cc)), ...cm.nodos.flatMap((n) => n.salidas.filter((d) => d.context !== cm))];
-      ok('motor_cue_pre_fader', !!f && cadena.map((x) => x.clase).join(' → ') === 'fuente → gain → gain → destination' && cadena.every((x) => x.context === cc)
-        && cadena[3] === cc.destination && cc.nodos.every((n) => n.clase !== 'biquad') && cruzadas.length === 0 && gains(cc).length === 3,
+      const { vol: cv, ab } = cuesDe(cc);
+      ok('motor_cue_pre_fader', !!f && cadena.map((x) => x.clase).join(' → ') === 'fuente → gain → biquad → biquad → biquad → gain → gain → biquad → biquad → gain → gain → destination'
+        && cadena.every((x) => x.context === cc) && cadena[11] === cc.destination && cadena[10] === cv && ab.includes(cadena[9])
+        && cadena[7]?.type === 'lowpass' && cadena[8]?.type === 'highpass' && cc.nodos.filter((n) => n.clase === 'biquad').length === 22
+        && cruzadas.length === 0 && gains(cc).length === GAINS_CUE,
       { cadena: cadena.map((x) => `${x.clase}@${x.context === cc ? 'cue' : 'master'}`), cruzadas: cruzadas.length });
       ok('motor_cue_mismo_buffer', !!f && f.buffer === buf && fuentes(cm).at(-1).buffer === buf, {});
       // start(when, offset) = planCue con los relojes falsos: K por getOutputTimestamp.
@@ -770,8 +811,8 @@ console.info = () => {};   // cargarPista registra cada carga con console.info: 
       cc.currentTime = 4;
       const r = [m.fijarVolumenCue(0.8), m.fijarVolumenCue(NaN), m.fijarVolumenCue('1'), m.fijarVolumenCue(2)];
       const rampas = cueVol.gain.rampas.slice(-2);
-      ok('motor_cue_volumen_v2', ini.v === 0.25 && ini.escr === 1 && JSON.stringify(r) === JSON.stringify([true, false, false, true]) && cerca(rampas[0].v, 0.64) && rampas[0].t === 4
-        && rampas[0].tau === TAU && rampas[1].v === 1 && m.cue().volumen === 1, { ini, r, rampas });
+      ok('motor_cue_volumen_v2', ini.v === 0.25 && ini.escr === 1 && JSON.stringify(r) === JSON.stringify([true, false, false, true]) && cerca(rampas[0]?.v, 0.64) && rampas[0]?.t === 4
+        && rampas[0]?.tau === TAU && rampas[1]?.v === 1 && m.cue().volumen === 1, { ini, r, rampas });
       m.fijarVolumenCue(0.5);
     }
     // Apagar: rampa a 0 con TAU y stop(currentTime + 6·TAU); volver a activar: rampa a 1 y fuente nueva
@@ -785,8 +826,8 @@ console.info = () => {};   // cargarPista registra cada carga con console.info: 
       const tras = { n: fuentes(cc).length, paradas: [...fAntes.paradas] };
       const r2 = m.fijarCue('A', true);
       const rOn = cueA.gain.rampas.at(-1);
-      ok('motor_cue_apagar_rampa_y_stop', r && rOff.v === 0 && rOff.t === 7 && rOff.tau === TAU && tras.n === n0 && tras.paradas.length === 1 && cerca(tras.paradas[0], 7 + 6 * TAU)
-        && m.cue().activo.A === true && r2 && rOn.v === 1 && rOn.tau === TAU && fuentes(cc).length === n0 + 1 && fAntes.paradas.length === 2 && fAntes.paradas[1] === undefined && fAntes.desconexiones >= 1,
+      ok('motor_cue_apagar_rampa_y_stop', r && rOff?.v === 0 && rOff.t === 7 && rOff.tau === TAU && tras.n === n0 && tras.paradas.length === 1 && cerca(tras.paradas[0], 7 + 6 * TAU)
+        && m.cue().activo.A === true && r2 && rOn?.v === 1 && rOn.tau === TAU && fuentes(cc).length === n0 + 1 && fAntes.paradas.length === 2 && fAntes.paradas[1] === undefined && fAntes.desconexiones >= 1,
       { rOff, tras, rOn, paradas: fAntes.paradas });
     }
     // Resincroniza (una fuente nueva por evento) en play, seek, «Al inicio», activar, desfase, cambio de
@@ -836,7 +877,8 @@ console.info = () => {};   // cargarPista registra cada carga con console.info: 
     // Los nodos del cue no reciben escrituras de .value después de crearlos.
     {
       const ps = gains(cc).map((g) => g.gain.escrituras);
-      ok('motor_cue_sin_escrituras_value_tras_crear', ps.length === 3 && ps.every((x) => x === 1), { ps });
+      const bq = cc.nodos.filter((n) => n.clase === 'biquad').flatMap((n) => [n.frequency.escrituras, n.Q.escrituras]);
+      ok('motor_cue_sin_escrituras_value_tras_crear', ps.length === GAINS_CUE && ps.every((x) => x === 1) && bq.length === 44 && bq.every((x) => x === 1), { ps, bq });
     }
     // Cerrar: los DOS contextos cerrados, sin oyentes en el de cue.
     {
@@ -853,6 +895,106 @@ console.info = () => {};   // cargarPista registra cada carga con console.info: 
       const ovol = gains(occ).find((x) => x.salidas[0] === occ.destination);
       ok('motor_cue_volumen_guardado_es_el_inicial', cerca(ovol.gain.value, 0.36, 1e-12) && ovol.gain.escrituras === 1 && ovol.gain.rampas.length === 0, { v: ovol.gain.value });
       otro.m.cerrar();
+    }
+    // ── 1a T3: la tira de canal replicada en el cue ──
+    // Topología: por lado, la misma firma del master (con el Nyquist del contexto de CUE) entre la fuente y cueX; la fuente
+    // de A entra al trim del canal que alimenta a cueA; el de B es otro canal.
+    {
+      const x = await armar();
+      const k = canalesCue(x.cc), nq = x.cc.sampleRate / 2, f = fuentes(x.cc).at(-1);
+      ok('motor_cue_canal_topologia', k.ab.length === 2 && !!k.A && !!k.B && k.A.trim !== k.B.trim && firmaCue(k.A) === FIRMA_CUE(nq) && firmaCue(k.B) === FIRMA_CUE(nq)
+        && f?.salidas.length === 1 && f.salidas[0] === k.A.trim, { A: firmaCue(k.A), B: firmaCue(k.B), nq });
+      x.m.cerrar();
+    }
+    // Un solo estado: cada setter de la tira lleva SU AudioParam del cue con rampaCue (reloj del CUE, TAU, objetivo con la tasa
+    // del cue) y ninguno más; con el cue de A APAGADO sigue llevándolo; fijarFiltro mueve los dos canales del cue. Cero .value.
+    {
+      const x = await armar();
+      const k = canalesCue(x.cc);
+      const todos = k.A && k.B ? ['A', 'B'].flatMap((l) => Object.entries(paramsCanal(k[l])).map(([n, p]) => [`${l}.${n}`, p])) : [];
+      const escr0 = todos.map(([, p]) => p.escrituras), r0 = todos.map(([, p]) => p.rampas.length);
+      const ult = (p) => p.rampas.at(-1);
+      const tc = x.cc.sampleRate;
+      x.cc.currentTime = 5.5; x.cm.currentTime = 60;
+      const rs = [x.m.fijarTrim('A', 0), x.m.fijarEq('B', 'medios', 0), x.m.fijarFiltroCanal('B', 0.1)];
+      const tocados = todos.filter(([, p], i) => p.rampas.length > r0[i]).map(([n]) => n).sort();
+      const est1 = x.m.mezcla().canal;
+      const conReloj = tocados.length > 0 && tocados.every((n) => { const [l, q] = n.split('.'); const r = ult(paramsCanal(k[l])[q]); return r?.t === 5.5 && r.tau === TAU && r.v === objetivosCanal(est1[l], tc)[q]; });
+      x.m.fijarCue('A', false);
+      const g0 = k.A ? k.A.graves.gain.rampas.length : -1;
+      x.cc.currentTime = 6;
+      x.m.fijarEq('A', 'graves', 0); x.m.fijarFiltro(0.6);
+      const est2 = x.m.mezcla().canal;
+      const apagado = !!k.A && k.A.graves.gain.rampas.length === g0 + 1 && ult(k.A.graves.gain)?.v === 0 && ult(k.A.graves.gain)?.t === 6
+        && ['A', 'B'].every((l) => ['lp', 'hp'].every((q) => ult(paramsCanal(k[l])[q])?.v === objetivosCanal(est2[l], tc)[q] && ult(paramsCanal(k[l])[q])?.t === 6));
+      ok('motor_cue_canal_sigue_setters', rs.every(Boolean) && JSON.stringify(tocados) === JSON.stringify(['A.trim', 'B.hp', 'B.lp', 'B.medios']) && conReloj && apagado
+        && todos.every(([, p], i) => p.escrituras === escr0[i]), { tocados, conReloj, apagado });
+      x.m.cerrar();
+    }
+    // Creado TARDE: con trim, EQ y filtro movidos antes de abrir el cue, su canal nace con esos valores (los del estado, con la
+    // tasa del cue): sin rampas desde el centro, una sola escritura de .value por AudioParam.
+    {
+      const x = await armar({ activar: false });
+      x.m.fijarTrim('A', 0.2); x.m.fijarEq('B', 'agudos', 0); x.m.fijarFiltroCanal('A', 0.1); x.m.fijarEq('A', 'medios', 0.8);
+      x.m.fijarCue('A', true); await listo();
+      const yc = x.m.contextoCue();
+      const k = yc ? canalesCue(yc) : {};
+      const est = x.m.mezcla().canal;
+      ok('motor_cue_canal_creado_tarde', !!yc && nacioDelEstado(k.A, est.A, yc.sampleRate) && nacioDelEstado(k.B, est.B, yc.sampleRate)
+        && k.A.trim.gain.value !== 1 && k.B.agudos.gain.value === 0 && k.A.lp.frequency.value < yc.sampleRate / 2,
+      { trimA: k.A?.trim.gain.value, lpA: k.A?.lp.frequency.value, agudosB: k.B?.agudos.gain.value });
+      x.m.cerrar();
+    }
+    // Tasa PROPIA: master a 48 000 y cue a 44 100. Al centro, el lowpass de cada uno en SU Nyquist (24 000 y 22 050, exactos);
+    // movido, cada objetivo con su tasa; de vuelta al centro, exactos otra vez.
+    {
+      const x = await armar({ opciones: { sampleRate: 48000 } });
+      const k = canalesCue(x.cc);
+      const lpM = x.cm.nodos.filter((n) => n.clase === 'biquad' && n.type === 'lowpass' && n.Q.value === 0.707);
+      const ini = { master: lpM.map((n) => n.frequency.value), cue: [k.A?.lp.frequency.value, k.B?.lp.frequency.value] };
+      x.m.fijarFiltroCanal('A', 0.2);
+      const movido = { master: lpM.map((n) => n.frequency.rampas.at(-1)?.v ?? null), cue: k.A?.lp.frequency.rampas.at(-1)?.v };
+      x.m.fijarFiltroCanal('A', 0.5);
+      const vuelta = { master: lpM.map((n) => n.frequency.rampas.at(-1)?.v ?? n.frequency.value), cue: k.A?.lp.frequency.rampas.at(-1)?.v };
+      ok('motor_cue_tasa_propia', x.cm.sampleRate === 48000 && x.cc.sampleRate === 44100 && lpM.length === 2 && ini.master.every((v) => v === 24000) && ini.cue.every((v) => v === 22050)
+        && movido.master.includes(frCfx(0.2, 48000).lp) && movido.cue === frCfx(0.2, 44100).lp && movido.cue !== frCfx(0.2, 48000).lp
+        && vuelta.master.every((v) => v === 24000) && vuelta.cue === 22050, { ini, movido, vuelta });
+      x.m.cerrar();
+    }
+    // Destruir y reabrir: con el cue cerrado los setters sólo guardan (el contexto viejo no recibe nada); al reabrir, el canal
+    // nuevo nace del estado.
+    {
+      const x = await armar();
+      const viejo = x.cc;
+      const rampasDe = (c) => c.nodos.reduce((t, n) => t + (n.gain?.rampas.length ?? 0) + (n.frequency?.rampas.length ?? 0), 0);
+      await x.m.fijarSalidaCue(null);
+      const c0 = rampasDe(viejo);
+      let lanzo = null, rs = [];
+      try { rs = [x.m.fijarTrim('B', 0.9), x.m.fijarEq('A', 'graves', 0), x.m.fijarFiltroCanal('A', 0.8)]; } catch (e) { lanzo = String(e); }
+      const quieto = rampasDe(viejo) === c0;
+      await x.m.fijarSalidaCue(ID, NOMBRE); x.m.fijarCue('A', true); await listo();
+      const yc = x.m.contextoCue();
+      const k = yc ? canalesCue(yc) : {};
+      const est = x.m.mezcla().canal;
+      ok('motor_cue_reabrir_arma_desde_el_estado', lanzo === null && rs.every(Boolean) && quieto && viejo.state === 'closed' && !!yc && yc !== viejo
+        && nacioDelEstado(k.A, est.A, yc.sampleRate) && nacioDelEstado(k.B, est.B, yc.sampleRate) && k.A.graves.gain.value === 0, { lanzo, quieto });
+      x.m.cerrar();
+    }
+    // Setters mientras el cue está 'abriendo' (setSinkId pendiente, sin nodos): no lanzan, no crean nada; al quedar 'lista'
+    // el canal nace con lo último del estado.
+    {
+      const x = await armar({ modo: { tipo: 'pendiente' }, activar: false });
+      x.m.fijarCue('A', true);
+      const xc = x.m.contextoCue();
+      let lanzo = null, rs = [];
+      try { rs = [x.m.fijarTrim('A', 0.3), x.m.fijarEq('B', 'graves', 0), x.m.fijarFiltroCanal('B', 0.7), x.m.fijarFiltro(-0.4)]; } catch (e) { lanzo = String(e); }
+      const enAbriendo = { estado: x.m.cue().estado, gains: xc ? gains(xc).length : null };
+      xc?.pendientes[0]?.resolver(); await listo();
+      const k = xc ? canalesCue(xc) : {};
+      const est = x.m.mezcla().canal;
+      ok('motor_cue_setters_en_abriendo', lanzo === null && rs.every(Boolean) && enAbriendo.estado === 'abriendo' && enAbriendo.gains === 0 && x.m.cue().estado === 'lista'
+        && nacioDelEstado(k.A, est.A, xc.sampleRate) && nacioDelEstado(k.B, est.B, xc.sampleRate) && est.A.cfx === 0.3 && est.B.cfx === 0.3, { lanzo, enAbriendo });
+      x.m.cerrar();
     }
     // setSinkId que rechaza (NotFoundError): estado 'error', aviso exacto, contexto de cue cerrado, y el
     // master igual (estado, nodos, mezcla, deck sonando).
@@ -901,7 +1043,7 @@ console.info = () => {};   // cargarPista registra cada carga con console.info: 
       await listo();
       const r2 = await p2;
       ok('motor_cue_dos_setSinkId_gana_el_ultimo', creados.length - n0 === 1 && JSON.stringify(sinks) === JSON.stringify([ID, ID2]) && trasPrimero.estado === 'abriendo' && trasPrimero.gains === 0
-        && r2.ok === true && x.m.cue().estado === 'lista' && x.m.cue().salida === ID2 && gains(xc).length === 3 && fuentes(xc).length === 1, { sinks, trasPrimero, r2, e: x.m.cue() });
+        && r2.ok === true && x.m.cue().estado === 'lista' && x.m.cue().salida === ID2 && gains(xc).length === GAINS_CUE && fuentes(xc).length === 1, { sinks, trasPrimero, r2, e: x.m.cue() });
       x.m.cerrar();
     }
     // cerrar() con un setSinkId pendiente: el contexto de cue se cierra y no queda ningún rechazo sin atrapar.
@@ -1053,7 +1195,7 @@ console.info = () => {};   // cargarPista registra cada carga con console.info: 
         x.m.cerrar();
       }
       ok('motor_cue_canales_por_defecto_igual', res.every((r) => r.canales === '1-2' && r.estado === 'lista' && r.escr === 0 && r.cuenta === 2 && r.interp === 'speakers'
-        && r.volA === 'destination' && r.aDestino === 'gain' && r.clases === 'destination,fuente,gain'), { res });
+        && r.volA === 'destination' && r.aDestino === 'gain' && r.clases === 'biquad,destination,fuente,gain'), { res });
     }
     // `opciones` inválidas → 'valor-invalido' y no cambia nada (ni canales, ni setSinkId, ni el destination).
     {
@@ -1224,11 +1366,11 @@ console.info = () => {};   // cargarPista registra cada carga con console.info: 
       const e = m.cue();
       const g = cc ? gains(cc) : [];
       const vol = g.find((n) => n.salidas.includes(cc?.destination));
-      const AB = g.filter((n) => n !== vol);
+      const AB = g.filter((n) => vol && n.salidas.includes(vol));
       ok('motor_cue_abrir_crea_contexto', r.ok === true && enLaLlamada.creados === 2 && enLaLlamada.estado === 'abriendo' && !!cc && cc !== cm
         && JSON.stringify(cc.opciones) === JSON.stringify({ sampleRate: 44100, latencyHint: 'interactive', sinkId: { type: 'none' } })
         && JSON.stringify(cc.sinks) === JSON.stringify([ID]) && cc.state === 'running' && m.contextoCue() === cc && e.estado === 'lista' && e.salida === ID && e.nombre === NOMBRE
-        && e.canales === '1-2' && e.activo.A === false && e.activo.B === false && e.aviso === null && fuentes(cc).length === 0 && g.length === 3 && !!vol
+        && e.canales === '1-2' && e.activo.A === false && e.activo.B === false && e.aviso === null && fuentes(cc).length === 0 && g.length === GAINS_CUE && !!vol
         && AB.length === 2 && AB.every((n) => n.gain.value === 0 && n.gain.rampas.length === 0) && cm.sinks.length === 0,
       { r, enLaLlamada, sinks: cc?.sinks, e, fuentes: cc ? fuentes(cc).length : null, gains: g.length, AB: AB.map((n) => [n.gain.value, n.gain.rampas.length]) });
       m.cerrar();

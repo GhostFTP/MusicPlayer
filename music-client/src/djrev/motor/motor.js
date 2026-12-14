@@ -38,11 +38,16 @@
 //
 // CUE A AUDÍFONOS (sub-paso e2). Un SEGUNDO AudioContext, sólo para los audífonos; el master no cambia
 // (sigue en la salida predeterminada y NUNCA se le llama setSinkId):
-//   deck A: fuenteCueA ─ cueA (Gain 0|1) ─┐
-//                                          ├─ cueVol (Gain v², volumenCue) ─ destination (audífonos)
-//   deck B: fuenteCueB ─ cueB (Gain 0|1) ─┘
-//   · PRE-fader: el cue no pasa por vol, xf ni el filtro, y no se conecta a ningún nodo del master.
+//   deck A: fuenteCueA ─ [canal A del cue] ─ cueA (Gain 0|1) ─┐
+//                                                              ├─ cueVol (Gain v², volumenCue) ─ destination (audífonos)
+//   deck B: fuenteCueB ─ [canal B del cue] ─ cueB (Gain 0|1) ─┘
+//   · PRE-fader: el cue no pasa por vol, xf ni bus, y no se conecta a ningún nodo del master.
 //     fuenteCue.buffer es el MISMO AudioBuffer del deck (decodificado una vez, con el master).
+//   · [canal del cue] (DJ-V2 1a T3): la MISMA cadena del master (armarCanal: trim, aislador, CFX), armada en el
+//     contexto de cue con SU tasa (cue.ctx.sampleRate, que puede no ser la del master). Un solo estado (mezcla.canal):
+//     los setters de la tira llevan con rampa el canal del master y el del cue (también con el cue apagado, si sus
+//     nodos existen); el canal del cue nace con los valores del estado al crear los nodos. El retardo de fase del
+//     aislador es el mismo en los dos caminos: planCue, K y el desfase no se compensan.
 //   · PEREZOSO: se crea al activar el primer cue (fijarCue, dentro de un clic) con sinkId { type: 'none' }
 //     (no abre ningún dispositivo), después setSinkId(id) y se espera 'running' (tope ESPERA_CUE_MS).
 //     Desde e3a también al ELEGIR la salida con fijarSalidaCue(id, nombre, { abrir: true }) (el «Usar» de
@@ -231,7 +236,7 @@ export function crearMotor({ sampleRate = TASA_DJ, latencyHint = 'interactive', 
   // Estado del cue (ver la cabecera). `gen` crece con cada apertura/setSinkId y con cada cierre o fallo:
   // un resultado de setSinkId que llega con otra generación es viejo y se descarta (gana el último).
   const cue = {
-    ctx: null, nodos: null,              // nodos = { A: Gain, B: Gain, vol: Gain } con el contexto en 'running'
+    ctx: null, nodos: null,              // nodos = { A: Gain, B: Gain, vol: Gain, canal: { A, B } } con el contexto en 'running'
     salida: null, nombre: '', pedido: null,   // pedido = el id del último setSinkId
     estado: 'sin-salida', aviso: null,
     activo: { A: false, B: false },
@@ -250,12 +255,17 @@ export function crearMotor({ sampleRate = TASA_DJ, latencyHint = 'interactive', 
   // La tasa con la que se calculan las frecuencias del CFX: la del contexto si existe (la REAL); si todavía no hay, la
   // pedida, y si se pidió la nativa, TASA_DJ (sólo para mezcla(): al crear el contexto se recalcula desde las posiciones).
   const tasa = () => ctx?.sampleRate ?? sampleRate ?? TASA_DJ;
-  // Lleva un canal a sus objetivos con rampas: sólo los AudioParam de `claves` (trim, graves, medios, agudos, lp, hp).
+  // Lleva un canal a sus objetivos con rampas: sólo los AudioParam de `claves` (trim, graves, medios, agudos, lp, hp). En
+  // el master si está vivo y, desde 1a T3, en el cue si tiene nodos (encendido o apagado), cada uno con la tasa y el
+  // reloj de SU contexto. Sin ninguno de los dos, nada: el valor ya quedó en mezcla.canal.
   function rampaCanal(lado, claves) {
-    const v = objetivosCanal(mezcla.canal[lado], ctx.sampleRate);
-    const n = nodos[lado].canal;
-    const param = { trim: n.trim.gain, graves: n.bandas.graves.gain, medios: n.bandas.medios.gain, agudos: n.bandas.agudos.gain, lp: n.lp.frequency, hp: n.hp.frequency };
-    for (const k of claves) rampa(param[k], v[k]);
+    const llevar = (n, tasaCtx, fn) => {
+      const v = objetivosCanal(mezcla.canal[lado], tasaCtx);
+      const param = { trim: n.trim.gain, graves: n.bandas.graves.gain, medios: n.bandas.medios.gain, agudos: n.bandas.agudos.gain, lp: n.lp.frequency, hp: n.hp.frequency };
+      for (const k of claves) fn(param[k], v[k]);
+    };
+    if (vivo()) llevar(nodos[lado].canal, ctx.sampleRate, rampa);
+    if (cue.nodos && cue.ctx) llevar(cue.nodos.canal[lado], cue.ctx.sampleRate, rampaCue);
   }
 
   // Con el contexto vivo, una rampa hacia `v`; sin contexto (o cerrado), nada: el valor ya quedó
@@ -301,7 +311,7 @@ export function crearMotor({ sampleRate = TASA_DJ, latencyHint = 'interactive', 
     try {
       const f = cc.createBufferSource();
       f.buffer = r.buffer;
-      f.connect(cue.nodos[lado]);
+      f.connect(cue.nodos.canal[lado].entrada);
       f.onended = () => {
         if (cue.fuentes[lado] !== f) return;
         cue.fuentes[lado] = null;
@@ -476,7 +486,11 @@ export function crearMotor({ sampleRate = TASA_DJ, latencyHint = 'interactive', 
       const A = ganancia(0), B = ganancia(0);
       A.connect(vol);
       B.connect(vol);
-      cue.nodos = { A, B, vol };
+      // 1a T3: la tira de canal de cada deck, con los valores del estado y la tasa de ESTE contexto, antes de cueA/cueB.
+      const canal = { A: armarCanal(c, mezcla.canal.A), B: armarCanal(c, mezcla.canal.B) };
+      canal.A.salida.connect(A);
+      canal.B.salida.connect(B);
+      cue.nodos = { A, B, vol, canal };
     }
     if (!cue.etapa || cue.etapa.canales !== cue.canales) {
       desmontarSalidaCue(c);
@@ -562,7 +576,7 @@ export function crearMotor({ sampleRate = TASA_DJ, latencyHint = 'interactive', 
       mezcla.filtro = recortar(f, -1, 1);
       for (const lado of ['A', 'B']) {
         mezcla.canal[lado].cfx = (mezcla.filtro + 1) / 2;
-        if (vivo()) rampaCanal(lado, ['lp', 'hp']);
+        rampaCanal(lado, ['lp', 'hp']);
       }
       avisar();
       return true;
@@ -572,7 +586,7 @@ export function crearMotor({ sampleRate = TASA_DJ, latencyHint = 'interactive', 
     fijarTrim(lado, v) {
       if (!(lado in decks) || !finito(v)) return false;
       mezcla.canal[lado].trim = recortar(v, 0, 1);
-      if (vivo()) rampaCanal(lado, ['trim']);
+      rampaCanal(lado, ['trim']);
       avisar();
       return true;
     },
@@ -580,7 +594,7 @@ export function crearMotor({ sampleRate = TASA_DJ, latencyHint = 'interactive', 
     fijarEq(lado, banda, v) {
       if (!(lado in decks) || !BANDAS.includes(banda) || !finito(v)) return false;
       mezcla.canal[lado][banda] = recortar(v, 0, 1);
-      if (vivo()) rampaCanal(lado, [banda]);
+      rampaCanal(lado, [banda]);
       avisar();
       return true;
     },
@@ -588,7 +602,7 @@ export function crearMotor({ sampleRate = TASA_DJ, latencyHint = 'interactive', 
     fijarFiltroCanal(lado, v) {
       if (!(lado in decks) || !finito(v)) return false;
       mezcla.canal[lado].cfx = recortar(v, 0, 1);
-      if (vivo()) rampaCanal(lado, ['lp', 'hp']);
+      rampaCanal(lado, ['lp', 'hp']);
       avisar();
       return true;
     },
