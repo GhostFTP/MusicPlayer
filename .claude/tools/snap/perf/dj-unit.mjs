@@ -2649,6 +2649,128 @@ const motorFalso = (log = []) => ({
   ok('canal_puro_sin_imports_ni_navegador', vistos.length === 0, { vistos });
 }
 
+// DJ-V2 1a T4a: lo PURO de una perilla (djrev/perilla.js): angulo, teclado, arrastre y texto accesible, mas textoFiltro
+// (el texto del Filtro de la Mezcla, que salio de ConsolaDj.jsx SIN cambiar su salida). Se importa aca (y no arriba) para
+// no correr las lineas que cita dj-lab.
+{
+  const { ANGULO_MAX, PASO_FINO, PASO_GRUESO, PX_RANGO, FACTOR_FINO, anguloPerilla, valorTrasTeclado, valorTrasArrastre, textoFiltro, textoPerilla } =
+    await desde('music-client/src/djrev/perilla.js');
+  const { gananciaBanda } = await desde('music-client/src/djrev/motor/canal.js');
+  const INVALIDOS = [NaN, undefined, null, '0.3', Infinity, -Infinity, {}];
+  const CENTROS = [0.5, 0.48, 0.52, 0.49, 0.51, 8192 / 16383];
+  const cerca = (a, b) => typeof a === 'number' && Math.abs(a - b) < 1e-12;
+
+  ok('perilla_constantes', ANGULO_MAX === 135 && PASO_FINO === 0.01 && PASO_GRUESO === 0.1 && PX_RANGO === 200 && FACTOR_FINO === 0.1,
+    { ANGULO_MAX, PASO_FINO, PASO_GRUESO, PX_RANGO, FACTOR_FINO });
+
+  // -- Angulo: -135 a la izquierda, +135 a la derecha, 0 al centro; recorta y lo invalido va al centro --
+  const ang = { a0: anguloPerilla(0), a1: anguloPerilla(1), a5: anguloPerilla(0.5), a25: anguloPerilla(0.25), a75: anguloPerilla(0.75) };
+  ok('perilla_angulo_extremos_y_centro', ang.a0 === -135 && ang.a1 === 135 && ang.a5 === 0, ang);
+  ok('perilla_angulo_lineal_y_con_signo', ang.a25 === -67.5 && ang.a75 === 67.5, ang);
+  let angMono = true;
+  for (let i = 1; i <= 1000; i++) if (!(anguloPerilla(i / 1000) > anguloPerilla((i - 1) / 1000))) angMono = false;
+  ok('perilla_angulo_monotono', angMono);
+  ok('perilla_angulo_recorte_e_invalidos', anguloPerilla(-3) === -135 && anguloPerilla(7) === 135 && INVALIDOS.every((v) => anguloPerilla(v) === 0),
+    { inv: INVALIDOS.map(anguloPerilla) });
+
+  // -- Teclado --
+  const tk = (v, t, s) => valorTrasTeclado(v, t, s);
+  const flechas = { up: tk(0.5, 'ArrowUp'), right: tk(0.5, 'ArrowRight'), down: tk(0.5, 'ArrowDown'), left: tk(0.5, 'ArrowLeft') };
+  ok('perilla_teclado_flechas_un_centesimo', flechas.up === 0.51 && flechas.right === 0.51 && flechas.down === 0.49 && flechas.left === 0.49, flechas);
+  const gruesos = { sUp: tk(0.5, 'ArrowUp', true), sRight: tk(0.5, 'ArrowRight', true), sDown: tk(0.5, 'ArrowDown', true), sLeft: tk(0.5, 'ArrowLeft', true),
+    pgUp: tk(0.5, 'PageUp'), pgDown: tk(0.5, 'PageDown'), sPgUp: tk(0.5, 'PageUp', true) };
+  ok('perilla_teclado_shift_y_repag_un_decimo', gruesos.sUp === 0.6 && gruesos.sRight === 0.6 && gruesos.sDown === 0.4 && gruesos.sLeft === 0.4
+    && gruesos.pgUp === 0.6 && gruesos.pgDown === 0.4 && gruesos.sPgUp === 0.6, gruesos);
+  const ini = { home: tk(0.7, 'Home'), end: tk(0.2, 'End'), homeInv: tk(NaN, 'Home'), endShift: tk(0.2, 'End', true) };
+  ok('perilla_teclado_inicio_y_fin', ini.home === 0 && ini.end === 1 && ini.homeInv === 0 && ini.endShift === 1, ini);
+  const nulos = [' ', 'Spacebar', 'Enter', 'Tab', 'a', 'Escape', undefined].map((t) => [tk(0.5, t), tk(0.5, t, true)]).flat();
+  ok('perilla_teclado_espacio_y_enter_no_hacen_nada', nulos.every((x) => x === null), { nulos });
+  const rec = { arriba: tk(0.995, 'ArrowUp'), tope: tk(1, 'ArrowUp'), abajo: tk(0.05, 'PageDown'), piso: tk(0, 'ArrowDown'), fuera: tk(7, 'ArrowDown'), fueraB: tk(-3, 'ArrowUp') };
+  ok('perilla_teclado_recorta_0_a_1', rec.arriba === 1 && rec.tope === 1 && rec.abajo === 0 && rec.piso === 0 && rec.fuera === 0.99 && rec.fueraB === 0.01, rec);
+  ok('perilla_teclado_invalido_desde_el_centro', INVALIDOS.every((v) => tk(v, 'ArrowUp') === 0.51 && tk(v, 'PageDown') === 0.4));
+  let diez = 0; for (let i = 0; i < 10; i++) diez = tk(diez, 'ArrowUp');
+  let cien = 0; for (let i = 0; i < 100; i++) cien = tk(cien, 'ArrowUp');
+  ok('perilla_teclado_pasos_sin_ruido_de_coma_flotante', diez === 0.1 && cien === 1 && tk(0.07, 'ArrowUp') === 0.08, { diez, cien });
+
+  // -- Arrastre vertical: 200 px el rango entero; hacia ARRIBA (dy negativo) sube; fino x0,1 --
+  const ar = (v0, dy, f) => valorTrasArrastre(v0, dy, f);
+  const dir = { arriba: ar(0.5, -20), abajo: ar(0.5, 20), todoArriba: ar(0, -200), todoAbajo: ar(1, 200), mitad: ar(0, -100), quieto: ar(0.3, 0) };
+  ok('perilla_arrastre_hacia_arriba_sube', dir.arriba === 0.6 && dir.abajo === 0.4 && dir.arriba > 0.5 && dir.abajo < 0.5, dir);
+  ok('perilla_arrastre_200px_todo_el_rango', dir.todoArriba === 1 && dir.todoAbajo === 0 && dir.mitad === 0.5 && dir.quieto === 0.3, dir);
+  const fino = { f20: ar(0.5, -20, true), f200: ar(0.5, -200, true), fAbajo: ar(0.5, 100, true), noBool: ar(0.5, -20, 1) };
+  ok('perilla_arrastre_fino_por_un_decimo', fino.f20 === 0.51 && fino.f200 === 0.6 && fino.fAbajo === 0.45 && fino.noBool === 0.6, fino);
+  const arRec = { sobre: ar(0.9, -100), bajo: ar(0.1, 100), fuera: ar(7, 20) };
+  ok('perilla_arrastre_recorta_0_a_1', arRec.sobre === 1 && arRec.bajo === 0 && arRec.fuera === 0.9, arRec);
+  ok('perilla_arrastre_invalidos', INVALIDOS.every((v) => ar(v, -20) === 0.6) && INVALIDOS.every((dy) => ar(0.3, dy) === 0.3),
+    { v0: INVALIDOS.map((v) => ar(v, -20)), dy: INVALIDOS.map((dy) => ar(0.3, dy)) });
+
+  // -- Textos (con las curvas de canal.js) --
+  const tp = (t, l, v, sr) => textoPerilla(t, l, v, sr);
+  const trim = { t0: tp('trim', 'A', 0), t1: tp('trim', 'B', 1), t5: tp('trim', 'A', 0.5), t36: tp('trim', 'A', 0.36), t24: tp('trim', 'B', 0.24) };
+  ok('perilla_texto_trim', trim.t0 === 'Trim A −12,0 dB' && trim.t1 === 'Trim B +6,0 dB' && trim.t5 === 'Trim A 0,0 dB' && trim.t36 === 'Trim A −3,0 dB'
+    && trim.t24 === 'Trim B −6,0 dB', trim);
+  const bandas = { kill: tp('graves', 'B', 0), plano: tp('graves', 'B', 0.5), mas: tp('graves', 'B', 0.712), max: tp('medios', 'A', 1), menos: tp('agudos', 'A', 0.24), menos26: tp('agudos', 'A', 0.26) };
+  ok('perilla_texto_bandas', bandas.kill === 'Graves B: kill' && bandas.plano === 'Graves B: plano' && bandas.mas === 'Graves B: +2,4 dB'
+    && bandas.max === 'Medios A: +6,0 dB' && bandas.menos === 'Agudos A: −12,0 dB' && bandas.menos26 === 'Agudos A: −10,7 dB', bandas);
+  const zm = CENTROS.map((v) => [tp('graves', 'A', v), tp('medios', 'B', v), tp('agudos', 'A', v), tp('filtro', 'B', v, 44100), tp('trim', 'A', v)]);
+  ok('perilla_texto_zona_muerta_plano', zm.every(([g, m, a, f, t]) => g === 'Graves A: plano' && m === 'Medios B: plano' && a === 'Agudos A: plano'
+    && f === 'Filtro B: plano' && t === 'Trim A 0,0 dB'), { zm });
+  // El texto dice lo que hace el grafo: «kill» SOLO cuando la ganancia es 0 exacto y «plano» SOLO cuando es 1 exacto.
+  let fiel = true;
+  for (let i = 0; i <= 1000; i++) {
+    const v = i / 1000, g = gananciaBanda(v), t = tp('graves', 'A', v);
+    if ((g === 0) !== (t === 'Graves A: kill') || (g === 1) !== (t === 'Graves A: plano')) fiel = false;
+  }
+  ok('perilla_texto_kill_y_plano_fieles_a_la_curva', fiel);
+  const fil = {};
+  for (const sr of [44100, 48000]) {
+    fil[sr] = { bajo: tp('filtro', 'A', 0.25, sr), alto: tp('filtro', 'B', 0.75, sr), cerrado: tp('filtro', 'A', 0, sr), abierto: tp('filtro', 'A', 1, sr),
+      borde: tp('filtro', 'A', 0.479, sr) };
+  }
+  ok('perilla_texto_filtro_44100_y_48000', fil[44100].bajo === 'Filtro A: paso bajo 1,3 kHz' && fil[48000].bajo === 'Filtro A: paso bajo 1,4 kHz'
+    && fil[44100].alto === 'Filtro B: paso alto 129 Hz' && fil[48000].alto === 'Filtro B: paso alto 129 Hz'
+    && fil[44100].cerrado === 'Filtro A: paso bajo 60 Hz' && fil[48000].cerrado === 'Filtro A: paso bajo 60 Hz'
+    && fil[44100].abierto === 'Filtro A: paso alto 12 kHz' && fil[48000].abierto === 'Filtro A: paso alto 12 kHz'
+    && fil[44100].borde === 'Filtro A: paso bajo 21,8 kHz' && fil[48000].borde === 'Filtro A: paso bajo 23,7 kHz', fil);
+  const inv = INVALIDOS.map((v) => [tp('trim', 'A', v), tp('graves', 'A', v), tp('filtro', 'A', v, 48000)]);
+  ok('perilla_texto_invalido_al_centro', inv.every(([t, g, f]) => t === 'Trim A 0,0 dB' && g === 'Graves A: plano' && f === 'Filtro A: plano'), { inv });
+  const lanza = (fn) => { try { fn(); return 'no lanzo'; } catch (e) { return e instanceof RangeError ? 'RangeError' : String(e); } };
+  const errores = { tipo: lanza(() => tp('volumen', 'A', 0.5)), proto: lanza(() => tp('toString', 'A', 0.5)), lado: lanza(() => tp('trim', 'C', 0.5)),
+    tasa: lanza(() => tp('filtro', 'A', 0.5)), tasaMala: lanza(() => tp('filtro', 'A', 0.3, NaN)), sinTasaTrim: lanza(() => tp('trim', 'A', 0.3)) };
+  ok('perilla_texto_errores_del_que_llama', errores.tipo === 'RangeError' && errores.proto === 'RangeError' && errores.lado === 'RangeError'
+    && errores.tasa === 'RangeError' && errores.tasaMala === 'RangeError' && errores.sinTasaTrim === 'no lanzo', errores);
+
+  // -- textoFiltro: el texto del Filtro de la Mezcla, IDENTICO al de ConsolaDj.jsx en 2073938. COPIA CONGELADA (con su hzTexto
+  // y el num de ControlDj.jsx de ese commit): si alguien cambia la salida, esto falla.
+  const { frecuenciasCfx } = await desde('music-client/src/djrev/motor/canal.js');
+  const numViejo = (v) => `${v < 0 ? '−' : ''}${Math.abs(v).toFixed(2).replace('.', ',')}`;
+  const hzViejo = (hz) => (hz >= 1000 ? `${String(Math.round(hz / 100) / 10).replace('.', ',')} kHz` : `${Math.round(hz)} Hz`);
+  const textoFiltroViejo = (f, tasa) => {
+    const fr = frecuenciasCfx((f + 1) / 2, tasa);
+    if (!fr.bypass && f < 0) return `${numViejo(f)} · paso bajo ${hzViejo(fr.lp)}`;
+    if (!fr.bypass) return `+${numViejo(f)} · paso alto ${hzViejo(fr.hp)}`;
+    return `${numViejo(f)} · plano`;
+  };
+  const fs = [];
+  for (let i = -2000; i <= 2000; i++) fs.push(i / 2000);
+  fs.push(-3, 7, -0, 1e-17, -1e-17, 0.04, -0.04, 0.0400000001, NaN, Infinity, -Infinity);
+  const distintos = [];
+  for (const sr of [44100, 48000, 96000]) for (const f of fs) { const a = textoFiltro(f, sr), b = textoFiltroViejo(f, sr); if (a !== b) distintos.push({ sr, f, a, b }); }
+  ok('perilla_texto_filtro_mezcla_identico_a_2073938', distintos.length === 0 && textoFiltro(-0.5, 44100) === '−0,50 · paso bajo 1,3 kHz'
+    && textoFiltro(0.5, 48000) === '+0,50 · paso alto 129 Hz' && textoFiltro(0, 44100) === '0,00 · plano',
+    { comparados: fs.length * 3, distintos: distintos.slice(0, 5) });
+
+  // Puro: solo importa canal.js y formato.js de djrev/, nada del navegador; y formato.js no importa nada.
+  const { readFileSync } = await import('node:fs');
+  const sinComentarios = (p) => readFileSync(join(ROOT, p), 'utf8').split('\n').map((l) => l.replace(/\/\/.*$/, '')).join('\n');
+  const codigo = sinComentarios('music-client/src/djrev/perilla.js');
+  const imports = [...codigo.matchAll(/\bimport\b[^;]*?from\s+'([^']+)'/g)].map((m) => m[1]);
+  const vistos = ['AudioContext', 'document', 'window', 'globalThis', 'navigator', 'localStorage', 'fetch', 'react', 'require('].filter((p) => codigo.includes(p));
+  const fmt = sinComentarios('music-client/src/djrev/formato.js');
+  ok('perilla_pura_solo_canal_y_formato', JSON.stringify(imports) === JSON.stringify(['./motor/canal.js', './formato.js']) && (codigo.match(/\bimport\b/g) ?? []).length === 2
+    && vistos.length === 0 && !/\bimport\b/.test(fmt), { imports, vistos });
+}
+
 const fails = Object.entries(R).filter(([, v]) => (typeof v === 'object' ? !v.ok : !v));
 console.log(JSON.stringify(R, null, 1));
 console.log(`\ndj-unit: ${Object.keys(R).length - fails.length}/${Object.keys(R).length}`);

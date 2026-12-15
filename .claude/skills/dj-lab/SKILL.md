@@ -37,7 +37,7 @@ con hardware y prototipos: `sonorarev-dj-audio`. Esta skill no las repite.
   mostrar; `almacen` (`leer`/`escribir`/`borrar` con claves LÓGICAS, `'cue'`…; el proveedor elige el nombre real); y
   `anfitrion`, opcional (`alActivar`, `alDesactivar`, `insignia`; `portada` reservada). La consola no le cree:
   envuelve el almacén con `almacenSeguro` (`proveedor.js:52`) y los ganchos con `llamarGancho` (`proveedor.js:70`).
-  Con `ocupado` no monta nada, y no hay AudioContext (`ConsolaDj.jsx:364`).
+  Con `ocupado` no monta nada, y no hay AudioContext (`ConsolaDj.jsx:356`).
 - **La guarda** (`.claude/tools/snap/perf/frontera-djrev.mjs`; la corre dj-unit; falla cerrada). Lee cada archivo con
   el esbuild del worktree, sin comentarios (`frontera-djrev.mjs:76`; la misma dependencia que trae vite, ninguna nueva).
   Extrae cada `import`, `export … from`, `import()` y `new URL(…, import.meta.url)`. Da FALLA si:
@@ -113,10 +113,11 @@ con hardware y prototipos: `sonorarev-dj-audio`. Esta skill no las repite.
 | `music-client/src/dj/proveedorSonoraRev.js` | (0c2) SonoraRev como proveedor de DJRev: `bajar` (el fetch a `/stream` con Bearer, `clasificarRespuesta` y `leerCuerpo`, salidos de `carga.js` tal cual), `/api/tracks` → `PistaDj` (clave `id:` + id: el listado no trae `audio_md5`), el almacén (`cue` → `djCue`, lo demás → `djrev:sonorarev:<k>`; desde 0c3, sobre su propia copia `crearAlmacenLocal`). Puro y sin imports de `djrev/`: lo prueba dj-unit. |
 | `music-client/src/djrev/index.js` · `proveedor.js` | (0c2) La API pública (`ConsolaDjRev` y los ayudantes del contrato: la única puerta del anfitrión) y el contrato del proveedor (`validarProveedor`, `almacenSeguro`, `llamarGancho`; puro). |
 | `music-client/src/djrev/ConsolaDj.jsx` | (0c2) `ConsolaDj` (crea el motor, `cargar`, `alternarCue`), `Deck` (botón Cue y su motivo), `MezclaDj`. Salió de DjPage tal cual. Al final, `ConsolaDjRev`: valida el proveedor, no monta nada con `ocupado` y llama los ganchos del anfitrión. |
-| `music-client/src/djrev/BibliotecaDj.jsx` · `formato.js` · `util/*.js` | (0c2) La Biblioteca de la consola; `mmss`/`khz`; COPIAS de `useListFilter`, `useWindowedRows` y `foldForSearch` (djrev/ no importa nada de SonoraRev). |
+| `music-client/src/djrev/BibliotecaDj.jsx` · `formato.js` · `util/*.js` | (0c2) La Biblioteca de la consola; `mmss`/`khz` (y `num` desde 1a T4a; `ControlDj.jsx` lo reexporta); COPIAS de `useListFilter`, `useWindowedRows` y `foldForSearch` (djrev/ no importa nada de SonoraRev). |
 | `music-client/src/components/DjDiferido.jsx` | (p0) Fuera de `src/dj/` a propósito: carga DjPage con `lazy` (su chunk se pide al abrir `/dj` por primera vez), «Cargando el Modo DJ…» a los 300 ms, `ErrorDj` si el chunk no llega (aviso + «Recargar», y `PausaSinDj` pausa lo que sonaba, salvo con radio) y la lectura de `?diag=1`, que pasa a DjPage como prop `diag`. No importa NADA de `src/dj/` ni de `src/djrev/`: lo metería en la entrada. |
 | `music-client/src/djrev/CueDj.jsx` | «Audífonos (cue)»: lista de salidas, «Usar»/«Quitar salida», avisos, la salida que falta y vuelve, volumen y desfase, recordar en el almacén del proveedor. |
 | `music-client/src/djrev/ControlDj.jsx` | El control deslizante de la Mezcla y del cue. |
+| `music-client/src/djrev/perilla.js` | (1a T4a) PURO (lo prueba dj-unit con node): ángulo (±135°), teclado (flechas ±0,01; Mayús+flecha y RePág/AvPág ±0,1; Inicio/Fin; Espacio y Enter → `null`), arrastre vertical (200 px = el rango, hacia arriba sube, Mayús ×0,1) y el texto accesible de cada perilla con las curvas de `canal.js`. También `textoFiltro`, el texto del Filtro de la Mezcla, que salió de `ConsolaDj.jsx` sin cambiar su salida. Sólo importa `motor/canal.js` y `formato.js`. |
 | `music-client/src/djrev/motor/motor.js` | El motor: AudioContext del master (decks, mezcla) y el SEGUNDO AudioContext del cue. Nunca lanza. |
 | `music-client/src/djrev/motor/cue.js` | PURO (lo prueba dj-unit con node): desfase, volumen, relojes, salidas, canales, textos, estado del botón Cue, y todo lo de `djCue`. |
 | `music-client/src/djrev/motor/salidas.js` | La lista de salidas del navegador (permiso de micrófono sólo para leer nombres, `devicechange`). |
@@ -269,7 +270,7 @@ siendo de Edge con la DDJ-400.
 2. **Tope de 900 s por pista** (`MAX_SEG`, `carga.js:12`).
 3. **Contexto a 44 100 Hz** (`TASA_DJ`, `motor.js:93`), el del master y el del cue (`motor.js:385`).
 4. **Con radio activa** `/dj` muestra «Sal de la radio para usar el Modo DJ» y no monta la consola
-   (`DjPage.jsx:149`; `ocupado`, `ConsolaDj.jsx:364`), ni pausa nada (`ConsolaDj.jsx:360`: con `ocupado` no se llama `alActivar`).
+   (`DjPage.jsx:149`; `ocupado`, `ConsolaDj.jsx:356`), ni pausa nada (`ConsolaDj.jsx:352`: con `ocupado` no se llama `alActivar`).
 5. **Sin radio, el reproductor normal no suena encima del DJ (f1).** `FrenoDj` (`Layout.jsx:347`), un componente sin UI
    montado con `activo = djActivo` (`Layout.jsx:281`; la misma condición que oculta la barra), lo pausa en cuanto
    `isPlaying` PASA a true, venga de donde venga (una fila de la cola, la tecla multimedia play o siguiente vía

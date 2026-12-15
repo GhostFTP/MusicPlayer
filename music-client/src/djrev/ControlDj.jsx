@@ -6,9 +6,9 @@
 //  · Props nuevas (e3b, opcionales): `base` (la clase del contenedor; por defecto 'dj-control'), `paso` (el
 //    step; por defecto '0.01') y `entrada` (props extra del <input>, p. ej. onPointerDown).
 
-// Un número con dos decimales, coma decimal y signo menos tipográfico (los valores de la Mezcla y el
-// volumen del cue).
-export const num = (v) => `${v < 0 ? '−' : ''}${Math.abs(v).toFixed(2).replace('.', ',')}`;
+// num (dos decimales, coma decimal, signo menos tipográfico) vive en formato.js desde 1a T4a; se sigue exportando
+// desde acá para que CueDj y ConsolaDj lo importen igual que antes.
+export { num } from './formato.js';
 
 export default function ControlDj({ clase, etiqueta, min, max, valor, porDefecto, texto, extremos, onCambio, onPorDefecto, base = 'dj-control', paso = '0.01', entrada }) {
   return (

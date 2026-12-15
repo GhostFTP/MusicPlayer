@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { crearMotor, MEZCLA_INICIAL, TASA_DJ } from './motor/motor.js';
 import { antesDeBajar, cargarPista, mbTexto } from './motor/carga.js';
-import { frecuenciasCfx } from './motor/canal.js';
+import { textoFiltro } from './perilla.js';
 import { crearConexionMidi } from './motor/midi.js';
 import CueDj from './CueDj.jsx';
 import ControlDj, { num } from './ControlDj.jsx';
@@ -295,15 +295,7 @@ function Deck({ lado, deck, estado, ui, vistas, onCargar, onCancelar, cueActivo,
 // con una rampa. El DDJ-400 llama a los mismos setters desde midi.js. Antes del primer «Cargar» no
 // hay AudioContext: el setter sólo guarda el valor. Doble clic vuelve al valor por defecto.
 
-const hzTexto = (hz) => (hz >= 1000 ? `${String(Math.round(hz / 100) / 10).replace('.', ',')} kHz` : `${Math.round(hz)} Hz`);
-// Las frecuencias son las REALES del CFX (frecuenciasCfx, con la tasa del contexto; 1a T2): la perilla única lleva los
-// dos canales a v = (f + 1) / 2.
-function textoFiltro(f, tasa) {
-  const fr = frecuenciasCfx((f + 1) / 2, tasa);
-  if (!fr.bypass && f < 0) return `${num(f)} · paso bajo ${hzTexto(fr.lp)}`;
-  if (!fr.bypass) return `+${num(f)} · paso alto ${hzTexto(fr.hp)}`;
-  return `${num(f)} · plano`;
-}
+// El texto del Filtro (textoFiltro, con las frecuencias REALES del CFX) vive en perilla.js desde 1a T4a.
 
 // Estado de la conexión MIDI → texto corto. El botón sólo sale cuando hace falta un clic.
 const TEXTO_MIDI = {

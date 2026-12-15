@@ -75,7 +75,7 @@ const E = [  // [archivo, línea, texto que tiene que estar en esa línea]
   ['DjPage.jsx', 65, "TECLAS_TAPADAS = new Set(['Space', 'ArrowLeft', 'ArrowRight', 'KeyM', 'KeyF'])"], ['DjPage.jsx', 128, 'e.preventDefault()'], ['DjPage.jsx', 130, "addEventListener('keydown', onKey, true)"],
   ['dj-func.mjs', 1681, 'Espacio NO lo conmuta'], ['dj-func.mjs', 1682, 'Enter SÍ'], ['DjPage.jsx', 56, 'Enter sí lo'], ['DjPage.jsx', 67, "TAPADAS_EN_RANGO = new Set(['KeyM', 'KeyF'])"], ['DjPage.jsx', 123, "t.type === 'range'"],
   ['DjPage.jsx', 124, 'TAPADAS_EN_RANGO.has'], ['DjPage.jsx', 125, 'closest?.(CAMPOS)'], ['DjPage.jsx', 121, 'e.ctrlKey || e.altKey || e.metaKey'], ['DjPage.jsx', 118, 'if (radioActiva) return undefined;'],
-  ['DjPage.jsx', 70, 'usePlayer()'], ['carga.js', 12, 'MAX_SEG = 900'], ['motor.js', 93, 'TASA_DJ = 44100'], ['DjPage.jsx', 149, 'Sal de la radio para usar el Modo DJ'], ['ConsolaDj.jsx', 360, 'if (ocupado || !valido.ok) return undefined;'],
+  ['DjPage.jsx', 70, 'usePlayer()'], ['carga.js', 12, 'MAX_SEG = 900'], ['motor.js', 93, 'TASA_DJ = 44100'], ['DjPage.jsx', 149, 'Sal de la radio para usar el Modo DJ'], ['ConsolaDj.jsx', 352, 'if (ocupado || !valido.ok) return undefined;'],
   ['dj-unit.mjs', 1, 'unitaria del Modo DJ'], ['dj-unit.mjs', 12, 'salida recordada y avisos'], ['dj-func.mjs', 63, 'NO se prueba: el sonido, el corte al resincronizar, clics'],
   ['dj-func.mjs', 51, 'NO se prueba'], ['dj-func.mjs', 74, 'NO se prueba: el getter de'], ['dj-func.mjs', 75, 'dos pestañas'], ['regresion.mjs', 22, 'vite preview en 4173'],
   ['regresion.mjs', 377, "'vite', 'preview'"], ['tablet-util.mjs', 26, '--autoplay-policy=no-user-gesture-required'], ['dj-func.mjs', 1857, 'no-user-gesture-required'],
@@ -145,7 +145,7 @@ const E = [  // [archivo, línea, texto que tiene que estar en esa línea]
   ['main.css', 6867, '.dj-nota-normal { margin: 0 0 0 16px; color: var(--text-muted);'],
   ['dj-matriz.mjs', 122, 'const CONOCIDOS_ENV = (() => {'], ['BibliotecaDj.jsx', 29, "useWindowedRows(filtered.length, { overscan: 8, scroller: '.dj-lista-scroll' })"],
   // 0c2: el proveedor (la clave guardada de siempre, el almacen envuelto) y ocupado.
-  ['proveedorSonoraRev.js', 133, "CLAVES_GUARDADAS = Object.freeze({ cue: 'djCue' })"], ['proveedor.js', 52, 'export function almacenSeguro(almacen)'], ['ConsolaDj.jsx', 364, 'if (ocupado) return null;'],
+  ['proveedorSonoraRev.js', 133, "CLAVES_GUARDADAS = Object.freeze({ cue: 'djCue' })"], ['proveedor.js', 52, 'export function almacenSeguro(almacen)'], ['ConsolaDj.jsx', 356, 'if (ocupado) return null;'],
   // DJ-V2 0c3: la seccion Archivos (frontera, contrato, guarda y arnes).
   ['frontera-djrev.mjs', 26, "LISTA_BLANCA = Object.freeze(['react', 'react-dom'])"], ['frontera-djrev.mjs', 45, 'export const PROHIBIDOS'],
   ['frontera-djrev.mjs', 53, "['motor/cue.js', 'localStorage', 1,"], ['frontera-djrev.mjs', 27, 'MINIMO_DJREV = 17'], ['frontera-djrev.mjs', 76, 'export function normalizar(esb, texto)'],
