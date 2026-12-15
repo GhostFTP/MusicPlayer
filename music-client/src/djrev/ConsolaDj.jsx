@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { crearMotor, MEZCLA_INICIAL, TASA_DJ } from './motor/motor.js';
 import { antesDeBajar, cargarPista, mbTexto } from './motor/carga.js';
-import { textoFiltro } from './perilla.js';
+import PerillaDj from './PerillaDj.jsx';
 import { crearConexionMidi } from './motor/midi.js';
 import CueDj from './CueDj.jsx';
 import ControlDj, { num } from './ControlDj.jsx';
@@ -39,12 +39,16 @@ function ConsolaDj({ diag, proveedor }) {
   // Avisos del motor → a lo sumo UN render por cuadro. `pendienteRef` se apaga en cada render ya pintado
   // (useLayoutEffect de abajo): si el ratón ya forzó el render, el cuadro no repite otro.
   const pendienteRef = useRef(false);
+  // 1a T4b: el arrastre de una perilla llama a su setter EN SILENCIO (enSilencio): sin render por cuadro; al soltar, refrescar.
+  const silencioRef = useRef(false);
+  const enSilencio = useCallback((fn) => { silencioRef.current = true; try { return fn(); } finally { silencioRef.current = false; } }, []);
   const controlesRef = useRef({ A: null, B: null });   // AbortController de la carga en curso por deck
   useEffect(() => {
     const m = crearMotor();
     motorRef.current = m;
     let cuadro = 0;
     const quitar = m.suscribir(() => {
+      if (silencioRef.current) return;
       pendienteRef.current = true;
       if (cuadro) return;
       cuadro = requestAnimationFrame(() => { cuadro = 0; if (pendienteRef.current) setVersion((v) => v + 1); });
@@ -167,7 +171,7 @@ function ConsolaDj({ diag, proveedor }) {
             cueActivo={!!cue?.activo[lado]} cueEstado={cue?.estado ?? null} cueFalta={cueFalta} onCue={alternarCue} Insignia={Insignia} />
         ))}
       </div>
-      <MezclaDj motor={motor} refrescar={refrescar} midi={midi} onConectarMidi={conectarMidi} />
+      <MezclaDj motor={motor} refrescar={refrescar} enSilencio={enSilencio} midi={midi} onConectarMidi={conectarMidi} />
       <CueDj motor={motor} refrescar={refrescar} alFaltar={setCueFalta} almacen={almacen} />
       <BibliotecaDj onCargar={cargar} biblioteca={proveedor.biblioteca} Insignia={Insignia} />
     </>
@@ -289,13 +293,50 @@ function Deck({ lado, deck, estado, ui, vistas, onCargar, onCancelar, cueActivo,
   );
 }
 
-// ── Mezcla: volumen A y B, crossfader y filtro ───────────────────────────────────────────────────
+// ── Mezcla: las dos tiras de canal (1a T4b), volumen A y B y crossfader ──────────────────────────────
 // Los valores se leen del motor en cada render (la consola se re-renderiza con sus avisos, agrupados por
 // cuadro; con el ratón, al momento) y se cambian con sus setters, que llevan cada valor a su AudioParam
 // con una rampa. El DDJ-400 llama a los mismos setters desde midi.js. Antes del primer «Cargar» no
 // hay AudioContext: el setter sólo guarda el valor. Doble clic vuelve al valor por defecto.
 
-// El texto del Filtro (textoFiltro, con las frecuencias REALES del CFX) vive en perilla.js desde 1a T4a.
+// 1a T4b: cada tira son 5 perillas (PerillaDj) cableadas a SU lado: trim → fijarTrim, agudos/medios/graves → fijarEq y
+// filtro → fijarFiltroCanal; cada una lee su valor de mezcla().canal[lado] (v de 0 a 1, centro 0,5). El slider «Filtro»
+// único de V1 ya no está en pantalla: fijarFiltro (que lleva el CFX de LOS DOS canales) sigue siendo el del MIDI 7:23,
+// así que girar el filtro del DDJ gira las dos perillas de Filtro.
+const TIPOS_TIRA = ['trim', 'agudos', 'medios', 'graves', 'filtro'];
+const SETTER_TIRA = {
+  trim: (mo, lado, v) => mo.fijarTrim(lado, v),
+  agudos: (mo, lado, v) => mo.fijarEq(lado, 'agudos', v),
+  medios: (mo, lado, v) => mo.fijarEq(lado, 'medios', v),
+  graves: (mo, lado, v) => mo.fijarEq(lado, 'graves', v),
+  filtro: (mo, lado, v) => mo.fijarFiltroCanal(lado, v),
+};
+const CANAL_TIRA = { trim: 'trim', agudos: 'agudos', medios: 'medios', graves: 'graves', filtro: 'cfx' };
+// Una fila [tira A | Vol A · Crossfader · Vol B | tira B] cuando .dj-mezcla-controles mide al menos UNA_FILA_PX (su ancho
+// a 1280 px de ventana SIN la cola, 962 px medidos en headless, menos 20 por si la página muestra una barra de scroll de
+// hasta 17 px: en headless la fila única llega desde 1260 sin cola y desde 1580 con ella); si no, dos filas
+// (las tiras arriba, los faders abajo). Se mide el ANCHO PROPIO y no el de la ventana porque la cola (cuando está
+// abierta) le quita 320 px: así la fila única llega desde 1280 sin cola y desde 1600 con ella, sin que djrev/ nombre
+// nada del anfitrión (frontera-djrev: sólo selectores dj-, sólo @media). El atributo data-fila se escribe sobre el nodo
+// (ResizeObserver), sin pasar por React.
+const UNA_FILA_PX = 962 - 20;
+// Por debajo de DOS_TIRAS_PX las dos tiras no caben lado a lado (cada una ocupa la mitad menos 12 px del gap y necesita
+// 5 perillas de 48 px con 4 huecos de 8: 272 px, dj.css): data-fila="tres", cada tira en su fila.
+const DOS_TIRAS_PX = 2 * (5 * 48 + 4 * 8) + 24;
+
+function TiraDj({ lado, m, con, enSilencio, motor, refrescar }) {
+  const tasa = m.tasa ?? TASA_DJ;
+  return (
+    <div className={`dj-tira dj-tira-${lado.toLowerCase()}`} role="group" aria-label={`Canal ${lado}`}>
+      {TIPOS_TIRA.map((tipo) => (
+        <PerillaDj key={tipo} tipo={tipo} lado={lado} valor={m.canal[lado][CANAL_TIRA[tipo]]} tasa={tasa}
+          onCambio={con((mo, v) => SETTER_TIRA[tipo](mo, lado, v))}
+          onArrastre={(v) => { if (motor) enSilencio(() => SETTER_TIRA[tipo](motor, lado, v)); }}
+          onSoltar={refrescar} />
+      ))}
+    </div>
+  );
+}
 
 // Estado de la conexión MIDI → texto corto. El botón sólo sale cuando hace falta un clic.
 const TEXTO_MIDI = {
@@ -309,11 +350,22 @@ const TEXTO_MIDI = {
 };
 const CON_BOTON = new Set(['inactivo', 'denegado', 'error']);
 
-function MezclaDj({ motor, refrescar, midi, onConectarMidi }) {
+function MezclaDj({ motor, refrescar, enSilencio, midi, onConectarMidi }) {
   const m = motor?.mezcla() ?? MEZCLA_INICIAL;
   // Con el ratón: el setter y el render en el MISMO evento (ver la cabecera: el <input> es controlado).
   const con = (fijar) => (v) => { if (motor && fijar(motor, v)) refrescar(); };
   const textoMidi = midi.estado === 'conectado' ? `Conectado: ${midi.nombre}` : TEXTO_MIDI[midi.estado] ?? '';
+  const controlesRef = useRef(null);
+  useLayoutEffect(() => {
+    const el = controlesRef.current;
+    if (!el) return undefined;
+    const fijar = (ancho) => { const f = ancho >= UNA_FILA_PX ? 'una' : ancho >= DOS_TIRAS_PX ? 'dos' : 'tres'; if (el.dataset.fila !== f) el.dataset.fila = f; };
+    fijar(el.getBoundingClientRect().width);
+    if (typeof ResizeObserver !== 'function') return undefined;
+    const ro = new ResizeObserver((es) => { for (const e of es) fijar(e.borderBoxSize?.[0]?.inlineSize ?? e.contentRect.width); });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
   return (
     <section className="dj-mezcla" aria-label="Mezcla">
       <div className="dj-mezcla-cabeza">
@@ -325,15 +377,15 @@ function MezclaDj({ motor, refrescar, midi, onConectarMidi }) {
           {textoMidi && <span className="dj-midi-estado" role="status">{textoMidi}</span>}
         </div>
       </div>
-      <div className="dj-mezcla-controles">
+      <div className="dj-mezcla-controles" ref={controlesRef}>
+        <TiraDj lado="A" m={m} con={con} enSilencio={enSilencio} motor={motor} refrescar={refrescar} />
         <ControlDj clase="dj-vol-a" etiqueta="Volumen A" min={0} max={1} valor={m.volumen.A} porDefecto={1}
           texto={num(m.volumen.A)} onCambio={con((mo, v) => mo.fijarVolumen('A', v))} />
-        <ControlDj clase="dj-vol-b" etiqueta="Volumen B" min={0} max={1} valor={m.volumen.B} porDefecto={1}
-          texto={num(m.volumen.B)} onCambio={con((mo, v) => mo.fijarVolumen('B', v))} />
         <ControlDj clase="dj-crossfader" etiqueta="Crossfader" min={0} max={1} valor={m.crossfader} porDefecto={0.5}
           texto={num(m.crossfader)} extremos={['A', 'B']} onCambio={con((mo, v) => mo.fijarCrossfader(v))} />
-        <ControlDj clase="dj-filtro" etiqueta="Filtro" min={-1} max={1} valor={m.filtro} porDefecto={0}
-          texto={textoFiltro(m.filtro, m.tasa ?? TASA_DJ)} extremos={['Paso bajo', 'Paso alto']} onCambio={con((mo, v) => mo.fijarFiltro(v))} />
+        <ControlDj clase="dj-vol-b" etiqueta="Volumen B" min={0} max={1} valor={m.volumen.B} porDefecto={1}
+          texto={num(m.volumen.B)} onCambio={con((mo, v) => mo.fijarVolumen('B', v))} />
+        <TiraDj lado="B" m={m} con={con} enSilencio={enSilencio} motor={motor} refrescar={refrescar} />
       </div>
     </section>
   );

@@ -125,8 +125,16 @@ await ctx.addInitScript(() => {
   const reg = { creados: 0, lista: [], opciones: [], maxVivos: 0 };
   reg.vivos = () => reg.lista.filter((c) => c.state !== 'closed').length;
   window.__ac = reg;
+  // 1a T4b (t48): con sessionStorage '__acTasaMaster' = n, el MASTER (el contexto construido SIN sinkId) recibe sampleRate n
+  // en vez de la tasa que pidió el motor (como un navegador que no la respeta); el cue no se toca. reg.opciones guarda lo PEDIDO.
+  let tasaMaster = null;
+  try { tasaMaster = Number(sessionStorage.getItem('__acTasaMaster')) || null; } catch { tasaMaster = null; }
   window.AudioContext = class extends AC {
-    constructor(...a) { super(...a); reg.creados++; reg.lista.push(this); reg.opciones.push(a[0] === undefined ? null : JSON.parse(JSON.stringify(a[0]))); reg.maxVivos = Math.max(reg.maxVivos, reg.vivos()); }
+    constructor(...a) {
+      const pedido = a[0];
+      if (tasaMaster && !(pedido && typeof pedido === 'object' && 'sinkId' in pedido)) a[0] = { ...(pedido ?? {}), sampleRate: tasaMaster };
+      super(...a); reg.creados++; reg.lista.push(this); reg.opciones.push(pedido === undefined ? null : JSON.parse(JSON.stringify(pedido))); reg.maxVivos = Math.max(reg.maxVivos, reg.vivos());
+    }
   };
   // Mezcla (sub-paso c): conexiones entre nodos, escrituras DIRECTAS de AudioParam.value, llamadas a
   // setTargetAtTime y cambios de BiquadFilterNode.type. Los getters quedan nativos (leer .value da el
@@ -245,7 +253,15 @@ await ctx.addInitScript(() => {
     const canales = vol ? entra(vol).map(canal) : [];
     const fA = reg.aristas.filter(([s]) => s instanceof AudioBufferSourceNode && s.context === c).at(-1)?.[1] ?? null;
     const A = canales.find((k) => k.trim && k.trim === fA) ?? null, B = A ? canales.find((k) => k !== A) ?? null : null;
-    return { c, sale, n: canales.length, A, B };
+    return { c, sale, n: canales.length, canales, A, B };
+  };
+  // 1a T4b: los 10 parámetros de los canales del CUE, con la forma de leer() (trimA/B, bandasA/B, lp/hp de A, lpB/hpB).
+  reg.leerCue = () => {
+    const g = reg.canalesCue();
+    if (!g?.A?.lp || !g.B?.lp || !g.A.trim || !g.B.trim) return null;
+    const { A, B } = g;
+    return { t: g.c.currentTime, lp: A.lp.frequency.value, hp: A.hp.frequency.value, lpB: B.lp.frequency.value, hpB: B.hp.frequency.value,
+      trimA: A.trim.gain.value, trimB: B.trim.gain.value, bandasA: [A.graves, A.medios, A.agudos].map((b) => b?.gain.value), bandasB: [B.graves, B.medios, B.agudos].map((b) => b?.gain.value) };
   };
   // |H| del canal de cue de un lado, del trim a cueX; `banda` = la que se sustituye por 0 en la cuenta (kill).
   reg.respuestaCue = (lado, frecs, banda = null) => {
@@ -282,6 +298,14 @@ await ctx.addInitScript(() => {
   };
 });
 await simularCanales(ctx);   // m0: la función está al final del archivo
+// 1a T4b (p3): los COMMITS de React, con el hook de las devtools (el mismo contador que lib-goto): sólo se cuentan, en
+// window.__commits. Vale desde la recarga de abajo (React lo busca al cargar).
+await ctx.addInitScript(() => {
+  if (window.__REACT_DEVTOOLS_GLOBAL_HOOK__) return;
+  window.__commits = 0;
+  window.__REACT_DEVTOOLS_GLOBAL_HOOK__ = { supportsFiber: true, renderers: new Map(), inject() { return 1; },
+    onCommitFiberRoot() { window.__commits++; }, onCommitFiberUnmount() {}, onPostCommitFiberRoot() {}, checkDCE() {} };
+});
 // Web MIDI FALSO (sub-paso d): navigator.requestMIDIAccess y navigator.permissions.query({ name: 'midi' })
 // con dos entradas, «Teclado MIDI» y «DDJ-400»; el test dispara los mensajes del DDJ-400 con
 // window.__fm.enviar. Cuenta los oyentes REALES de cada entrada y del acceso (Set de funciones). Siempre
@@ -680,7 +704,8 @@ try {
   // Los valores esperados se calculan ACÁ, con la fórmula escrita aparte (no importando mezcla.js): si la
   // curva del código se rompe, el test no se rompe con ella.
   const LADOS_X = ['A', 'B'];
-  const MZ = { 'vol-a': '.dj-vol-a input', 'vol-b': '.dj-vol-b input', xf: '.dj-crossfader input', fil: '.dj-filtro input' };
+  // 1a T4b: el slider «Filtro» único ya no está: cada canal tiene su perilla de Filtro (ver las perillas, abajo).
+  const MZ = { 'vol-a': '.dj-vol-a input', 'vol-b': '.dj-vol-b input', xf: '.dj-crossfader input' };
   // 1a T2: el CFX de cada canal con la tasa del contexto (44 100): lowpass de Nyquist (22 050) a 60 Hz, highpass de 2 a
   // 12 000 Hz (arranca en su reposo: continuo); al centro el lowpass en bypass (22 050) y el highpass en reposo a 2 Hz (HP0; en 0 volver al centro daba
   // clic). El centro se exige EXACTO (1e-6 Hz): tras asentar, Chromium deja el AudioParam justo en su objetivo (medido en
@@ -706,6 +731,40 @@ try {
     return { ...window.__ac.leer(), espera: c.currentTime - t0 };
   });
   const contadores = () => p.evaluate(() => ({ escrituras: window.__ac.escrituras, rampas: window.__ac.rampas, tipos: window.__ac.tipos }));
+  // ── 1a T4b: las 10 perillas de las tiras de canal (role="slider", 0..1, centro 0,5) ──
+  // fijarPerilla las mueve por TECLADO con el foco en la perilla (Inicio, RePág ×n, ↑ ×n): el camino del usuario y el valor
+  // exacto. perillasUi: por aria-label («Graves B»), aria-valuenow, aria-valuetext y el giro de la marca.
+  const TIPOS_P = ['trim', 'agudos', 'medios', 'graves', 'filtro'];
+  const pintado = () => p.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));   // dos cuadros
+  const perilla = (lado, tipo) => `.dj-tira-${lado.toLowerCase()} .dj-perilla-${tipo} [role="slider"]`;
+  const fijarPerilla = async (lado, tipo, v) => {
+    await p.locator(perilla(lado, tipo)).focus();
+    await p.keyboard.press('Home');
+    const g = Math.floor(v * 10 + 1e-9), f = Math.round((v - g / 10) * 100);
+    for (let i = 0; i < g; i++) await p.keyboard.press('PageUp');
+    for (let i = 0; i < f; i++) await p.keyboard.press('ArrowUp');
+    await p.evaluate(() => document.activeElement?.blur());
+  };
+  const perillasUi = () => p.evaluate(() => Object.fromEntries([...document.querySelectorAll('.dj-perilla [role="slider"]')].map((d) => [d.getAttribute('aria-label'),
+    { v: Number(d.getAttribute('aria-valuenow')), t: d.getAttribute('aria-valuetext'), giro: Number(/rotate\((-?[\d.e+-]+)deg\)/.exec(d.querySelector('.dj-perilla-marca')?.style.transform ?? '')?.[1] ?? NaN) }])));
+  // Las curvas esperadas, escritas ACÁ (como lpEsperada): zona muerta ±0,02; trim −12 / +6 dB lineal en dB; banda (1 − d)²
+  // con kill = 0 a la izquierda y +6 dB a la derecha; el CFX de un canal con f = 2v − 1.
+  const ubic = (v) => { const x = Math.min(1, Math.max(0, v)), dist = x - 0.5; if (Math.abs(dist) <= 0.02 + 1e-12) return [0, 0]; return [Math.sign(dist), x === 0 || x === 1 ? 1 : Math.min(1, (Math.abs(dist) - 0.02) / 0.48)]; };
+  const trimEsp = (v) => { const [l, d] = ubic(v); return l === 0 ? 1 : Math.pow(10, (l < 0 ? -12 : 6) * d / 20); };
+  const bandaEsp = (v) => { const [l, d] = ubic(v); if (l === 0) return 1; if (l > 0) return Math.pow(10, 6 * d / 20); return d === 1 ? 0 : (1 - d) ** 2; };
+  // Lo esperado en los 10 parámetros con las perillas de `vals` ({ 'A.trim': v, … }; las que faltan, al centro).
+  const esperadoCanal = (vals) => {
+    const v = (l, t) => vals[`${l}.${t}`] ?? 0.5;
+    return { trimA: trimEsp(v('A', 'trim')), trimB: trimEsp(v('B', 'trim')),
+      bandasA: ['graves', 'medios', 'agudos'].map((b) => bandaEsp(v('A', b))), bandasB: ['graves', 'medios', 'agudos'].map((b) => bandaEsp(v('B', b))),
+      lp: lpEsperada(2 * v('A', 'filtro') - 1), hp: hpEsperada(2 * v('A', 'filtro') - 1), lpB: lpEsperada(2 * v('B', 'filtro') - 1), hpB: hpEsperada(2 * v('B', 'filtro') - 1) };
+  };
+  // Los parámetros de una lectura (leer o leerCue) que NO dan lo esperado (vacío = todo bien).
+  const difCanal = (l, e) => (!l ? ['sin lectura'] : ['trimA', 'trimB', 'bandasA', 'bandasB', 'lp', 'hp', 'lpB', 'hpB'].filter((k) => {
+    if (k.startsWith('bandas')) return !(l[k].length === 3 && l[k].every((x, i) => cercaAbs(x, e[k][i])));
+    if (k.startsWith('trim')) return !cercaAbs(l[k], e[k]);
+    return !cercaHz(l[k], e[k]);
+  }));
 
   await p.waitForSelector('.dj-fila', { timeout: 15000 }).catch(() => {});
   const a0 = await ac();
@@ -714,12 +773,13 @@ try {
   const cd0a = await p.evaluate(() => ({ existe: '__djCue' in window, consola: !!document.querySelector('.dj-mezcla'), url: location.pathname + location.search }));
 
   // x0: mover la mezcla ANTES del primer «Cargar» sólo guarda el valor: no crea AudioContext ni da error.
-  // (x1 comprueba que esos valores son los iniciales de los nodos al crearse el contexto.)
+  // (x1 comprueba que esos valores son los iniciales de los nodos al crearse el contexto.) 1a T4b: el Filtro es una perilla por
+  // canal, y se mueven a lados OPUESTOS (A 0,25 = paso bajo, B 0,75 = paso alto).
   const errX0 = errores.length;
-  await moverMezcla('vol-a', 0.8); await moverMezcla('fil', -0.5); await sleep(200);
-  const ax0 = await ac(), ux0 = await valoresUi();
-  ok('x0_mezcla_antes_de_cargar_no_crea_contexto', ax0.creados === 0 && ux0['dj-vol-a'] === 0.8 && ux0['dj-filtro'] === -0.5 && errores.length === errX0,
-    { creados: ax0.creados, ui: ux0, errores: errores.slice(errX0) });
+  await moverMezcla('vol-a', 0.8); await fijarPerilla('A', 'filtro', 0.25); await fijarPerilla('B', 'filtro', 0.75); await sleep(200);
+  const ax0 = await ac(), ux0 = await valoresUi(), px0 = await perillasUi();
+  ok('x0_mezcla_antes_de_cargar_no_crea_contexto', ax0.creados === 0 && ux0['dj-vol-a'] === 0.8 && px0['Filtro A']?.v === 0.25 && px0['Filtro B']?.v === 0.75 && errores.length === errX0,
+    { creados: ax0.creados, ui: ux0, perillas: px0 && { A: px0['Filtro A'], B: px0['Filtro B'] }, errores: errores.slice(errX0) });
 
 
   // Cargar n1 en A: crea EL contexto, muestra duración (la del WAV sintético: 120 s) y el registro.
@@ -793,8 +853,8 @@ try {
   const iniX1 = await p.evaluate(() => window.__ac.leer());
   ok('x1_valores_previos_son_iniciales_al_crear', marcado && !!iniX1 && cercaAbs(iniX1.volA, 0.64, 1e-6) && cercaAbs(iniX1.volB, 1, 1e-6)
     && cercaAbs(iniX1.xfA, Math.SQRT1_2, 1e-6) && cercaAbs(iniX1.xfB, Math.SQRT1_2, 1e-6) && cercaRel(iniX1.lp, lpEsperada(-0.5), 1e-4) && iniX1.hp === HP0
-    && cercaRel(iniX1.lpB, lpEsperada(-0.5), 1e-4) && iniX1.hpB === HP0 && iniX1.trimA === 1 && iniX1.trimB === 1 && [...iniX1.bandasA, ...iniX1.bandasB].every((b) => b === 1)
-    && iniX1.lpTipo === 'lowpass' && iniX1.hpTipo === 'highpass' && iniX1.lpTipoB === 'lowpass' && iniX1.hpTipoB === 'highpass', { marcado, iniX1, lpEsperada: lpEsperada(-0.5) });
+    && iniX1.lpB === NQ && cercaRel(iniX1.hpB, hpEsperada(0.5), 1e-4) && iniX1.trimA === 1 && iniX1.trimB === 1 && [...iniX1.bandasA, ...iniX1.bandasB].every((b) => b === 1)
+    && iniX1.lpTipo === 'lowpass' && iniX1.hpTipo === 'highpass' && iniX1.lpTipoB === 'lowpass' && iniX1.hpTipoB === 'highpass', { marcado, iniX1, lpEsperada: lpEsperada(-0.5), hpEsperadaB: hpEsperada(0.5) });
   await p.locator(sel('A', '.dj-play')).click();
   const pausado = await esperarDeck('A', (d) => d.estado === 'pausa', 2000);
   const v2 = await avance('A');
@@ -852,27 +912,46 @@ try {
     xs.push({ x, a: l.xfA, b: l.xfB, potencia: l.xfA * l.xfA + l.xfB * l.xfB, ui: (await valoresUi())['dj-crossfader'] });
   }
   ok('x5_crossfader_igual_potencia_5_posiciones', xs.every((r) => cercaAbs(r.potencia, 1, 2e-3) && cercaAbs(r.a, Math.cos(r.x * Math.PI / 2)) && cercaAbs(r.b, Math.sin(r.x * Math.PI / 2)) && r.ui === r.x), { xs });
+  // x6 (1a T4b): la perilla de Filtro de CADA canal mueve sólo el CFX de SU canal: A y B a lados opuestos (B = 1 − A) en 6
+  // posiciones (0,49 y 0,51 caen en la zona muerta: plano).
   const filtrosX6 = [];
-  for (const f of [-1, -0.5, -0.03, 0.5, 1, 0]) {
-    await moverMezcla('fil', f);
+  for (const v of [0, 0.25, 0.49, 0.75, 1, 0.5]) {
+    await fijarPerilla('A', 'filtro', v); await fijarPerilla('B', 'filtro', 1 - v);
     const l = await asentarYLeer();
-    filtrosX6.push({ f, lp: l.lp, hp: l.hp, lpB: l.lpB, hpB: l.hpB, lpEsp: lpEsperada(f), hpEsp: hpEsperada(f), tipos: [l.lpTipo, l.hpTipo, l.lpTipoB, l.hpTipoB] });
+    filtrosX6.push({ v, lp: l.lp, hp: l.hp, lpB: l.lpB, hpB: l.hpB, lpEsp: lpEsperada(2 * v - 1), hpEsp: hpEsperada(2 * v - 1), lpEspB: lpEsperada(1 - 2 * v), hpEspB: hpEsperada(1 - 2 * v),
+      tipos: [l.lpTipo, l.hpTipo, l.lpTipoB, l.hpTipoB] });
   }
-  const extremosFiltro = await p.evaluate(() => [...document.querySelectorAll('.dj-filtro .dj-control-extremos span')].map((s) => s.textContent));
-  ok('x6_filtro_mueve_el_cfx_de_los_dos_canales', filtrosX6.every((r) => cercaHz(r.lp, r.lpEsp) && cercaHz(r.hp, r.hpEsp) && cercaHz(r.lpB, r.lpEsp) && cercaHz(r.hpB, r.hpEsp)
-      && JSON.stringify(r.tipos) === JSON.stringify(['lowpass', 'highpass', 'lowpass', 'highpass']))
-    && JSON.stringify(extremosFiltro) === JSON.stringify(['Paso bajo', 'Paso alto']), { filtros: filtrosX6, extremosFiltro });
+  ok('x6_filtro_de_cada_canal_mueve_solo_su_cfx', filtrosX6.every((r) => cercaHz(r.lp, r.lpEsp) && cercaHz(r.hp, r.hpEsp) && cercaHz(r.lpB, r.lpEspB) && cercaHz(r.hpB, r.hpEspB)
+      && JSON.stringify(r.tipos) === JSON.stringify(['lowpass', 'highpass', 'lowpass', 'highpass'])), { filtros: filtrosX6 });
   const kx1 = await contadores();
-  // 2 (vol) + 5×2 (crossfader) + 6×4 (filtro: lowpass y highpass de los dos canales, 1a T2) = 36 rampas como mínimo.
+  // 2 (vol) + 5×2 (crossfader) + 6×2×2 (filtro: cada posición cambia la perilla de cada canal, y cada cambio mueve el lowpass
+  // y el highpass de SU canal) = 36 rampas como mínimo (el teclado da más: un paso por tecla).
   ok('x7_sin_escrituras_directas_y_con_setTargetAtTime', kx1.escrituras - kx0.escrituras === 0 && kx1.rampas - kx0.rampas >= 36 && kx1.tipos - kx0.tipos === 0,
     { escrituras: kx1.escrituras - kx0.escrituras, rampas: kx1.rampas - kx0.rampas, tipos: kx1.tipos - kx0.tipos });
 
-  // x8: doble clic vuelve al valor por defecto (vol 1, crossfader 0,5, filtro 0).
-  await moverMezcla('vol-a', 0.3); await moverMezcla('vol-b', 0.2); await moverMezcla('xf', 0.9); await moverMezcla('fil', 0.7);
+  // x8: doble clic vuelve al valor por defecto (vol 1, crossfader 0,5 y, 1a T4b, las perillas de Filtro al centro, 0,5).
+  // En las perillas es un doble clic de VERDAD (ratón): pasa por el pointerdown del arrastre.
+  await moverMezcla('vol-a', 0.3); await moverMezcla('vol-b', 0.2); await moverMezcla('xf', 0.9); await fijarPerilla('A', 'filtro', 0.85); await fijarPerilla('B', 'filtro', 0.15);
   for (const s of Object.values(MZ)) await p.locator(s).dispatchEvent('dblclick');
-  const lx8 = await asentarYLeer(), ux8 = await valoresUi();
+  for (const lado of LADOS_X) await p.locator(perilla(lado, 'filtro')).dblclick();
+  const lx8 = await asentarYLeer(), ux8 = await valoresUi(), px8 = await perillasUi();
   ok('x8_doble_clic_vuelve_al_valor_por_defecto', cercaAbs(lx8.volA, 1) && cercaAbs(lx8.volB, 1) && cercaAbs(lx8.xfA, Math.SQRT1_2) && cercaAbs(lx8.xfB, Math.SQRT1_2)
-    && cercaHz(lx8.lp, NQ) && cercaHz(lx8.hp, HP0) && cercaHz(lx8.lpB, NQ) && cercaHz(lx8.hpB, HP0) && ux8['dj-vol-a'] === 1 && ux8['dj-vol-b'] === 1 && ux8['dj-crossfader'] === 0.5 && ux8['dj-filtro'] === 0, { leido: lx8, ui: ux8 });
+    && cercaHz(lx8.lp, NQ) && cercaHz(lx8.hp, HP0) && cercaHz(lx8.lpB, NQ) && cercaHz(lx8.hpB, HP0) && ux8['dj-vol-a'] === 1 && ux8['dj-vol-b'] === 1 && ux8['dj-crossfader'] === 0.5
+    && px8['Filtro A']?.v === 0.5 && px8['Filtro B']?.v === 0.5, { leido: lx8, ui: ux8, filtros: px8 && [px8['Filtro A'], px8['Filtro B']] });
+  // p1 (1a T4b): cada una de las 10 perillas mueve SÓLO su parámetro y SÓLO su lado en el master: se lleva UNA a un valor fuera
+  // de la zona muerta (teclado), se leen los 10 parámetros de los dos canales y se exige ése en su curva y los otros 9 al centro;
+  // el doble clic la devuelve. Al final, todo al centro (r1 lo necesita plano).
+  const PRUEBA_P = { trim: 0.8, agudos: 0.2, medios: 0.7, graves: 0.1, filtro: 0.3 };
+  const p1 = [];
+  for (const lado of LADOS_X) for (const tipo of TIPOS_P) {
+    await fijarPerilla(lado, tipo, PRUEBA_P[tipo]);
+    const l = await asentarYLeer();
+    p1.push({ perilla: `${tipo} ${lado}`, mal: difCanal(l, esperadoCanal({ [`${lado}.${tipo}`]: PRUEBA_P[tipo] })), v: (await perillasUi())[`${tipo[0].toUpperCase()}${tipo.slice(1)} ${lado}`]?.v });
+    await p.locator(perilla(lado, tipo)).dblclick();
+  }
+  const l1f = await asentarYLeer(), mal1f = difCanal(l1f, esperadoCanal({}));
+  ok('p1_cada_perilla_mueve_solo_su_parametro_y_su_lado_master', p1.length === 10 && p1.every((x) => x.mal.length === 0 && x.v === PRUEBA_P[x.perilla.split(' ')[0]]) && mal1f.length === 0,
+    { p1, final: mal1f, leido: l1f });
   // r (1a T2, respuesta analítica (i)): |H(f)| del trim al vol de cada canal VIVO, compuesta con getFrequencyResponse sobre
   // las aristas reales (window.__ac.respuesta). x8 dejó todo al centro: plano. El kill de cada banda se calcula sustituyendo
   // su ganancia por 0 SÓLO en la cuenta (no hay UI de EQ todavía; los setters los prueba dj-unit). Profundidades de
@@ -916,6 +995,55 @@ try {
   await moverMezcla('xf', 0.5);
   await tocarAmbos(false);
 
+  // p2 (1a T4b): el teclado completo sobre una perilla (Graves B): ↑/→ +0,01, ↓/← −0,01, Mayús+flecha ±0,1, RePág/AvPág
+  // ±0,1, Fin 1, Inicio 0; Espacio y Enter NO hacen nada (ni mueven la perilla ni dan play); el foco queda en la perilla; el
+  // doble clic la lleva al centro. Las otras 9 no se mueven. Cada valor se lee del DOM tras el render (el valor del motor).
+  const TECLAS_P2 = [['ArrowUp', 0.51], ['ArrowRight', 0.52], ['ArrowDown', 0.51], ['ArrowLeft', 0.5], ['ArrowLeft', 0.49], ['Shift+ArrowUp', 0.59], ['Shift+ArrowRight', 0.69],
+    ['PageUp', 0.79], ['PageDown', 0.69], ['Shift+ArrowDown', 0.59], ['Shift+ArrowLeft', 0.49], ['End', 1], ['Space', 1], ['Enter', 1], ['Home', 0], ['Space', 0], ['Enter', 0]];
+  await p.locator(perilla('B', 'graves')).focus();
+  const kb2 = [];
+  for (const [k] of TECLAS_P2) { await p.keyboard.press(k); await pintado(); kb2.push((await perillasUi())['Graves B']?.v); }
+  const foco2 = await p.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? null);
+  const decks2 = [(await deck('A')).estado, (await deck('B')).estado];
+  await p.locator(perilla('B', 'graves')).dblclick();
+  const pu2 = await perillasUi();
+  ok('p2_perilla_teclado_completo_y_doble_clic', kb2.every((v, i) => v === TECLAS_P2[i][1]) && foco2 === 'Graves B' && decks2.every((e) => e === 'pausa')
+    && Object.keys(pu2).length === 10 && Object.values(pu2).every((x) => x.v === 0.5), { kb2, esperado: TECLAS_P2.map((x) => x[1]), foco2, decks2, final: pu2 });
+  await p.evaluate(() => document.activeElement?.blur());
+
+  // p3 (1a T4b): el ARRASTRE vertical (Trim A, decks en pausa): 12 movimientos de 5 px hacia arriba (+0,3) y 10 de 8 px con Mayús
+  // (fino ×0,1: +0,04) → 0,84. Durante el arrastre la perilla se pinta (aria-valuenow y el giro, en el DOM) y React NO hace
+  // ningún commit (window.__commits, el hook de las devtools); al soltar, un render (refrescar) que deja 0,84: el valor ya
+  // estaba en el motor (si no, el render lo devolvería a 0,5). Después, con los decks sonando, el trim de A es el de 0,84 y lo
+  // demás sigue al centro. Registro: los commits en una ventana quieta del mismo largo (sin arrastre).
+  const caja3 = await p.locator(perilla('A', 'trim')).boundingBox();
+  const cx3 = caja3.x + caja3.width / 2, cy3 = caja3.y + caja3.height / 2;
+  const cQuieto0 = await p.evaluate(() => window.__commits), tQuieto = Date.now();
+  await p.mouse.move(cx3 + 200, cy3 + 200);
+  for (let i = 1; i <= 22; i++) await p.mouse.move(cx3 + 200, cy3 + 200 + i);
+  REG.p3_commits_quieto = { commits: (await p.evaluate(() => window.__commits)) - cQuieto0, ms: Date.now() - tQuieto };
+  await p.mouse.move(cx3, cy3); await p.mouse.down();
+  const c3a = await p.evaluate(() => window.__commits), t3 = Date.now();
+  for (let i = 1; i <= 12; i++) await p.mouse.move(cx3, cy3 - 5 * i);
+  await pintado();
+  const mitad3 = await p.evaluate(() => ({ commits: window.__commits })), pm3 = (await perillasUi())['Trim A'];
+  await p.keyboard.down('Shift');
+  for (let i = 1; i <= 10; i++) await p.mouse.move(cx3, cy3 - 60 - 8 * i);
+  await p.keyboard.up('Shift');
+  await pintado();
+  const c3b = await p.evaluate(() => window.__commits), ms3 = Date.now() - t3;
+  await p.mouse.up(); await pintado();
+  const c3c = await p.evaluate(() => window.__commits), pf3 = (await perillasUi())['Trim A'];
+  await tocarAmbos(true);
+  const l3 = await asentarYLeer(), mal3 = difCanal(l3, esperadoCanal({ 'A.trim': 0.84 }));
+  REG.p3_arrastre = { pointermove: 22, commitsDurante: c3b - c3a, commitsAlSoltar: c3c - c3b, ms: ms3 };
+  ok('p3_perilla_arrastre_sin_react_por_cuadro', mitad3.commits - c3a === 0 && c3b - c3a === 0 && c3c - c3b >= 1 && pm3?.v === 0.8 && Math.abs(pm3.giro - 81) < 1e-3
+    && pf3?.v === 0.84 && Math.abs(pf3.giro - 91.8) < 1e-3 && pf3.t === 'Trim A +4,0 dB' && mal3.length === 0,
+  { commitsDurante: c3b - c3a, commitsAlSoltar: c3c - c3b, mitad: pm3, final: pf3, mal: mal3, trimA: l3?.trimA, esperado: trimEsp(0.84) });
+  await p.locator(perilla('A', 'trim')).dblclick();
+  await tocarAmbos(false);
+  await p.evaluate(() => document.activeElement?.blur());
+
   // Más de 900 s: aviso y NO se baja nada; el deck queda como estaba.
   const s1 = streams.length;
   await cargarEn('A', larga); await sleep(400);
@@ -951,17 +1079,17 @@ try {
   // x9: los valores de la mezcla sobreviven a play, seek y cargar otra pista (los nodos no se recrean).
   // Con los dos decks sonando (ver tocarAmbos); cargar otra pista en B la deja en pausa, con su gain ya aplicado.
   await tocarAmbos(true);
-  await moverMezcla('vol-a', 0.5); await moverMezcla('vol-b', 0.3); await moverMezcla('xf', 0.25); await moverMezcla('fil', 0.4);
+  await moverMezcla('vol-a', 0.5); await moverMezcla('vol-b', 0.3); await moverMezcla('xf', 0.25); await fijarPerilla('A', 'filtro', 0.7); await fijarPerilla('B', 'filtro', 0.7);
   const antesX9 = await asentarYLeer();
   await fijar('A', 30); await sleep(150);
   await cargarEn('B', n3);
   const dx9 = await esperarDeck('B', (d) => d.estado === 'pausa' && d.titulo === n3.title);
-  const despuesX9 = await asentarYLeer(), ux9 = await valoresUi();
+  const despuesX9 = await asentarYLeer(), ux9 = await valoresUi(), px9 = await perillasUi();
   const esperadoX9 = { volA: 0.25, volB: 0.09, xfA: Math.cos(0.25 * Math.PI / 2), xfB: Math.sin(0.25 * Math.PI / 2), lp: NQ, hp: hpEsperada(0.4) };
   const igualX9 = (l) => cercaAbs(l.volA, esperadoX9.volA) && cercaAbs(l.volB, esperadoX9.volB) && cercaAbs(l.xfA, esperadoX9.xfA) && cercaAbs(l.xfB, esperadoX9.xfB) && cercaHz(l.lp, esperadoX9.lp) && cercaHz(l.hp, esperadoX9.hp) && cercaHz(l.lpB, esperadoX9.lp) && cercaHz(l.hpB, esperadoX9.hp);
   ok('x9_mezcla_sobrevive_play_seek_cargar', igualX9(antesX9) && igualX9(despuesX9) && !!dx9
-    && ux9['dj-vol-a'] === 0.5 && ux9['dj-vol-b'] === 0.3 && ux9['dj-crossfader'] === 0.25 && ux9['dj-filtro'] === 0.4,
-  { antes: antesX9, despues: despuesX9, esperado: esperadoX9, ui: ux9, b: dx9?.titulo });
+    && ux9['dj-vol-a'] === 0.5 && ux9['dj-vol-b'] === 0.3 && ux9['dj-crossfader'] === 0.25 && px9['Filtro A']?.v === 0.7 && px9['Filtro B']?.v === 0.7,
+  { antes: antesX9, despues: despuesX9, esperado: esperadoX9, ui: ux9, filtros: px9 && [px9['Filtro A'], px9['Filtro B']], b: dx9?.titulo });
   await p.locator(sel('A', '.dj-play')).click(); await esperarDeck('A', (d) => d.estado === 'pausa', 2000);
 
   // ── k: el DDJ-400 por Web MIDI (sub-paso d), con el requestMIDIAccess FALSO del init script ──
@@ -992,24 +1120,35 @@ try {
   const kk0 = await contadores();
   // k1: cada control llega a SU AudioParam, y la UI lo sigue (data-valor = la posición exacta).
   await enviarMidi([...midi('volA', 12000), ...midi('volB', 4000), ...midi('xf', 3000), ...midi('fil', 13000)]);
-  const lk1 = await asentarYLeer(); await dosCuadros(); const uk1 = await valoresUi();
+  const lk1 = await asentarYLeer(); await dosCuadros(); const uk1 = await valoresUi(), pk1 = await perillasUi();
   await enviarMidi(midi('fil', 2000));
-  const lk1b = await asentarYLeer(); await dosCuadros(); const uk1b = await valoresUi();
+  const lk1b = await asentarYLeer(); await dosCuadros(); const uk1b = await valoresUi(), pk1b = await perillasUi();
   const fA = 2 * pos14(13000) - 1, fB = 2 * pos14(2000) - 1;
   ok('k1_cada_control_llega_a_su_audioparam', cercaAbs(lk1.volA, pos14(12000) ** 2) && cercaAbs(lk1.volB, pos14(4000) ** 2)
     && cercaAbs(lk1.xfA, Math.cos(pos14(3000) * Math.PI / 2)) && cercaAbs(lk1.xfB, Math.sin(pos14(3000) * Math.PI / 2))
     && cercaHz(lk1.hp, hpEsperada(fA)) && cercaHz(lk1.lp, NQ) && cercaHz(lk1b.lp, lpEsperada(fB)) && cercaHz(lk1b.hp, HP0) && cercaHz(lk1.hpB, hpEsperada(fA)) && cercaHz(lk1b.lpB, lpEsperada(fB))
-    && uk1['dj-vol-a'] === pos14(12000) && uk1['dj-vol-b'] === pos14(4000) && uk1['dj-crossfader'] === pos14(3000) && cercaAbs(uk1['dj-filtro'], fA, 1e-12) && cercaAbs(uk1b['dj-filtro'], fB, 1e-12),
-  { lk1, lk1b, uk1, uk1b, esperado: { volA: pos14(12000) ** 2, volB: pos14(4000) ** 2, hp: hpEsperada(fA), lp: lpEsperada(fB) } });
+    && uk1['dj-vol-a'] === pos14(12000) && uk1['dj-vol-b'] === pos14(4000) && uk1['dj-crossfader'] === pos14(3000)
+    && ['A', 'B'].every((l) => cercaAbs(pk1[`Filtro ${l}`]?.v, (fA + 1) / 2, 1e-12) && cercaAbs(pk1b[`Filtro ${l}`]?.v, (fB + 1) / 2, 1e-12)),
+  { lk1, lk1b, uk1, uk1b, filtros: [pk1['Filtro A'], pk1b['Filtro A']], esperado: { volA: pos14(12000) ** 2, volB: pos14(4000) ** 2, hp: hpEsperada(fA), lp: lpEsperada(fB) } });
+  // k1b (1a T4b): el Filtro del DDJ (7:23, fijarFiltro) mueve las DOS perillas de Filtro: su aria-valuetext y su giro siguen al
+  // cambio por MIDI (re-render, sin tocarlas), con la frecuencia REAL del CFX; las otras 8 siguen en su texto del centro.
+  const hzP = (hz) => `${Math.round(hz)} Hz`;   // las dos frecuencias de k1 quedan bajo 1 kHz
+  const CENTRO_P = (l) => ({ [`Trim ${l}`]: `Trim ${l} 0,0 dB`, [`Agudos ${l}`]: `Agudos ${l}: plano`, [`Medios ${l}`]: `Medios ${l}: plano`, [`Graves ${l}`]: `Graves ${l}: plano` });
+  const otrasOk = (pu) => Object.entries({ ...CENTRO_P('A'), ...CENTRO_P('B') }).every(([k, t]) => pu[k]?.t === t && pu[k].v === 0.5 && pu[k].giro === 0);
+  const giroEsp = (v) => (v - 0.5) * 270;   // el navegador serializa el transform con ~6 cifras: se compara a 1e-3 grados
+  ok('k1b_aria_valuetext_de_cada_perilla_tras_midi', ['A', 'B'].every((l) => pk1[`Filtro ${l}`]?.t === `Filtro ${l}: paso alto ${hzP(hpEsperada(fA))}`
+      && pk1b[`Filtro ${l}`]?.t === `Filtro ${l}: paso bajo ${hzP(lpEsperada(fB))}` && Math.abs(pk1[`Filtro ${l}`].giro - giroEsp((fA + 1) / 2)) < 1e-3
+      && Math.abs(pk1b[`Filtro ${l}`].giro - giroEsp((fB + 1) / 2)) < 1e-3) && otrasOk(pk1) && otrasOk(pk1b),
+  { k1: pk1, k1b: pk1b, esperado: [hzP(hpEsperada(fA)), hzP(lpEsperada(fB))] });
   // k2: los 14 bits: 0 → 0, 16383 → 1, (100 << 7 | 50) = 12850; el centro 8192 del crossfader = 0,50003 y
   // el del filtro cae en la zona muerta (1a T2: lp 22 050 y hp 2 en los dos canales).
   const v = [];
   for (const [cual, v14] of [['volA', 0], ['volA', 16383], ['volA', 12850]]) { await enviarMidi(midi(cual, v14)); await dosCuadros(); v.push((await valoresUi())['dj-vol-a']); }
   await enviarMidi([...midi('xf', 8192), ...midi('fil', 8192)]);
-  const lk2 = await asentarYLeer(); await dosCuadros(); const uk2 = await valoresUi();
+  const lk2 = await asentarYLeer(); await dosCuadros(); const uk2 = await valoresUi(), pk2 = await perillasUi();
   ok('k2_14_bits_y_centro_del_filtro_en_zona_muerta', v[0] === 0 && v[1] === 1 && v[2] === pos14(12850) && uk2['dj-crossfader'] === pos14(8192)
-    && Math.abs(uk2['dj-crossfader'] - 0.50003) < 1e-5 && cercaAbs(uk2['dj-filtro'], 2 * pos14(8192) - 1, 1e-12) && cercaHz(lk2.lp, NQ) && cercaHz(lk2.hp, HP0) && cercaHz(lk2.lpB, NQ) && cercaHz(lk2.hpB, HP0)
-    && cercaAbs(lk2.volA, pos14(12850) ** 2) && cercaAbs(lk2.xfA, Math.cos(pos14(8192) * Math.PI / 2)), { v, uk2, lk2 });
+    && Math.abs(uk2['dj-crossfader'] - 0.50003) < 1e-5 && ['A', 'B'].every((l) => cercaAbs(pk2[`Filtro ${l}`]?.v, pos14(8192), 1e-12) && pk2[`Filtro ${l}`].t === `Filtro ${l}: plano`) && cercaHz(lk2.lp, NQ) && cercaHz(lk2.hp, HP0) && cercaHz(lk2.lpB, NQ) && cercaHz(lk2.hpB, HP0)
+    && cercaAbs(lk2.volA, pos14(12850) ** 2) && cercaAbs(lk2.xfA, Math.cos(pos14(8192) * Math.PI / 2)), { v, uk2, lk2, filtros: pk2 && [pk2['Filtro A'], pk2['Filtro B']] });
   // k3: duplicados: MSB, MSB, LSB, LSB idénticos de a pares → 2 setTargetAtTime (uno por valor nuevo), no 4.
   const r3a = (await contadores()).rampas;
   await enviarMidi([[0xb0, 19, 90], [0xb0, 19, 90], [0xb0, 51, 33], [0xb0, 51, 33]]);
@@ -1398,16 +1537,17 @@ try {
     && q10a.sinks.length === q10.sinks.length && q10b.sinks.length === q10.sinks.length && q10a.cues === q10.cues && q10b.cues === q10.cues,
   { q10, q10a, q10b, u10a: u10a.textoEstado, u10b: u10b.textoEstado });
   REG.alto_en_sesion = await medirAlto();
-  // cs12: el alto de la biblioteca (djrev/dj.css desde 0a C4, .dj-lista-scroll = calc(100vh − 807px), medido en este mismo estado:
+  // cs12: el alto de la biblioteca (djrev/dj.css desde 0a C4, .dj-lista-scroll = calc(100vh − 815px), medido en este mismo estado:
   // decks cargados con su registro, «Mezcla» y «Audífonos (cue)» con una salida lista, el aviso de 3-4 y, desde e3b,
-  // la fila de volumen y desfase). A 1280×1080 la lista mide 1080 − 807 = 273 px, la página no scrollea por fuera y debajo de la lista sólo
+  // la fila de volumen y desfase; 1a T4b: la Mezcla con las dos tiras de perillas, en una fila a 1280, y X medido = 815, era
+  // 807). A 1280×1080 la lista mide 1080 − 815 = 265 px, la página no scrollea por fuera y debajo de la lista sólo
   // quedan los paddings de abajo (el hueco a 800 px de alto, donde la lista está en su mínimo y la página
   // desborda, es el mismo: lo que hay debajo de la lista no depende del alto).
   await p.setViewportSize({ width: 1280, height: 1080 }); await sleep(300);
   const alto12 = await medirAlto();
   await p.setViewportSize({ width: 1280, height: 800 }); await sleep(300);
   const pie = REG.alto_en_sesion ? REG.alto_en_sesion.scrollH - (REG.alto_en_sesion.clientH - REG.alto_en_sesion.hueco) : null;   // lo que hay debajo de la lista, a 800
-  ok('cs12_biblioteca_llena_el_alto_sin_scroll_exterior', !!alto12 && alto12.lista === 1080 - 807 && alto12.scrollH <= alto12.clientH && pie !== null && Math.abs(alto12.hueco - pie) <= 1,
+  ok('cs12_biblioteca_llena_el_alto_sin_scroll_exterior', !!alto12 && alto12.lista === 1080 - 815 && alto12.scrollH <= alto12.clientH && pie !== null && Math.abs(alto12.hueco - pie) <= 1,
     { alto12, pie });
 
   // cs6: con el foco en el selector, M, F, flechas y Espacio (y elegir otra opción) NO cambian la salida del
@@ -1530,6 +1670,11 @@ try {
   const txtDes = (n) => (n > 0 ? `+${n} ms` : n < 0 ? `−${-n} ms` : '0 ms');
 
   {   // los casos ce en su propio bloque: sus nombres no chocan con los del resto
+    // pc0 (1a T4b, 1.ª mitad): perillas movidas ANTES de abrir el cue (el contexto de cue que se use nace después: más
+    // contextos de cue que antes): las lee pc0, abajo.
+    const PRE_CUE = { 'A.trim': 0.8, 'A.filtro': 0.3, 'B.graves': 0.1, 'B.agudos': 0.7 };
+    const cuesAntes = (await cueCtx()).cues;
+    for (const [k, v] of Object.entries(PRE_CUE)) await fijarPerilla(k[0], k.slice(2), v);
     // ce1: el botón Cue de cada deck, deshabilitado sin salida y en 'error' (cada uno con su title) y habilitado con
     // la salida lista; volumen (0,50) y desfase (0 ms) sólo con la salida elegida y sin error.
     const b1a = await botones();
@@ -1564,8 +1709,59 @@ try {
     // de CUE (window.__ac.respuestaCue) = la del mismo canal del master (trim → vol), a la misma tasa (44 100 los dos):
     // plano, el kill de cada banda (sustituido sólo en la cuenta) y con el Filtro movido a cada lado (la perilla única mueve
     // el CFX de master y cue). Se asienta ≥ 0,3 s en el reloj de CADA contexto antes de leer.
+    // pc0..pc2 (1a T4b): con los DOS decks sonando y su cue activo (Cue B y play en B; después pausa y play en A, para que la
+    // última fuente de cue sea la de A: canalesCue reconoce el canal de A por eso), se leen los 10 parámetros del master
+    // (leer) y del cue (leerCue), asentados ≥ 0,3 s en el reloj de CADA contexto.
+    const leerAmbos = () => p.evaluate(async () => {
+      const r = window.__ac, m = r.master();
+      r.marcarA();
+      const g = r.canalesCue();
+      if (!g) return { error: 'sin cue' };
+      const t0 = m.currentTime, c0 = g.c.currentTime, w0 = performance.now();
+      while ((m.currentTime < t0 + 0.3 || g.c.currentTime < c0 + 0.3) && performance.now() - w0 < 3000) await new Promise((res) => setTimeout(res, 20));
+      return { master: r.leer(), cue: r.leerCue() };
+    });
+    await p.locator(sel('B', '.dj-cue-btn')).click();
+    await p.locator(sel('B', '.dj-play')).click(); await esperarDeck('B', (d) => d.estado === 'sonando', 2000);
+    await p.locator(sel('A', '.dj-play')).click(); await esperarDeck('A', (d) => d.estado === 'pausa', 2000);
+    await p.locator(sel('A', '.dj-play')).click(); await esperarDeck('A', (d) => d.estado === 'sonando', 2000);
+    await esperar(async () => ((await fuentesCue()).n >= 2 ? true : null), 2000); await sleep(150);
+    // pc0 (2.ª mitad): el cue se abrió DESPUÉS de mover las perillas (en ce1): nace con esos valores, los del master.
+    const l0 = await leerAmbos(), q0 = await cueCtx();
+    const e0 = esperadoCanal(PRE_CUE);
+    ok('pc0_perillas_antes_del_cue_el_cue_nace_igual_al_master', q0.cues > cuesAntes && !l0.error && difCanal(l0.cue, e0).length === 0 && difCanal(l0.master, e0).length === 0,
+      { cuesAntes, cues: q0.cues, malCue: difCanal(l0.cue, e0), malMaster: difCanal(l0.master, e0), cue: l0.cue, master: l0.master });
+    for (const k of Object.keys(PRE_CUE)) await p.locator(perilla(k[0], k.slice(2))).dblclick();
+    // pc1: cada una de las 10 perillas mueve SÓLO su parámetro y SÓLO su lado, en el master Y en el cue.
+    const pc1 = [];
+    for (const lado of LADOS_X) for (const tipo of TIPOS_P) {
+      await fijarPerilla(lado, tipo, PRUEBA_P[tipo]);
+      const l = await leerAmbos(), e = esperadoCanal({ [`${lado}.${tipo}`]: PRUEBA_P[tipo] });
+      pc1.push({ perilla: `${tipo} ${lado}`, malMaster: difCanal(l.master, e), malCue: difCanal(l.cue, e) });
+      await p.locator(perilla(lado, tipo)).dblclick();
+    }
+    ok('pc1_cada_perilla_mueve_solo_su_parametro_y_su_lado_en_master_y_cue', pc1.length === 10 && pc1.every((x) => x.malMaster.length === 0 && x.malCue.length === 0), { pc1 });
+    // pc2: valores DISTINTOS por lado (las 10 a la vez): el cue de A es el master de A y NO el de B (y al revés).
+    const DISTINTOS = { 'A.trim': 0.7, 'A.agudos': 0.3, 'A.medios': 0.6, 'A.graves': 0.2, 'A.filtro': 0.35, 'B.trim': 0.4, 'B.agudos': 0.8, 'B.medios': 0.1, 'B.graves': 0.9, 'B.filtro': 0.7 };
+    for (const [k, v] of Object.entries(DISTINTOS)) await fijarPerilla(k[0], k.slice(2), v);
+    const l2 = await leerAmbos(), e2 = esperadoCanal(DISTINTOS);
+    const ladoDe = (x, l) => (!x ? null : l === 'A' ? [x.trimA, ...x.bandasA, x.lp, x.hp] : [x.trimB, ...x.bandasB, x.lpB, x.hpB]);
+    const igual = (a, b) => !!a && !!b && a.every((x, i) => Math.abs(x - b[i]) <= 1e-3 * Math.max(1, Math.abs(b[i])));
+    ok('pc2_valores_distintos_por_lado_cue_a_es_master_a_y_no_b', !l2.error && difCanal(l2.master, e2).length === 0 && difCanal(l2.cue, e2).length === 0
+      && igual(ladoDe(l2.cue, 'A'), ladoDe(l2.master, 'A')) && igual(ladoDe(l2.cue, 'B'), ladoDe(l2.master, 'B'))
+      && !igual(ladoDe(l2.cue, 'A'), ladoDe(l2.master, 'B')) && !igual(ladoDe(l2.cue, 'B'), ladoDe(l2.master, 'A')),
+    { malMaster: difCanal(l2.master, e2), malCue: difCanal(l2.cue, e2), cueA: ladoDe(l2.cue, 'A'), masterA: ladoDe(l2.master, 'A'), masterB: ladoDe(l2.master, 'B') });
+    for (const k of Object.keys(DISTINTOS)) await p.locator(perilla(k[0], k.slice(2))).dblclick();
+    // Asentar con B todavía sonando: en pausa, los AudioParam del canal B del master dejan de procesarse y la rampa al centro
+    // quedaría a medio camino (ct1 compara master y cue).
+    const lCentro = await leerAmbos();
+    REG.pc_al_centro = { master: difCanal(lCentro.master, esperadoCanal({})), cue: difCanal(lCentro.cue, esperadoCanal({})) };
+    // Vuelta al estado de ce3: B en pausa y sin cue (ce4 lo prende), A sonando con su cue.
+    await p.locator(sel('B', '.dj-play')).click(); await esperarDeck('B', (d) => d.estado === 'pausa', 2000);
+    await p.locator(sel('B', '.dj-cue-btn')).click();
+    await p.evaluate(() => document.activeElement?.blur());
+
     const FRc = Array.from({ length: 31 }, (_, i) => 20 * Math.pow(1000, i / 30));
-    const filAntes = (await valoresUi())['dj-filtro'];
     const comparaCue = () => p.evaluate(async (FRc) => {
       const r = window.__ac, m = r.master();
       r.marcarA();
@@ -1581,12 +1777,14 @@ try {
       }
       return { dif, n: g.n, tasas: [m.sampleRate, g.c.sampleRate], lpCue: g.A.lp.frequency.value, lpMaster: gm.A.lp.frequency.value, hpCue: g.B.hp.frequency.value, hpMaster: gm.B.hp.frequency.value };
     }, FRc);
-    await moverMezcla('fil', 0); const ct0 = await comparaCue();
-    await moverMezcla('fil', -0.5); const ctIzq = await comparaCue();
-    await moverMezcla('fil', 0.6); const ctDer = await comparaCue();
-    await moverMezcla('fil', filAntes); await sleep(300);
+    // 1a T4b: el Filtro es una perilla por canal: al centro, A a la izquierda con B a la derecha, y al revés.
+    const ct0 = await comparaCue();
+    await fijarPerilla('A', 'filtro', 0.25); await fijarPerilla('B', 'filtro', 0.8); const ctIzq = await comparaCue();
+    await fijarPerilla('A', 'filtro', 0.8); await fijarPerilla('B', 'filtro', 0.25); const ctDer = await comparaCue();
+    for (const lado of LADOS_X) await p.locator(perilla(lado, 'filtro')).dblclick();
+    await p.evaluate(() => document.activeElement?.blur()); await sleep(300);
     ok('ct1_cue_respuesta_analitica_igual_al_master', [ct0, ctIzq, ctDer].every((x) => !x.error && x.n === 2 && x.dif <= 1e-6 && x.tasas[0] === 44100 && x.tasas[1] === 44100)
-      && ctIzq.lpCue < 2000 && ctDer.hpCue > 100 && ct0.lpCue === 22050, { ct0, ctIzq, ctDer });
+      && ctIzq.lpCue < 2000 && ctIzq.hpCue > 100 && ctDer.lpCue === 22050 && ctDer.hpCue === 2 && ct0.lpCue === 22050 && ct0.hpCue === 2, { ct0, ctIzq, ctDer });
 
     // ce4: los dos cues a la vez: «cue A y B»; Cue B en pausa no crea fuente; play en B, una.
     const s4 = await fuentesCue();
@@ -2182,6 +2380,30 @@ try {
 
     await recargarCr(null, { permiso: 'granted' }, null);   // sin bloqueo y sin nada guardado
     await p.evaluate(() => sessionStorage.removeItem('__fdCfg'));
+  }
+
+  // t48 (1a T4b): el master NACE a 48 000 (init script: sessionStorage '__acTasaMaster', el constructor del master recibe
+  // sampleRate 48 000 en vez de la tasa que pidió el motor) y el cue se pide a 44 100 como siempre. Con las perillas al centro,
+  // el lowpass de cada canal de CUE es el Nyquist de SU contexto (22 050), no el del master; el del master, 24 000.
+  {
+    await p.evaluate(() => sessionStorage.setItem('__acTasaMaster', '48000'));
+    await recargarCue({ permiso: 'granted' });
+    await cargarEn('A', n1); await esperarDeck('A', (d) => d.estado === 'pausa');
+    await p.locator('.dj-buscar').fill('');
+    await esperarCue((u) => u.lista === 'lista');
+    await usar('wave-0001', '1-2');
+    const u48 = await esperarCue((u) => u.salida === 'wave-0001' && u.estado === 'lista' && u.contexto === '1') ?? await cueUi();
+    const t48 = await p.evaluate(() => {
+      const r = window.__ac, m = r.master(), g = r.canalesCue(), gm = r.grafo();
+      return { tasas: [m?.sampleRate ?? null, g?.c.sampleRate ?? null], pedidoMaster: r.opciones[r.lista.indexOf(m)] ?? null,
+        lpCue: g ? g.canales.map((k) => k.lp?.frequency.value ?? null) : null, lpMaster: gm ? gm.canales.map((k) => k.lp?.frequency.value ?? null) : null,
+        texto: document.querySelector('.dj-tira-a .dj-perilla-filtro [role="slider"]')?.getAttribute('aria-valuetext') ?? null };
+    });
+    ok('t48_master_a_48000_lp_del_cue_al_centro_22050', u48.contexto === '1' && t48.tasas[0] === 48000 && t48.tasas[1] === 44100 && t48.pedidoMaster?.sampleRate === 44100
+      && t48.lpCue?.length === 2 && t48.lpCue.every((x) => x === 22050) && t48.lpMaster?.length === 2 && t48.lpMaster.every((x) => x === 24000) && t48.texto === 'Filtro A: plano',
+    { u48: [u48.salida, u48.estado, u48.contexto], ...t48 });
+    await clicSiHay('.dj-cue-quitar');
+    await p.evaluate(() => { sessionStorage.removeItem('__acTasaMaster'); sessionStorage.removeItem('__fdCfg'); });
   }
 
   await p.evaluate(() => window.__player()?.pause());

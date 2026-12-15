@@ -90,8 +90,8 @@
 .dj-deck-aviso p, .dj-cue-aviso p { margin: 0 0 8px; }
 .dj-deck-aviso-acciones { display: flex; gap: 8px; }
 
-/* Sub-paso c: la seccion "Mezcla" entre los decks y la biblioteca. Mismo panel que un deck; cuatro
-   controles en fila (dos por fila por debajo de 900 px). */
+/* Sub-paso c: la seccion "Mezcla" entre los decks y la biblioteca. Mismo panel que un deck. Desde 1a T4b: las dos
+   tiras de canal (5 perillas cada una) y los tres faders (Volumen A, Crossfader, Volumen B). */
 .dj-mezcla, .dj-cue {
   margin-top: 16px;
   background: var(--dj-surface, #1a1a1a);
@@ -106,12 +106,53 @@
 .dj-midi { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 13px; color: var(--dj-text-muted, #888888); }
 .dj-midi[data-estado="conectado"] .dj-midi-estado { color: var(--dj-text, #f0f0f0); }
 .dj-midi-estado { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* 1a T4b: DOS filas (las tiras arriba, los faders abajo); UNA [tira A | Vol A, Crossfader, Vol B | tira B] cuando
+   MezclaDj marca data-fila="una" (su propio ancho alcanza: desde 1280 px de ventana sin la cola y desde 1600 con ella)
+   y TRES (cada tira en su fila, los faders abajo) con data-fila="tres", cuando las dos tiras no caben lado a lado (la
+   cola abierta a 900 y 1024 px). Los umbrales, en ConsolaDj.jsx (UNA_FILA_PX, DOS_TIRAS_PX). */
 .dj-mezcla-controles {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-areas: "ta ta ta tb tb tb" "va va xf xf vb vb";
   gap: 12px 24px;
 }
-@media (max-width: 899px) { .dj-mezcla-controles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.dj-mezcla-controles[data-fila="una"] {
+  grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) auto;
+  grid-template-areas: "ta va xf vb tb";
+}
+.dj-mezcla-controles[data-fila="tres"] { grid-template-areas: "ta ta ta ta ta ta" "tb tb tb tb tb tb" "va va xf xf vb vb"; }
+.dj-mezcla-controles > .dj-tira-a { grid-area: ta; }
+.dj-mezcla-controles > .dj-tira-b { grid-area: tb; }
+.dj-mezcla-controles > .dj-vol-a { grid-area: va; }
+.dj-mezcla-controles > .dj-crossfader { grid-area: xf; }
+.dj-mezcla-controles > .dj-vol-b { grid-area: vb; }
+/* La tira y la perilla (PerillaDj.jsx): el nombre arriba y el dial de 40 px; la marca gira (transform en linea, de
+   -135 a +135 grados) alrededor del centro del dial. Sin valor visible: va en aria-valuetext. */
+.dj-tira { display: flex; justify-content: center; gap: 8px; min-width: 0; }
+.dj-perilla { display: flex; flex-direction: column; align-items: center; gap: 4px; flex: 0 0 48px; width: 48px; }
+.dj-perilla-nombre { font-size: 13px; color: var(--dj-text-muted, #888888); white-space: nowrap; }
+.dj-perilla-dial {
+  position: relative;
+  width: 40px;
+  height: 40px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  border: 1px solid var(--dj-border, #2c2c2c);
+  background: var(--dj-surface-hover, #2a2a2a);
+  cursor: ns-resize;
+  touch-action: none;
+}
+.dj-perilla-dial:focus-visible { outline: 2px solid var(--dj-accent, #a78bfa); outline-offset: 2px; }
+.dj-perilla-marca {
+  position: absolute;
+  left: calc(50% - 1px);
+  top: 4px;
+  width: 2px;
+  height: calc(50% - 4px);
+  border-radius: 1px;
+  background: var(--dj-accent, #a78bfa);
+  transform-origin: 50% 100%;
+}
 .dj-control, .dj-cue-control { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .dj-control-cabeza { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 13px; min-width: 0; }
 .dj-control-nombre { color: var(--dj-text-muted, #888888); white-space: nowrap; }
@@ -171,10 +212,11 @@
 .dj-biblioteca-nota { color: var(--dj-text-muted, #888888); font-size: 14px; }
 .dj-lista-scroll {
   margin-top: 10px;
-  /* 807: medido con dj-func (cs12) a 1280 px de ancho, con los decks cargados (con su registro), "Mezcla" y
-     "Audifonos (cue)" con una salida lista, el aviso de 3-4 y la fila de volumen y desfase (e3b): es lo que
-     ocupa la pagina fuera de la lista. Sin las notas de cue de los decks (con ellas, 825: ver dj-func). */
-  height: max(240px, calc(100vh - 807px));
+  /* 815: medido con dj-func (cs12) a 1280 px de ancho, con los decks cargados (con su registro), "Mezcla" (desde
+     1a T4b con las dos tiras de perillas, en una fila a ese ancho) y "Audifonos (cue)" con una salida lista, el aviso
+     de 3-4 y la fila de volumen y desfase (e3b): es lo que ocupa la pagina fuera de la lista. Era 807 con el slider
+     "Filtro" unico. Sin las notas de cue de los decks. */
+  height: max(240px, calc(100vh - 815px));
   overflow-y: auto;
   border: 1px solid var(--dj-border, #2c2c2c);
   border-radius: 10px;

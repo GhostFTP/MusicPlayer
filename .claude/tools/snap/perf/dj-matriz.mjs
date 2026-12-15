@@ -31,7 +31,8 @@
 //     (texto perdido sin aviso); con ellipsis sólo se REGISTRA (conElipsis: clase, texto y px; en V1 se aceptan los
 //     nombres largos con puntos suspensivos). EXCLUSIÓN 5: el eje con overflow auto o scroll (la lista de la biblioteca):
 //     ese contenido se alcanza scrolleando, no se pierde.
-//   · objetivos_24px: todo control visible y HABILITADO (button, select, input que no sea range, a, [role=button]) mide
+//   · objetivos_24px: todo control visible y HABILITADO (button, select, input que no sea range, a, [role=button] y, desde
+//     1a T4b, [role=slider]: las perillas de la tira de canal) mide
 //     al menos 24×24 px (WCAG 2.2, 2.5.8). Red: los medidos (por selector) CUADRAN con los contados aparte (recorriendo
 //     todos los elementos por tagName/role) y hay alguno. Los range se miden por su CAJA y sólo van al registro
 //     (rangos < 44 y sus cajas). Registro: cuántos controles miden menos de 44×44 (menos44).
@@ -40,9 +41,9 @@
 //   · decks_a_la_vista (sólo ventanas SIN cola y de 768 px de alto o más): la PROMESA literal de djrev/dj.css:18-20,
 //     «La lista de la biblioteca scrollea en su PROPIA caja (.dj-lista-scroll, el scroller de useWindowedRows): los
 //     decks quedan siempre a la vista.» → con el scroll de .main-content arriba, los dos .dj-deck enteros dentro de lo
-//     visible de .main-content. djrev/dj.css:174-177 (el 807) no promete nada visible: es la medida de cs12 (dj-func), que
+//     visible de .main-content. djrev/dj.css:217-221 (el 815; era 807 antes de 1a T4b) no promete nada visible: es la medida de cs12 (dj-func), que
 //     no se duplica; acá sólo se REGISTRAN el scroll vertical de .main-content (scrollV) y la X fuera de la lista
-//     (la fórmula de medirAlto, dj-func.mjs:1177-1188).
+//     (la fórmula de medirAlto, dj-func.mjs:1454-1465).
 //   Antes de medir cada celda, el scroll de .main-content se pone arriba (el clic de Playwright al armar el estado lo
 //   puede mover; no cambia nada en horizontal).
 //   Red anti pase en falso, DENTRO de cada métrica: .dj-page existe, se midió al menos un elemento y la medida se
@@ -242,10 +243,10 @@ const medir = () => {
 
   // (C) OBJETIVOS: los controles visibles y habilitados (no range) por un selector, y CONTADOS APARTE recorriendo todos
   // los elementos por tagName/role (la red: si uno de los dos caminos se salta controles, no cuadran).
-  const SEL_CTRL = 'button, select, input:not([type="range"]), a, [role="button"]';
+  const SEL_CTRL = 'button, select, input:not([type="range"]), a, [role="button"], [role="slider"]';
   const habil = (e) => vis(e) && !e.matches(':disabled');
   const medidosCtrl = [...pg.querySelectorAll(SEL_CTRL)].filter(habil);
-  const esCtrl = (e) => ['BUTTON', 'SELECT', 'A'].includes(e.tagName) || (e.tagName === 'INPUT' && e.type !== 'range') || e.getAttribute('role') === 'button';
+  const esCtrl = (e) => ['BUTTON', 'SELECT', 'A'].includes(e.tagName) || (e.tagName === 'INPUT' && e.type !== 'range') || ['button', 'slider'].includes(e.getAttribute('role'));
   const contados = todos.filter((e) => esCtrl(e) && habil(e)).length;
   const caja = (e) => { const q = e.getBoundingClientRect(); return [px(q.width), px(q.height)]; };
   const chicos = medidosCtrl.filter((e) => { const [w, h] = caja(e); return w < 24 || h < 24; })
