@@ -21,7 +21,10 @@ const { antesDeBajar, cargarPista, MAX_SEG, MEMORIA_AVISO_B, TASA_PEOR_CASO } = 
 const { clasificarRespuesta, crearBajarSonoraRev, aPistaDj, aPistasDj, crearAlmacenSonoraRev, claveReal, crearProveedorSonoraRev, CLAVES_GUARDADAS, PREFIJO_CLAVES, crearAlmacenLocal } = await desde('music-client/src/dj/proveedorSonoraRev.js');
 const { validarProveedor, almacenSeguro, llamarGancho } = await desde('music-client/src/djrev/proveedor.js');
 const { crearMotor, TASA_DJ, TAU, Q_FILTRO, GUARDA_CUE } = await desde('music-client/src/djrev/motor/motor.js');
-const { interpretar, crearCombinador, crearDeduplicador, valorParaMotor, aplicar, crearColector, crearConexionMidi, MAPA_DDJ400 } = await desde('music-client/src/djrev/motor/midi.js');
+const { interpretar, crearCombinador, crearDeduplicador, valorParaMotor, aplicar, crearColector, crearConexionMidi, MAPA_DDJ400, controlesActivos, PERILLAS_MIDI } = await desde('music-client/src/djrev/motor/midi.js');
+// DJ-V2 1a T5: el texto accesible con la marca «sin sincronizar» (y textoPerilla, con otro nombre: el bloque de perilla.js
+// de más abajo tiene el suyo).
+const { textoPerilla: textoPerillaT5, textoAccesible, TEXTO_SIN_SYNC } = await desde('music-client/src/djrev/perilla.js');
 const { recortarDesfase, volumenCue, offsetRelojes, planCue, filtrarSalidas, hayNombres, elegirGuardada, textoAviso, validarCanales, DESFASE_MAX_MS, VOLUMEN_CUE_INICIAL,
   nombresVisibles, decidirEleccion, textoListaSalidas, textoEstadoCue,
   textoCuesActivos, estadoBotonCue, textoNotaCue, textoDesfase, crearDiferido, buscarVuelta, pistaMezcladora,
@@ -1522,6 +1525,9 @@ const motorFalso = (log = []) => ({
   fijarVolumen: (lado, v) => { log.push(['fijarVolumen', lado, v]); return true; },
   fijarCrossfader: (v) => { log.push(['fijarCrossfader', v]); return true; },
   fijarFiltro: (v) => { log.push(['fijarFiltro', v]); return true; },
+  fijarTrim: (lado, v) => { log.push(['fijarTrim', lado, v]); return true; },
+  fijarEq: (lado, banda, v) => { log.push(['fijarEq', lado, banda, v]); return true; },
+  fijarFiltroCanal: (lado, v) => { log.push(['fijarFiltroCanal', lado, v]); return true; },
   contexto: () => ({ state: 'running', sampleRate: 44100, baseLatency: 0.01, outputLatency: 0.04 }),
   decks: { A: { estado: () => ({ sonando: true }) }, B: { estado: () => ({ sonando: false }) } },
   opciones: { latencyHint: 'interactive' },
@@ -1529,17 +1535,44 @@ const motorFalso = (log = []) => ({
   alCerrar(fn) { this._cierre = fn; return () => {}; },
 });
 {
+  // DJ-V2 1a T5: el mapa son DATOS. 13 controles (los números medidos por Oscar: TRIM 04, EQ HI 07, MID 0B, LOW 0F por deck;
+  // CFX 17 y 18 en el canal 7); los 13 verificados (2026-12-16: Oscar probó Trim y EQ con la DDJ-400 real); invertir false en
+  // todos; congelado. controlesActivos: sin diag los verificados (hoy los 13), con diag todos; con un mapa que tiene uno sin
+  // verificar, ése sólo con diag.
+  const CLAVES = ['1:19', '2:19', '7:31', '1:4', '1:7', '1:11', '1:15', '2:4', '2:7', '2:11', '2:15', '7:23', '7:24'];
+  const VERIF = CLAVES;
+  const mapaUno = { x: { funcion: 'trim', lado: 'A', verificado: false, invertir: false }, y: { funcion: 'trim', lado: 'B', verificado: true, invertir: false } };
+  const ent = Object.entries(MAPA_DDJ400);
+  const congelado = Object.isFrozen(MAPA_DDJ400) && ent.every(([, c]) => Object.isFrozen(c));
+  ok('midi_mapa_ddj400_datos_verificado_e_invertir', JSON.stringify(Object.keys(MAPA_DDJ400).sort()) === JSON.stringify([...CLAVES].sort()) && congelado
+    && ent.every(([k, c]) => c.verificado === VERIF.includes(k) && c.invertir === false)
+    && JSON.stringify(Object.keys(controlesActivos(false)).sort()) === JSON.stringify([...VERIF].sort())
+    && JSON.stringify(Object.keys(controlesActivos(true)).sort()) === JSON.stringify([...CLAVES].sort())
+    && JSON.stringify(Object.keys(controlesActivos(false, mapaUno))) === '["y"]' && JSON.stringify(Object.keys(controlesActivos(true, mapaUno))) === '["x","y"]'
+    && JSON.stringify(PERILLAS_MIDI) === JSON.stringify(['trim', 'agudos', 'medios', 'graves', 'filtro']), { mapa: MAPA_DDJ400 });
+  // Cada control a SU setter y SU lado (el filtro de cada canal con la posición tal cual, de 0 a 1).
   const mf = motorFalso();
-  const f = (clave) => MAPA_DDJ400[clave];
-  aplicar(mf, f('1:19'), 0.25); aplicar(mf, f('2:19'), 0.75); aplicar(mf, f('7:31'), 0.1); aplicar(mf, f('7:23'), 1); aplicar(mf, f('7:23'), 0);
-  const sinMapa = aplicar(mf, MAPA_DDJ400['1:7'], 0.5);
-  ok('midi_mapa_ddj400_al_setter_correcto', JSON.stringify(mf.log) === JSON.stringify([['fijarVolumen', 'A', 0.25], ['fijarVolumen', 'B', 0.75], ['fijarCrossfader', 0.1], ['fijarFiltro', 1], ['fijarFiltro', -1]])
-    && sinMapa === false && Object.keys(MAPA_DDJ400).length === 4, { log: mf.log });
-  // El centro de la perilla (MSB 64, LSB 0 = 8192) y su vecino 8191 caen en la zona muerta del filtro.
-  const centro = filtroFrecuencias(valorParaMotor('filtro', 8192 / 16383));
-  const vecino = filtroFrecuencias(valorParaMotor('filtro', 8191 / 16383));
-  ok('midi_centro_del_filtro_en_zona_muerta', centro.lp === LP_NEUTRA && centro.hp === HP_NEUTRA && vecino.lp === LP_NEUTRA && vecino.hp === HP_NEUTRA
-    && Math.abs(valorParaMotor('filtro', 8192 / 16383) - 0.000061) < 1e-6, { f: valorParaMotor('filtro', 8192 / 16383), centro });
+  for (const k of CLAVES) aplicar(mf, MAPA_DDJ400[k], 0.25);
+  const sinMapa = aplicar(mf, MAPA_DDJ400['1:5'], 0.5);
+  ok('midi_mapa_ddj400_al_setter_correcto', JSON.stringify(mf.log) === JSON.stringify([['fijarVolumen', 'A', 0.25], ['fijarVolumen', 'B', 0.25], ['fijarCrossfader', 0.25],
+    ['fijarTrim', 'A', 0.25], ['fijarEq', 'A', 'agudos', 0.25], ['fijarEq', 'A', 'medios', 0.25], ['fijarEq', 'A', 'graves', 0.25],
+    ['fijarTrim', 'B', 0.25], ['fijarEq', 'B', 'agudos', 0.25], ['fijarEq', 'B', 'medios', 0.25], ['fijarEq', 'B', 'graves', 0.25],
+    ['fijarFiltroCanal', 'A', 0.25], ['fijarFiltroCanal', 'B', 0.25]]) && sinMapa === false && !mf.log.some((x) => x[0] === 'fijarFiltro'), { log: mf.log });
+  // invertir: el setter recibe 1 − pos (y nada más cambia).
+  const mi = motorFalso();
+  aplicar(mi, { ...MAPA_DDJ400['1:4'], invertir: true }, 0.25); aplicar(mi, { ...MAPA_DDJ400['7:24'], invertir: true }, 1); aplicar(mi, MAPA_DDJ400['1:4'], 0.25);
+  ok('midi_invertir_da_la_vuelta', JSON.stringify(mi.log) === JSON.stringify([['fijarTrim', 'A', 0.75], ['fijarFiltroCanal', 'B', 0], ['fijarTrim', 'A', 0.25]])
+    && valorParaMotor({ invertir: true }, 0.3) === 0.7 && valorParaMotor({ invertir: false }, 0.3) === 0.3, { log: mi.log });
+  // Los pares de 14 bits de la tira (LSB = MSB + 32): TRIM A 04/24, LOW B 0F/2F, CFX B 18/38.
+  const cb = crearCombinador();
+  const t = [[0xb0, 4, 100], [0xb0, 36, 50], [0xb1, 15, 1], [0xb1, 47, 127], [0xb6, 24, 64], [0xb6, 56, 0]].map((b) => cb.recibir(interpretar(b)));
+  ok('midi_14_bits_de_la_tira', t[1].clave === '1:4' && t[1].pos === (100 * 128 + 50) / 16383 && t[3].clave === '2:15' && t[3].pos === (128 + 127) / 16383
+    && t[5].clave === '7:24' && t[5].pos === 8192 / 16383 && t.every((x) => x.modo !== '7 bits'), { t });
+  // El centro de la perilla (MSB 64, LSB 0 = 8192) y su vecino 8191 caen en la zona muerta del CFX del canal: plano.
+  const centro = textoPerillaT5('filtro', 'A', valorParaMotor(MAPA_DDJ400['7:23'], 8192 / 16383), 44100);
+  const vecino = textoPerillaT5('filtro', 'B', valorParaMotor(MAPA_DDJ400['7:24'], 8191 / 16383), 44100);
+  ok('midi_centro_del_filtro_en_zona_muerta', centro === 'Filtro A: plano' && vecino === 'Filtro B: plano' && Math.abs(valorParaMotor(MAPA_DDJ400['7:23'], 8192 / 16383) - 0.50003) < 1e-5,
+    { centro, vecino });
 }
 {
   const col = crearColector();
@@ -1635,6 +1668,99 @@ const motorFalso = (log = []) => ({
     ok('midi_doble_montaje_un_solo_oyente', F.ddj.oy.size === 1 && F.acc.oy.size === 1 && c2.estado().estado === 'conectado' && c1.estado().estado !== 'conectado'
       && c0.estado().estado !== 'conectado', { oy: [F.ddj.oy.size, F.acc.oy.size], c0: c0.estado(), c1: c1.estado(), c2: c2.estado() });
     c2.cerrar();
+  }
+  // DJ-V2 1a T5: la conexión con la tira. Sin diag se escuchan los verificados: con el mapa real, los 13 (Trim, EQ y 7:23 /
+  // 7:24, cada uno a su canal); con un mapa donde Trim A NO está verificado, ése se ignora y Trim B no. Con diag, cada
+  // perilla: UN setter, dentro de silencio(), y DESPUÉS alPerilla(lado, funcion).
+  {
+    const F = fake({ permiso: 'granted' });
+    const log = [];
+    const mf = motorFalso(log);
+    let callado = false, enSilencio = 0, malSilencio = 0;
+    const silencio = (fn) => { callado = true; enSilencio++; try { return fn(); } finally { callado = false; } };
+    const mfs = new Proxy(mf, { get(o, k) { const v = o[k]; return typeof v === 'function' && String(k).startsWith('fijar') ? (...a) => { if (String(k) !== 'fijarVolumen' && String(k) !== 'fijarCrossfader' && !callado) malSilencio++; return v.apply(o, a); } : v; } });
+    const pintadas = [];
+    const cs = crearConexionMidi({ motor: mfs, nav: F.nav, silencio, alPerilla: (l, f) => pintadas.push([l, f, log.length]) });
+    await cs.autoConectar(); await tic();
+    const par = (st, n, v14) => [[st, n, v14 >> 7], [st, n + 32, v14 & 127]];
+    for (const b of [...par(0xb0, 4, 3000), ...par(0xb1, 11, 3000), ...par(0xb6, 23, 4000), ...par(0xb6, 24, 12000)]) F.ddj.enviar(b);
+    const sinDiag = log.map((x) => x.slice(0, 3).join(' '));
+    cs.cerrar();
+    const N = fake({ permiso: 'granted' });
+    const logN = [];
+    const mapaSinTrimA = { ...MAPA_DDJ400, '1:4': { ...MAPA_DDJ400['1:4'], verificado: false } };
+    const cu = crearConexionMidi({ motor: motorFalso(logN), nav: N.nav, mapa: mapaSinTrimA });
+    await cu.autoConectar(); await tic();
+    for (const b of [...par(0xb0, 4, 3000), ...par(0xb1, 4, 5000)]) N.ddj.enviar(b);
+    const sinVerif = logN.map((x) => x.slice(0, 2).join(' '));
+    const marcasU = [cu.sinSincronizar('A', 'trim'), cu.sinSincronizar('B', 'trim')];
+    cu.cerrar();
+    ok('midi_sin_diag_solo_los_verificados', JSON.stringify(sinDiag) === JSON.stringify(['fijarTrim A ' + 23 / 127, 'fijarTrim A ' + 3000 / 16383, 'fijarEq B medios', 'fijarEq B medios',
+      'fijarFiltroCanal A ' + 31 / 127, 'fijarFiltroCanal A ' + 4000 / 16383, 'fijarFiltroCanal B ' + 93 / 127, 'fijarFiltroCanal B ' + 12000 / 16383])
+      && JSON.stringify(sinVerif) === JSON.stringify(['fijarTrim B', 'fijarTrim B']) && logN[1][2] === 5000 / 16383 && marcasU[0] === false && marcasU[1] === false,
+    { sinDiag, sinVerif, marcasU });
+    const G = fake({ permiso: 'granted' });
+    log.length = 0; pintadas.length = 0; enSilencio = 0;
+    const cd = crearConexionMidi({ motor: mfs, diag: true, nav: G.nav, silencio, alPerilla: (l, f) => pintadas.push([l, f, log.length]), ahora: () => 0 });
+    await cd.autoConectar(); await tic();
+    const PERS = [[0xb0, 4, 'A', 'trim'], [0xb0, 7, 'A', 'agudos'], [0xb0, 11, 'A', 'medios'], [0xb0, 15, 'A', 'graves'], [0xb6, 23, 'A', 'filtro'],
+      [0xb1, 4, 'B', 'trim'], [0xb1, 7, 'B', 'agudos'], [0xb1, 11, 'B', 'medios'], [0xb1, 15, 'B', 'graves'], [0xb6, 24, 'B', 'filtro']];
+    const cada = PERS.map(([st, cc, lado, funcion], i) => {
+      const l0 = log.length, p0 = pintadas.length;
+      G.ddj.enviar([st, cc, 10 + i]);   // sólo el MSB: «solo MSB» → (10 + i) / 127
+      const nuevos = log.slice(l0), pin = pintadas.slice(p0);
+      const esperado = funcion === 'trim' ? ['fijarTrim', lado, (10 + i) / 127] : funcion === 'filtro' ? ['fijarFiltroCanal', lado, (10 + i) / 127] : ['fijarEq', lado, funcion, (10 + i) / 127];
+      return { funcion, lado, ok: nuevos.length === 1 && JSON.stringify(nuevos[0]) === JSON.stringify(esperado) && pin.length === 1 && pin[0][0] === lado && pin[0][1] === funcion && pin[0][2] === l0 + 1 };
+    });
+    const l1 = log.length, s1 = enSilencio;
+    G.ddj.enviar([0xb0, 19, 30]); G.ddj.enviar([0xb6, 31, 30]);
+    ok('midi_diag_cada_perilla_su_setter_en_silencio_y_luego_pinta', cada.every((x) => x.ok) && malSilencio === 0 && s1 === 10 && enSilencio === s1
+      && log.length === l1 + 2 && pintadas.length === 10, { cada, malSilencio, enSilencio, pintadas });
+    // La marca «sin sincronizar»: conectado + perilla activa + sin mensaje todavía. Sin diag sólo los dos Filtro.
+    const marcas = (cx) => PERS.map(([, , l, f]) => (cx.sinSincronizar(l, f) ? 1 : 0)).join('');
+    const H = fake({ permiso: 'granted' });
+    let cambios = 0;
+    const cm = crearConexionMidi({ motor: motorFalso(), diag: true, nav: H.nav, alCambiar: () => { cambios++; } });
+    const antes = marcas(cm);
+    await cm.autoConectar(); await tic();
+    const alConectar = marcas(cm);
+    H.ddj.enviar([0xb0, 4, 64]); H.ddj.enviar([0xb0, 19, 64]);
+    const trasTrimA = marcas(cm);
+    H.ddj.enviar([0xb1, 4, 64]);   // el mismo cc en el canal 2: Trim B
+    const trasTrimB = marcas(cm);
+    H.ddj.state = 'disconnected'; H.acc.cambio(H.ddj);
+    const desconectado = marcas(cm);
+    const c0 = cambios;
+    H.ddj.state = 'connected'; H.acc.cambio(H.ddj);
+    const reconectado = marcas(cm);
+    const I = fake({ permiso: 'granted' });
+    const cn = crearConexionMidi({ motor: motorFalso(), nav: I.nav });
+    await cn.autoConectar(); await tic();
+    const sinDiagMarcas = marcas(cn);
+    I.ddj.enviar([0xb6, 24, 64]); I.ddj.enviar([0xb0, 7, 64]);
+    const sinDiagTrasB = marcas(cn);
+    ok('midi_marca_sin_sincronizar_hasta_el_primer_mensaje', antes === '0000000000' && alConectar === '1111111111' && trasTrimA === '0111111111' && trasTrimB === '0111101111'
+      && desconectado === '0000000000' && reconectado === '1111111111' && cambios > c0 && sinDiagMarcas === '1111111111' && sinDiagTrasB === '1011111110',
+    { antes, alConectar, trasTrimA, trasTrimB, desconectado, reconectado, sinDiagMarcas, sinDiagTrasB });
+    cd.cerrar(); cm.cerrar(); cn.cerrar();
+  }
+  // Doble montaje (StrictMode) con un mensaje: crear → cerrar → crear, permiso concedido; UN mensaje llega UNA vez al setter
+  // (al del motor vivo, ninguno al del motor cerrado).
+  {
+    const F = fake({ permiso: 'granted' });
+    const log0 = [], log1 = [];
+    const c0 = crearConexionMidi({ motor: motorFalso(log0), nav: F.nav, diag: true });
+    const v0 = c0.autoConectar();
+    c0.cerrar();
+    await v0; await tic();
+    const c1 = crearConexionMidi({ motor: motorFalso(log1), nav: F.nav, diag: true });
+    await c1.autoConectar(); await tic();
+    F.ddj.enviar([0xb0, 4, 70]);
+    const ta = [textoAccesible('trim', 'A', 0.5, 44100, true), textoAccesible('trim', 'A', 0.5, 44100, false), textoAccesible('filtro', 'B', 0.5, 48000, true)];
+    ok('midi_texto_accesible_con_la_marca', TEXTO_SIN_SYNC === 'sin sincronizar con el DDJ-400' && ta[0] === 'Trim A 0,0 dB, sin sincronizar con el DDJ-400'
+      && ta[1] === 'Trim A 0,0 dB' && ta[1] === textoPerillaT5('trim', 'A', 0.5, 44100) && ta[2] === 'Filtro B: plano, sin sincronizar con el DDJ-400', { ta });
+    ok('midi_doble_montaje_un_mensaje_un_setter', log0.length === 0 && log1.length === 1 && log1[0][0] === 'fijarTrim' && F.ddj.oy.size === 1, { log0, log1, oy: F.ddj.oy.size });
+    c1.cerrar();
   }
   // Permiso denegado y sin DDJ-400; sin diag no hay stats.
   {

@@ -746,7 +746,7 @@ try {
     await p.evaluate(() => document.activeElement?.blur());
   };
   const perillasUi = () => p.evaluate(() => Object.fromEntries([...document.querySelectorAll('.dj-perilla [role="slider"]')].map((d) => [d.getAttribute('aria-label'),
-    { v: Number(d.getAttribute('aria-valuenow')), t: d.getAttribute('aria-valuetext'), giro: Number(/rotate\((-?[\d.e+-]+)deg\)/.exec(d.querySelector('.dj-perilla-marca')?.style.transform ?? '')?.[1] ?? NaN) }])));
+    { v: Number(d.getAttribute('aria-valuenow')), t: d.getAttribute('aria-valuetext'), marca: d.hasAttribute('data-sin-sync'), giro: Number(/rotate\((-?[\d.e+-]+)deg\)/.exec(d.querySelector('.dj-perilla-marca')?.style.transform ?? '')?.[1] ?? NaN) }])));
   // Las curvas esperadas, escritas ACÁ (como lpEsperada): zona muerta ±0,02; trim −12 / +6 dB lineal en dB; banda (1 − d)²
   // con kill = 0 a la izquierda y +6 dB a la derecha; el CFX de un canal con f = 2v − 1.
   const ubic = (v) => { const x = Math.min(1, Math.max(0, v)), dist = x - 0.5; if (Math.abs(dist) <= 0.02 + 1e-12) return [0, 0]; return [Math.sign(dist), x === 0 || x === 1 ? 1 : Math.min(1, (Math.abs(dist) - 0.02) / 0.48)]; };
@@ -1095,7 +1095,12 @@ try {
   // ── k: el DDJ-400 por Web MIDI (sub-paso d), con el requestMIDIAccess FALSO del init script ──
   // Mensajes: MSB en cc N, LSB en cc N + 32. par(status, N, v14) → [MSB, LSB].
   const par = (st, n, v14) => [[st, n, v14 >> 7], [st, n + 32, v14 & 127]];
-  const MIDI = { volA: [0xb0, 19], volB: [0xb1, 19], xf: [0xb6, 31], fil: [0xb6, 23] };
+  // 1a T5: por canal. fil = CFX del canal 1 (7:23, Filtro A) y filB = CFX del canal 2 (7:24, Filtro B), los dos verificados.
+  const MIDI = { volA: [0xb0, 19], volB: [0xb1, 19], xf: [0xb6, 31], fil: [0xb6, 23], filB: [0xb6, 24] };
+  // La marca «sin sincronizar» de las 10 perillas, en el orden de PERILLAS_K: '1' = marcada (aro punteado + coletilla).
+  const PERILLAS_K = ['Trim A', 'Agudos A', 'Medios A', 'Graves A', 'Filtro A', 'Trim B', 'Agudos B', 'Medios B', 'Graves B', 'Filtro B'];
+  const COLETILLA = ', sin sincronizar con el DDJ-400';
+  const marcasK = (pu) => PERILLAS_K.map((k) => (pu[k]?.marca && pu[k].t.endsWith(COLETILLA) ? '1' : !pu[k]?.marca && !pu[k]?.t.endsWith(COLETILLA) ? '0' : '?')).join('');
   const midi = (cual, v14) => par(MIDI[cual][0], MIDI[cual][1], v14);
   const enviarMidi = (lista) => p.evaluate((l) => window.__fm.enviar(l), lista);
   const oyentesMidi = () => p.evaluate(() => window.__fm.oyentes());
@@ -1112,6 +1117,9 @@ try {
   const tk0 = await esperarMidi('conectado');
   const pedidos = await p.evaluate(() => window.__fm.pedidos);
   const oy0 = await oyentesMidi();
+  const pk0 = await perillasUi();
+  const bordes = () => p.evaluate(() => Object.fromEntries(['Filtro A', 'Trim A'].map((k) => { const d = document.querySelector(`.dj-perilla [aria-label="${k}"]`); const cs = d && getComputedStyle(d); return [k, cs ? `${cs.borderTopStyle} ${cs.borderTopWidth}` : null]; })));
+  const borde0 = await bordes();
   ok('k0_conectar_pide_permiso_al_clic', k0antes === 0 && t0.boton && t0.estado === 'inactivo' && pedidos.length === 1 && JSON.stringify(pedidos[0]) === JSON.stringify({ sysex: false })
     && tk0?.texto === 'Conectado: DDJ-400' && !tk0.boton && oy0.ddj === 1 && oy0.otro === 0 && oy0.estado === 1, { antes: k0antes, t0, tk0, pedidos, oy0 });
 
@@ -1119,32 +1127,57 @@ try {
   await tocarAmbos(true);
   const kk0 = await contadores();
   // k1: cada control llega a SU AudioParam, y la UI lo sigue (data-valor = la posición exacta).
-  await enviarMidi([...midi('volA', 12000), ...midi('volB', 4000), ...midi('xf', 3000), ...midi('fil', 13000)]);
-  const lk1 = await asentarYLeer(); await dosCuadros(); const uk1 = await valoresUi(), pk1 = await perillasUi();
-  await enviarMidi(midi('fil', 2000));
+  // 1a T5: 7:23 sólo mueve el Filtro A y 7:24 sólo el Filtro B (antes 7:23 movía los dos). 1.ª tanda: A paso alto, B paso
+  // bajo; 2.ª: al revés. (Trim y EQ sin diag: k15.)
+  await enviarMidi([...midi('volA', 12000), ...midi('volB', 4000), ...midi('xf', 3000), ...midi('fil', 13000), ...midi('filB', 3000)]);
+  const lk1 = await asentarYLeer(); await dosCuadros(); const uk1 = await valoresUi(), pk1 = await perillasUi(), borde1 = await bordes();
+  await enviarMidi([...midi('fil', 2000), ...midi('filB', 14000)]);
   const lk1b = await asentarYLeer(); await dosCuadros(); const uk1b = await valoresUi(), pk1b = await perillasUi();
-  const fA = 2 * pos14(13000) - 1, fB = 2 * pos14(2000) - 1;
+  const fA = 2 * pos14(13000) - 1, fB = 2 * pos14(3000) - 1, fA2 = 2 * pos14(2000) - 1, fB2 = 2 * pos14(14000) - 1;
   ok('k1_cada_control_llega_a_su_audioparam', cercaAbs(lk1.volA, pos14(12000) ** 2) && cercaAbs(lk1.volB, pos14(4000) ** 2)
     && cercaAbs(lk1.xfA, Math.cos(pos14(3000) * Math.PI / 2)) && cercaAbs(lk1.xfB, Math.sin(pos14(3000) * Math.PI / 2))
-    && cercaHz(lk1.hp, hpEsperada(fA)) && cercaHz(lk1.lp, NQ) && cercaHz(lk1b.lp, lpEsperada(fB)) && cercaHz(lk1b.hp, HP0) && cercaHz(lk1.hpB, hpEsperada(fA)) && cercaHz(lk1b.lpB, lpEsperada(fB))
+    && cercaHz(lk1.hp, hpEsperada(fA)) && cercaHz(lk1.lp, NQ) && cercaHz(lk1.lpB, lpEsperada(fB)) && cercaHz(lk1.hpB, HP0)
+    && cercaHz(lk1b.lp, lpEsperada(fA2)) && cercaHz(lk1b.hp, HP0) && cercaHz(lk1b.hpB, hpEsperada(fB2)) && cercaHz(lk1b.lpB, NQ)
     && uk1['dj-vol-a'] === pos14(12000) && uk1['dj-vol-b'] === pos14(4000) && uk1['dj-crossfader'] === pos14(3000)
-    && ['A', 'B'].every((l) => cercaAbs(pk1[`Filtro ${l}`]?.v, (fA + 1) / 2, 1e-12) && cercaAbs(pk1b[`Filtro ${l}`]?.v, (fB + 1) / 2, 1e-12)),
-  { lk1, lk1b, uk1, uk1b, filtros: [pk1['Filtro A'], pk1b['Filtro A']], esperado: { volA: pos14(12000) ** 2, volB: pos14(4000) ** 2, hp: hpEsperada(fA), lp: lpEsperada(fB) } });
-  // k1b (1a T4b): el Filtro del DDJ (7:23, fijarFiltro) mueve las DOS perillas de Filtro: su aria-valuetext y su giro siguen al
-  // cambio por MIDI (re-render, sin tocarlas), con la frecuencia REAL del CFX; las otras 8 siguen en su texto del centro.
+    && pk1['Filtro A']?.v === pos14(13000) && pk1['Filtro B']?.v === pos14(3000) && pk1b['Filtro A']?.v === pos14(2000) && pk1b['Filtro B']?.v === pos14(14000),
+  { lk1, lk1b, uk1, uk1b, filtros: [pk1['Filtro A'], pk1['Filtro B'], pk1b['Filtro A'], pk1b['Filtro B']] });
+  // k1b (1a T4b, T5): cada Filtro del DDJ mueve SU perilla: su aria-valuetext y su giro siguen al cambio por MIDI (pintado
+  // sobre el nodo, sin render), con la frecuencia REAL del CFX; las otras 8 (todavía sin mensaje: marcadas) siguen al centro.
   const hzP = (hz) => `${Math.round(hz)} Hz`;   // las dos frecuencias de k1 quedan bajo 1 kHz
   const CENTRO_P = (l) => ({ [`Trim ${l}`]: `Trim ${l} 0,0 dB`, [`Agudos ${l}`]: `Agudos ${l}: plano`, [`Medios ${l}`]: `Medios ${l}: plano`, [`Graves ${l}`]: `Graves ${l}: plano` });
-  const otrasOk = (pu) => Object.entries({ ...CENTRO_P('A'), ...CENTRO_P('B') }).every(([k, t]) => pu[k]?.t === t && pu[k].v === 0.5 && pu[k].giro === 0);
+  const otrasOk = (pu) => Object.entries({ ...CENTRO_P('A'), ...CENTRO_P('B') }).every(([k, t]) => (pu[k]?.t ?? '').replace(COLETILLA, '') === t && pu[k].v === 0.5 && pu[k].giro === 0);
   const giroEsp = (v) => (v - 0.5) * 270;   // el navegador serializa el transform con ~6 cifras: se compara a 1e-3 grados
-  ok('k1b_aria_valuetext_de_cada_perilla_tras_midi', ['A', 'B'].every((l) => pk1[`Filtro ${l}`]?.t === `Filtro ${l}: paso alto ${hzP(hpEsperada(fA))}`
-      && pk1b[`Filtro ${l}`]?.t === `Filtro ${l}: paso bajo ${hzP(lpEsperada(fB))}` && Math.abs(pk1[`Filtro ${l}`].giro - giroEsp((fA + 1) / 2)) < 1e-3
-      && Math.abs(pk1b[`Filtro ${l}`].giro - giroEsp((fB + 1) / 2)) < 1e-3) && otrasOk(pk1) && otrasOk(pk1b),
-  { k1: pk1, k1b: pk1b, esperado: [hzP(hpEsperada(fA)), hzP(lpEsperada(fB))] });
+  const hzK = (hz) => (hz >= 1000 ? `${String(Math.round(hz / 100) / 10).replace('.', ',')} kHz` : hzP(hz));   // = khz() de formato.js
+  const txtK = { A1: `Filtro A: paso alto ${hzK(hpEsperada(fA))}`, B1: `Filtro B: paso bajo ${hzK(lpEsperada(fB))}`,
+    A2: `Filtro A: paso bajo ${hzK(lpEsperada(fA2))}`, B2: `Filtro B: paso alto ${hzK(hpEsperada(fB2))}` };
+  ok('k1b_aria_valuetext_de_cada_perilla_tras_midi', pk1['Filtro A']?.t === txtK.A1 && pk1['Filtro B']?.t === txtK.B1 && pk1b['Filtro A']?.t === txtK.A2 && pk1b['Filtro B']?.t === txtK.B2
+      && Math.abs(pk1['Filtro A'].giro - giroEsp(pos14(13000))) < 1e-3 && Math.abs(pk1['Filtro B'].giro - giroEsp(pos14(3000))) < 1e-3
+      && Math.abs(pk1b['Filtro A'].giro - giroEsp(pos14(2000))) < 1e-3 && Math.abs(pk1b['Filtro B'].giro - giroEsp(pos14(14000))) < 1e-3 && otrasOk(pk1) && otrasOk(pk1b),
+  { k1: pk1, k1b: pk1b, esperado: txtK });
+  // k11 (1a T5): la marca «sin sincronizar» SIN diag: al conectar, las 10 (los 13 controles están verificados), con aro
+  // (data-sin-sync, punteado de 2 px) y coletilla; se limpia con el primer mensaje de CADA una: tras k1 sólo los dos Filtro.
+  // (Al reconectar vuelve: k5.)
+  REG.k11 = { alConectar: marcasK(pk0), trasK1: marcasK(pk1), borde: borde0, bordeTrasK1: borde1 };
+  ok('k11_marca_sin_diag_al_conectar_y_se_limpia_por_perilla', marcasK(pk0) === '1111111111' && marcasK(pk1) === '1111011110' && marcasK(pk1b) === '1111011110'
+    && borde0['Filtro A'] === 'dotted 2px' && borde0['Trim A'] === 'dotted 2px' && borde1['Filtro A'] === 'solid 1px' && borde1['Trim A'] === 'dotted 2px', REG.k11);
+  // k15 (1a T5, cierre): SIN ?diag=1, Trim y EQ de los dos decks responden (verificados con la DDJ-400 real): cada par de 14 bits
+  // mueve su perilla y su lado, y se le va la marca; después las 8 vuelven al centro por MIDI (8192: zona muerta) para no
+  // tocar el audio de lo que sigue.
+  const PAR_K15 = [['Trim A', 0xb0, 4, 1000], ['Agudos A', 0xb0, 7, 3000], ['Medios A', 0xb0, 11, 5000], ['Graves A', 0xb0, 15, 15000],
+    ['Trim B', 0xb1, 4, 2000], ['Agudos B', 0xb1, 7, 4000], ['Medios B', 0xb1, 11, 12000], ['Graves B', 0xb1, 15, 14000]];
+  await enviarMidi(PAR_K15.flatMap(([, st, cc, v14]) => par(st, cc, v14))); await dosCuadros();
+  const pk15 = await perillasUi();
+  const mal15 = PAR_K15.filter(([nom, , , v14]) => pk15[nom]?.v !== pos14(v14) || pk15[nom].marca || Math.abs(pk15[nom].giro - giroEsp(pos14(v14))) >= 1e-3).map(([n]) => n);
+  await enviarMidi(PAR_K15.flatMap(([, st, cc]) => par(st, cc, 8192))); await dosCuadros();
+  const pk15c = await perillasUi();
+  REG.k15 = { marcas: marcasK(pk15), mal: mal15 };
+  ok('k15_sin_diag_trim_y_eq_responden', mal15.length === 0 && marcasK(pk15) === '0000000000' && PAR_K15.every(([nom]) => pk15c[nom]?.v === pos14(8192)),
+    { ...REG.k15, perillas: pk15 });
   // k2: los 14 bits: 0 → 0, 16383 → 1, (100 << 7 | 50) = 12850; el centro 8192 del crossfader = 0,50003 y
   // el del filtro cae en la zona muerta (1a T2: lp 22 050 y hp 2 en los dos canales).
   const v = [];
   for (const [cual, v14] of [['volA', 0], ['volA', 16383], ['volA', 12850]]) { await enviarMidi(midi(cual, v14)); await dosCuadros(); v.push((await valoresUi())['dj-vol-a']); }
-  await enviarMidi([...midi('xf', 8192), ...midi('fil', 8192)]);
+  await enviarMidi([...midi('xf', 8192), ...midi('fil', 8192), ...midi('filB', 8192)]);
   const lk2 = await asentarYLeer(); await dosCuadros(); const uk2 = await valoresUi(), pk2 = await perillasUi();
   ok('k2_14_bits_y_centro_del_filtro_en_zona_muerta', v[0] === 0 && v[1] === 1 && v[2] === pos14(12850) && uk2['dj-crossfader'] === pos14(8192)
     && Math.abs(uk2['dj-crossfader'] - 0.50003) < 1e-5 && ['A', 'B'].every((l) => cercaAbs(pk2[`Filtro ${l}`]?.v, pos14(8192), 1e-12) && pk2[`Filtro ${l}`].t === `Filtro ${l}: plano`) && cercaHz(lk2.lp, NQ) && cercaHz(lk2.hp, HP0) && cercaHz(lk2.lpB, NQ) && cercaHz(lk2.hpB, HP0)
@@ -1186,10 +1219,12 @@ try {
   await p.evaluate(() => window.__fm.reconectar());
   const tk5b = await esperarMidi('conectado');
   const oy5b = await oyentesMidi();
+  await dosCuadros();
+  const mk5 = marcasK(await perillasUi());
   await enviarMidi(midi('volA', 6000));
   const lk5 = await asentarYLeer();
   ok('k5_desconecta_y_reconecta', tk5?.texto === 'DDJ-400 desconectado' && oy5.ddj === 0 && r5b === r5a && tk5b?.texto === 'Conectado: DDJ-400' && oy5b.ddj === 1 && oy5b.estado === 1
-    && cercaAbs(lk5.volA, pos14(6000) ** 2), { tk5, oy5, rampasDesconectado: r5b - r5a, tk5b, oy5b, volA: lk5.volA });
+    && cercaAbs(lk5.volA, pos14(6000) ** 2) && mk5 === '1111111111', { tk5, oy5, rampasDesconectado: r5b - r5a, tk5b, oy5b, volA: lk5.volA, marcas: mk5 });
   await tocarAmbos(false);
 
   // 401 y HTML con 200: aviso en pantalla, deck A intacto, sin errores de página.
@@ -1319,6 +1354,49 @@ try {
   ok('k9_diag_expone_y_mide', d9.hay && d9.url === '/dj' && d9.stats?.n === 0 && s9.n === 10 && s9.mediana >= 0 && s9.p95 >= s9.mediana && s9.max >= s9.p95
     && s9.sampleRate === 44100 && s9.latencyHint === 'interactive' && typeof s9.baseLatency === 'number' && typeof s9.outputLatency === 'number' && s9b.n === 0,
   { d9, s9, s9b });
+  // k12 (1a T5): con ?diag=1 se escuchan también Trim y EQ (no verificados). Al conectar, las 10 perillas marcadas; cada par
+  // de 14 bits mueve SÓLO su perilla y su lado (las otras 9, mismo valor y giro), su giro y su texto cambian, y se le va la
+  // marca (sólo a ella). El orden es el de PERILLAS_K.
+  await dosCuadros();
+  const pk12 = await perillasUi();
+  const PAR_K12 = [['Trim A', 0xb0, 4, 1000], ['Agudos A', 0xb0, 7, 3000], ['Medios A', 0xb0, 11, 5000], ['Graves A', 0xb0, 15, 15000], ['Filtro A', 0xb6, 23, 13000],
+    ['Trim B', 0xb1, 4, 2000], ['Agudos B', 0xb1, 7, 4000], ['Medios B', 0xb1, 11, 12000], ['Graves B', 0xb1, 15, 14000], ['Filtro B', 0xb6, 24, 6000]];
+  const sinCol = (t) => (t ?? '').replace(COLETILLA, '');
+  const pasos12 = [];
+  let previo12 = pk12;
+  for (const [i, [nom, st, cc, v14]] of PAR_K12.entries()) {
+    await enviarMidi(par(st, cc, v14)); await dosCuadros();
+    const pu = await perillasUi();
+    pasos12.push({ nom, v: pu[nom]?.v, esperado: pos14(v14), giro: pu[nom]?.giro, giroOk: Math.abs(pu[nom]?.giro - giroEsp(pos14(v14))) < 1e-3,
+      texto: pu[nom]?.t, textoCambio: sinCol(pu[nom]?.t) !== sinCol(previo12[nom]?.t),
+      otrasIgual: PERILLAS_K.filter((k) => k !== nom).every((k) => pu[k]?.v === previo12[k]?.v && pu[k]?.giro === previo12[k]?.giro), marcas: marcasK(pu), i });
+    previo12 = pu;
+  }
+  ok('k12_diag_cada_mensaje_mueve_solo_su_perilla_y_su_lado', marcasK(pk12) === '1111111111' && pasos12.length === 10
+    && pasos12.every((x) => x.v === x.esperado && x.giroOk && x.textoCambio && x.otrasIgual && x.marcas === '0'.repeat(x.i + 1) + '1'.repeat(9 - x.i)),
+  { alConectar: marcasK(pk12), pasos: pasos12 });
+  // k13 (1a T5): 0 renders de React por mensaje de perilla: 40 mensajes de Trim A (el LSB), cada uno en su tarea → 0 commits
+  // (window.__commits) y la perilla en el último valor; de control, 40 del Volumen A (slider, render agrupado por cuadro) sí
+  // hacen commits: el contador anda en esta página.
+  const c13a = await p.evaluate(() => window.__commits);
+  await p.evaluate(() => window.__fm.enviarEnTareas(Array.from({ length: 40 }, (_, i) => [0xb0, 36, 1 + i * 3])));
+  await dosCuadros(); await dosCuadros();
+  const c13b = await p.evaluate(() => window.__commits), pu13 = (await perillasUi())['Trim A'];
+  await p.evaluate(() => window.__fm.enviarEnTareas(Array.from({ length: 40 }, (_, i) => [0xb0, 51, 1 + i * 3])));
+  await dosCuadros(); await dosCuadros();
+  const c13c = await p.evaluate(() => window.__commits);
+  REG.k13 = { mensajes: 40, commitsPerilla: c13b - c13a, commitsFader: c13c - c13b };
+  // k14 (1a T5): como el MIDI de una perilla no renderiza, el teclado tiene que partir del valor que dejó el MIDI (la ref), no
+  // de la prop del último render: Graves B quedó en pos14(14000) tras un render (k13, los faders); el MIDI la lleva a
+  // pos14(3000) SIN render y ↑ da ~pos14(3000) + 0,01 (no ~0,86).
+  await enviarMidi(par(0xb1, 15, 3000)); await dosCuadros();
+  await p.locator(perilla('B', 'graves')).focus();
+  await p.keyboard.press('ArrowUp'); await dosCuadros();
+  const g14 = (await perillasUi())['Graves B'];
+  await p.evaluate(() => document.activeElement?.blur());
+  ok('k14_teclado_parte_del_valor_que_dejo_el_midi', Math.abs(g14?.v - (pos14(3000) + 0.01)) < 0.006, { graves: g14, desde: pos14(3000) });
+  ok('k13_midi_de_perilla_cero_renders', c13b - c13a === 0 && c13c - c13b >= 1 && pu13?.v === ((1000 >> 7) * 128 + 1 + 39 * 3) / 16383 && !pu13.marca,
+    { ...REG.k13, trimA: pu13, esperado: ((1000 >> 7) * 128 + 1 + 39 * 3) / 16383 });
   // cd3: con A sonando, una salida de audífonos que NO existe. setSinkId rechaza (NotFoundError) → cue en
   // 'error' con el aviso exacto y sin contexto de cue; el master no se entera.
   const mezclaCd3 = async () => { const a = await asentarYLeer(); return { ui: await valoresUi(), audio: a && typeof a.volA === 'number' ? { volA: a.volA, volB: a.volB, xfA: a.xfA, xfB: a.xfB, lp: a.lp, hp: a.hp } : null }; };

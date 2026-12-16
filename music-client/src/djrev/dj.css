@@ -143,6 +143,9 @@
   touch-action: none;
 }
 .dj-perilla-dial:focus-visible { outline: 2px solid var(--dj-accent, #a78bfa); outline-offset: 2px; }
+/* 1a T5: «sin sincronizar» (DDJ-400 conectado y esta perilla todavia no mando nada): aro PUNTEADO de 2 px en el tono
+   apagado. El giro sigue centrado (transform-origin al pie de la marca = centro del dial). Sin animacion. */
+.dj-perilla-dial[data-sin-sync] { border: 2px dotted var(--dj-text-muted, #888888); }
 .dj-perilla-marca {
   position: absolute;
   left: calc(50% - 1px);

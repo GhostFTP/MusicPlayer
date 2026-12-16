@@ -43,6 +43,9 @@ function ConsolaDj({ diag, proveedor }) {
   const silencioRef = useRef(false);
   const enSilencio = useCallback((fn) => { silencioRef.current = true; try { return fn(); } finally { silencioRef.current = false; } }, []);
   const controlesRef = useRef({ A: null, B: null });   // AbortController de la carga en curso por deck
+  // 1a T5: cada PerillaDj montada deja acá su pintor ('lado:tipo' → (v, sinSync) => …). El MIDI de una perilla llama al
+  // setter en silencio y después pinta ESA perilla con el valor que el motor ya tiene: 0 renders por mensaje.
+  const perillasRef = useRef(new Map());
   useEffect(() => {
     const m = crearMotor();
     motorRef.current = m;
@@ -53,7 +56,10 @@ function ConsolaDj({ diag, proveedor }) {
       if (cuadro) return;
       cuadro = requestAnimationFrame(() => { cuadro = 0; if (pendienteRef.current) setVersion((v) => v + 1); });
     });
-    const conexion = crearConexionMidi({ motor: m, diag, alCambiar: () => setMidi(conexion.estado()) });
+    const conexion = crearConexionMidi({
+      motor: m, diag, alCambiar: () => setMidi(conexion.estado()), silencio: enSilencio,
+      alPerilla: (lado, tipo) => perillasRef.current.get(`${lado}:${tipo}`)?.(m.mezcla().canal[lado][CANAL_TIRA[tipo]], conexion.sinSincronizar(lado, tipo)),
+    });
     midiRef.current = conexion;
     setMidi(conexion.estado());
     conexion.autoConectar();
@@ -171,7 +177,8 @@ function ConsolaDj({ diag, proveedor }) {
             cueActivo={!!cue?.activo[lado]} cueEstado={cue?.estado ?? null} cueFalta={cueFalta} onCue={alternarCue} Insignia={Insignia} />
         ))}
       </div>
-      <MezclaDj motor={motor} refrescar={refrescar} enSilencio={enSilencio} midi={midi} onConectarMidi={conectarMidi} />
+      <MezclaDj motor={motor} refrescar={refrescar} enSilencio={enSilencio} midi={midi} onConectarMidi={conectarMidi}
+        conexion={midiRef.current} registro={perillasRef.current} />
       <CueDj motor={motor} refrescar={refrescar} alFaltar={setCueFalta} almacen={almacen} />
       <BibliotecaDj onCargar={cargar} biblioteca={proveedor.biblioteca} Insignia={Insignia} />
     </>
@@ -301,8 +308,8 @@ function Deck({ lado, deck, estado, ui, vistas, onCargar, onCancelar, cueActivo,
 
 // 1a T4b: cada tira son 5 perillas (PerillaDj) cableadas a SU lado: trim → fijarTrim, agudos/medios/graves → fijarEq y
 // filtro → fijarFiltroCanal; cada una lee su valor de mezcla().canal[lado] (v de 0 a 1, centro 0,5). El slider «Filtro»
-// único de V1 ya no está en pantalla: fijarFiltro (que lleva el CFX de LOS DOS canales) sigue siendo el del MIDI 7:23,
-// así que girar el filtro del DDJ gira las dos perillas de Filtro.
+// único de V1 ya no está en pantalla. 1a T5: el MIDI también va por canal (midi.js, MAPA_DDJ400: 7:23 → Filtro A,
+// 7:24 → Filtro B); fijarFiltro ya no lo llama nadie. sinSync = la marca «sin sincronizar» (conexion.sinSincronizar).
 const TIPOS_TIRA = ['trim', 'agudos', 'medios', 'graves', 'filtro'];
 const SETTER_TIRA = {
   trim: (mo, lado, v) => mo.fijarTrim(lado, v),
@@ -324,7 +331,7 @@ const UNA_FILA_PX = 962 - 20;
 // 5 perillas de 48 px con 4 huecos de 8: 272 px, dj.css): data-fila="tres", cada tira en su fila.
 const DOS_TIRAS_PX = 2 * (5 * 48 + 4 * 8) + 24;
 
-function TiraDj({ lado, m, con, enSilencio, motor, refrescar }) {
+function TiraDj({ lado, m, con, enSilencio, motor, refrescar, conexion, registro }) {
   const tasa = m.tasa ?? TASA_DJ;
   return (
     <div className={`dj-tira dj-tira-${lado.toLowerCase()}`} role="group" aria-label={`Canal ${lado}`}>
@@ -332,7 +339,7 @@ function TiraDj({ lado, m, con, enSilencio, motor, refrescar }) {
         <PerillaDj key={tipo} tipo={tipo} lado={lado} valor={m.canal[lado][CANAL_TIRA[tipo]]} tasa={tasa}
           onCambio={con((mo, v) => SETTER_TIRA[tipo](mo, lado, v))}
           onArrastre={(v) => { if (motor) enSilencio(() => SETTER_TIRA[tipo](motor, lado, v)); }}
-          onSoltar={refrescar} />
+          onSoltar={refrescar} sinSync={!!conexion?.sinSincronizar(lado, tipo)} registro={registro} />
       ))}
     </div>
   );
@@ -350,7 +357,7 @@ const TEXTO_MIDI = {
 };
 const CON_BOTON = new Set(['inactivo', 'denegado', 'error']);
 
-function MezclaDj({ motor, refrescar, enSilencio, midi, onConectarMidi }) {
+function MezclaDj({ motor, refrescar, enSilencio, midi, onConectarMidi, conexion, registro }) {
   const m = motor?.mezcla() ?? MEZCLA_INICIAL;
   // Con el ratón: el setter y el render en el MISMO evento (ver la cabecera: el <input> es controlado).
   const con = (fijar) => (v) => { if (motor && fijar(motor, v)) refrescar(); };
@@ -378,14 +385,14 @@ function MezclaDj({ motor, refrescar, enSilencio, midi, onConectarMidi }) {
         </div>
       </div>
       <div className="dj-mezcla-controles" ref={controlesRef}>
-        <TiraDj lado="A" m={m} con={con} enSilencio={enSilencio} motor={motor} refrescar={refrescar} />
+        <TiraDj lado="A" m={m} con={con} enSilencio={enSilencio} motor={motor} refrescar={refrescar} conexion={conexion} registro={registro} />
         <ControlDj clase="dj-vol-a" etiqueta="Volumen A" min={0} max={1} valor={m.volumen.A} porDefecto={1}
           texto={num(m.volumen.A)} onCambio={con((mo, v) => mo.fijarVolumen('A', v))} />
         <ControlDj clase="dj-crossfader" etiqueta="Crossfader" min={0} max={1} valor={m.crossfader} porDefecto={0.5}
           texto={num(m.crossfader)} extremos={['A', 'B']} onCambio={con((mo, v) => mo.fijarCrossfader(v))} />
         <ControlDj clase="dj-vol-b" etiqueta="Volumen B" min={0} max={1} valor={m.volumen.B} porDefecto={1}
           texto={num(m.volumen.B)} onCambio={con((mo, v) => mo.fijarVolumen('B', v))} />
-        <TiraDj lado="B" m={m} con={con} enSilencio={enSilencio} motor={motor} refrescar={refrescar} />
+        <TiraDj lado="B" m={m} con={con} enSilencio={enSilencio} motor={motor} refrescar={refrescar} conexion={conexion} registro={registro} />
       </div>
     </section>
   );

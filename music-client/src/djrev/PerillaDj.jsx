@@ -1,5 +1,5 @@
-import { useRef } from 'react';
-import { anguloPerilla, textoPerilla, valorTrasArrastre, valorTrasTeclado } from './perilla.js';
+import { useEffect, useLayoutEffect, useRef } from 'react';
+import { anguloPerilla, textoAccesible, valorTrasArrastre, valorTrasTeclado } from './perilla.js';
 
 // MODO DJ · una perilla de la tira de canal (DJ-V2 1a T4b). Lo puro (ángulo, teclado, arrastre, texto) vive en
 // perilla.js; acá sólo el DOM y los eventos.
@@ -12,23 +12,50 @@ import { anguloPerilla, textoPerilla, valorTrasArrastre, valorTrasTeclado } from
 //    arrastre el giro, aria-valuenow/valuetext y el setter del motor (onArrastre, que la consola llama EN SILENCIO) se
 //    escriben sobre el nodo, a lo sumo una vez por cuadro (rAF); React se entera UNA vez, al soltar (onSoltar).
 //  · Doble clic: al centro (0,5). Sin rueda: pelearía con el scroll de la página.
+//  · 1a T5, el DDJ-400: la perilla deja su pintor en `registro` ('lado:tipo'); un mensaje MIDI la pinta SIN render. Por
+//    eso el valor vigente vive en valorRef (lo actualizan el render y el pintor) y el teclado y el arrastre parten de
+//    ahí, no de la prop. sinSync = la marca «sin sincronizar»: aro punteado ([data-sin-sync], dj.css) y una coletilla
+//    en aria-valuetext (textoAccesible). Después de CADA render se vuelve a escribir el nodo con lo que dicen las props:
+//    así lo que el pintor escribió por fuera nunca queda descolgado de React.
 export const NOMBRES_PERILLA = Object.freeze({ trim: 'Trim', agudos: 'Agudos', medios: 'Medios', graves: 'Graves', filtro: 'Filtro' });
 
-export default function PerillaDj({ tipo, lado, valor, tasa, onCambio, onArrastre, onSoltar }) {
+export default function PerillaDj({ tipo, lado, valor, tasa, onCambio, onArrastre, onSoltar, sinSync = false, registro = null }) {
   const dialRef = useRef(null);
   const marcaRef = useRef(null);
   const arrRef = useRef(null);   // { id, y, v, cuadro } mientras se arrastra
+  const valorRef = useRef(valor);
+  const sinSyncRef = useRef(sinSync);
+  valorRef.current = valor;
+  sinSyncRef.current = sinSync;
   const nombre = NOMBRES_PERILLA[tipo];
 
-  // Pinta v sobre los nodos y se lo pasa al motor (en silencio): lo que hace un cuadro del arrastre.
-  const pintar = (v) => {
+  // Escribe v (y la marca) sobre los nodos, sin React.
+  const escribir = (v, sin) => {
+    valorRef.current = v;
+    sinSyncRef.current = sin;
     const d = dialRef.current, m = marcaRef.current;
     if (m) m.style.transform = `rotate(${anguloPerilla(v)}deg)`;
     if (d) {
       d.setAttribute('aria-valuenow', String(v));
-      d.setAttribute('aria-valuetext', textoPerilla(tipo, lado, v, tasa));
+      d.setAttribute('aria-valuetext', textoAccesible(tipo, lado, v, tasa, sin));
       d.dataset.valor = String(v);
+      if (sin) d.dataset.sinSync = ''; else delete d.dataset.sinSync;
     }
+  };
+  const escribirRef = useRef(escribir);
+  escribirRef.current = escribir;
+  useLayoutEffect(() => { escribir(valor, sinSync); });
+  useEffect(() => {
+    if (!registro) return undefined;
+    const clave = `${lado}:${tipo}`;
+    const pintor = (v, sin) => escribirRef.current(v, sin);
+    registro.set(clave, pintor);
+    return () => { if (registro.get(clave) === pintor) registro.delete(clave); };
+  }, [registro, lado, tipo]);
+
+  // Pinta v sobre los nodos y se lo pasa al motor (en silencio): lo que hace un cuadro del arrastre.
+  const pintar = (v) => {
+    escribir(v, sinSyncRef.current);
     onArrastre(v);
   };
   const terminar = (e) => {
@@ -45,20 +72,21 @@ export default function PerillaDj({ tipo, lado, valor, tasa, onCambio, onArrastr
       <div
         ref={dialRef} className="dj-perilla-dial" role="slider" tabIndex={0}
         aria-label={`${nombre} ${lado}`} aria-valuemin={0} aria-valuemax={1} aria-valuenow={valor}
-        aria-valuetext={textoPerilla(tipo, lado, valor, tasa)} data-valor={valor}
+        aria-valuetext={textoAccesible(tipo, lado, valor, tasa, sinSync)} data-valor={valor} data-sin-sync={sinSync ? '' : undefined}
         title="Arrastra arriba o abajo (Mayús: fino). Doble clic: al centro"
         onKeyDown={(e) => {
-          const v = valorTrasTeclado(valor, e.key, e.shiftKey);
+          const v0 = valorRef.current;
+          const v = valorTrasTeclado(v0, e.key, e.shiftKey);
           if (v === null) { if (e.key === ' ') e.preventDefault(); return; }
           e.preventDefault();
-          if (v !== valor) onCambio(v);
+          if (v !== v0) onCambio(v);
         }}
         onPointerDown={(e) => {
           if (e.button !== 0 || arrRef.current) return;
           e.preventDefault();
           e.currentTarget.focus();
           e.currentTarget.setPointerCapture?.(e.pointerId);
-          arrRef.current = { id: e.pointerId, y: e.clientY, v: valor, cuadro: 0 };
+          arrRef.current = { id: e.pointerId, y: e.clientY, v: valorRef.current, cuadro: 0 };
         }}
         onPointerMove={(e) => {
           const a = arrRef.current;

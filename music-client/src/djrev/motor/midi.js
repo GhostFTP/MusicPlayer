@@ -18,11 +18,20 @@
 // al setter (el prototipo descartaba, sólo con la casilla, el mismo mensaje con timeStamp a ≤ 1 ms; aquí
 // el criterio es el valor, siempre activo). Un mensaje repetido por el driver cae acá.
 //
-// MAPA FIJO del DDJ-400 (el prototipo usaba MIDI-learn; estos números son los que aprendió):
-//   volA 1:19 · volB 2:19 · crossfader 7:31 · filtro 7:23 (el LSB de cada uno es cc + 32).
-//   volA/volB → fijarVolumen(lado, pos) · crossfader → fijarCrossfader(pos), 0 = sólo A ·
-//   filtro → fijarFiltro(pos · 2 − 1): el centro de la perilla (MSB 64, LSB 0 = 8192 → 0,50003 → 0,00006)
-//   cae en la zona muerta de filtroFrecuencias (±0,04).
+// MAPA FIJO del DDJ-400, COMO DATOS (MAPA_DDJ400, abajo; el prototipo usaba MIDI-learn). Desde DJ-V2 1a T5 cada
+// control va a SU lado: volumen, crossfader, y la tira de cada canal (trim, agudos, medios, graves y el CFX = filtro
+// del canal). Números medidos por Oscar en su aparato (hex, pares de 14 bits, LSB = MSB + 32): por deck (canal 1 = A,
+// canal 2 = B) TRIM 04/24, EQ HI 07/27, MID 0B/2B, LOW 0F/2F; canal 7: CFX deck 1 = 17/37, CFX deck 2 = 18/38.
+//   · verificado: false = el control no se probó en el aparato (número y dirección); sólo se escucharía con ?diag=1
+//     (controlesActivos); sin diag el mensaje se ignora como uno sin mapa. Desde el 2026-12-16 los 13 están en true:
+//     Oscar probó con la DDJ-400 real y ?diag=1 que las 10 perillas giran bien (derecha = sube; en el filtro, paso alto).
+//   · invertir: true = el setter recibe 1 − pos. Todos arrancan en false.
+//   · filtro → fijarFiltroCanal(lado, pos) con pos de 0 a 1 (centro 0,5; MSB 64, LSB 0 = 8192 → 0,50003, dentro de
+//     la zona muerta del CFX). fijarFiltro (el que llevaba los DOS canales) ya no lo llama el MIDI.
+// PERILLAS SIN REACT (1a T5): el setter de una perilla corre dentro de silencio() (la consola calla su render) y
+// después alPerilla(lado, funcion) pinta ESA perilla sobre el DOM. La marca «sin sincronizar» (sinSincronizar): DDJ
+// conectado, la perilla tiene un control activo y todavía no llegó ningún mensaje suyo desde que se enganchó la
+// entrada (al reenganchar, vuelve).
 //
 // RETRASO MIDI → AudioParam (sólo con ?diag=1): la MISMA definición que el prototipo (sección 5, los
 // 7,75 ms): performance.now() justo DESPUÉS de programar el AudioParam (el setter hace setTargetAtTime)
@@ -31,7 +40,21 @@
 // no incluye USB, ni la rampa de setTargetAtTime (TAU), ni el búfer de salida. Últimos 5000.
 
 export const NOMBRE_DDJ = 'DDJ-400';
-export const MAPA_DDJ400 = Object.freeze({ '1:19': 'volA', '2:19': 'volB', '7:31': 'crossfader', '7:23': 'filtro' });
+const ctl = (funcion, lado, verificado) => Object.freeze({ funcion, lado, verificado, invertir: false });
+export const MAPA_DDJ400 = Object.freeze({
+  '1:19': ctl('volumen', 'A', true), '2:19': ctl('volumen', 'B', true), '7:31': ctl('crossfader', null, true),
+  '1:4': ctl('trim', 'A', true), '1:7': ctl('agudos', 'A', true), '1:11': ctl('medios', 'A', true), '1:15': ctl('graves', 'A', true),
+  '2:4': ctl('trim', 'B', true), '2:7': ctl('agudos', 'B', true), '2:11': ctl('medios', 'B', true), '2:15': ctl('graves', 'B', true),
+  '7:23': ctl('filtro', 'A', true), '7:24': ctl('filtro', 'B', true),
+});
+// Las funciones que son una perilla de la tira (el resto, volumen y crossfader, son sliders con render por cuadro).
+export const PERILLAS_MIDI = Object.freeze(['trim', 'agudos', 'medios', 'graves', 'filtro']);
+const ES_PERILLA = new Set(PERILLAS_MIDI);
+
+// Los controles que se escuchan: los verificados; con diag, todos.
+export function controlesActivos(diag = false, mapa = MAPA_DDJ400) {
+  return Object.freeze(Object.fromEntries(Object.entries(mapa).filter(([, c]) => diag || c.verificado)));
+}
 
 const byte7 = (x) => Number.isInteger(x) && x >= 0 && x <= 127;
 
@@ -80,20 +103,22 @@ export function crearDeduplicador() {
   };
 }
 
-// Posición 0..1 del control → el valor que recibe el setter del motor.
-export function valorParaMotor(funcion, pos) {
-  return funcion === 'filtro' ? pos * 2 - 1 : pos;
+// Posición 0..1 del control → el valor que recibe el setter del motor (todos de 0 a 1; invertir da la vuelta).
+export function valorParaMotor(control, pos) {
+  return control?.invertir ? 1 - pos : pos;
 }
 
-// Llama al setter del motor que corresponde a `funcion`. Devuelve lo que devuelve el setter (false si
-// la función no existe o el valor no sirve).
-export function aplicar(motor, funcion, pos) {
-  const v = valorParaMotor(funcion, pos);
-  switch (funcion) {
-    case 'volA': return motor.fijarVolumen('A', v);
-    case 'volB': return motor.fijarVolumen('B', v);
+// Llama al setter del motor que corresponde al control (una entrada de MAPA_DDJ400). Devuelve lo que devuelve el
+// setter (false si no hay control, la función no existe o el valor no sirve).
+export function aplicar(motor, control, pos) {
+  if (!control) return false;
+  const v = valorParaMotor(control, pos);
+  switch (control.funcion) {
+    case 'volumen': return motor.fijarVolumen(control.lado, v);
     case 'crossfader': return motor.fijarCrossfader(v);
-    case 'filtro': return motor.fijarFiltro(v);
+    case 'trim': return motor.fijarTrim(control.lado, v);
+    case 'agudos': case 'medios': case 'graves': return motor.fijarEq(control.lado, control.funcion, v);
+    case 'filtro': return motor.fijarFiltroCanal(control.lado, v);
     default: return false;
   }
 }
@@ -126,8 +151,10 @@ const esDdj = (p) => !!p && p.state !== 'disconnected' && String(p.name ?? '').t
 //     si vuelve → se engancha otra vez.
 //   · cerrar(): quita los dos oyentes. Se llama también al cerrar el motor (motor.alCerrar). Si se
 //     cierra con el permiso pedido en vuelo, al llegar no se engancha nada (doble montaje de StrictMode).
-//   · El manejador va DIRECTO al setter del motor, sin React; la medición va DESPUÉS del setter.
-export function crearConexionMidi({ motor, diag = false, alCambiar = () => {}, nav = globalThis.navigator, ahora = () => performance.now() } = {}) {
+//   · El manejador va DIRECTO al setter del motor, sin React; la medición va DESPUÉS del setter. Una perilla: setter
+//     en silencio() y alPerilla después de medir.
+export function crearConexionMidi({ motor, diag = false, alCambiar = () => {}, alPerilla = () => {}, silencio = (fn) => fn(),
+  nav = globalThis.navigator, ahora = () => performance.now(), mapa = MAPA_DDJ400 } = {}) {
   const soportado = typeof nav?.requestMIDIAccess === 'function';
   let estado = soportado ? 'inactivo' : 'sin-soporte';
   let nombre = null;
@@ -138,6 +165,9 @@ export function crearConexionMidi({ motor, diag = false, alCambiar = () => {}, n
   const combinador = crearCombinador();
   const dedup = crearDeduplicador();
   const colector = diag ? crearColector() : null;
+  const activos = controlesActivos(diag, mapa);
+  const perillasActivas = new Set(Object.values(activos).filter((c) => ES_PERILLA.has(c.funcion)).map((c) => `${c.lado}:${c.funcion}`));
+  const sincronizadas = new Set();   // 'lado:funcion' que ya mandaron un mensaje desde que se enganchó la entrada
 
   const poner = (e, n = nombre) => {
     if (estado === e && nombre === n) return;
@@ -154,11 +184,17 @@ export function crearConexionMidi({ motor, diag = false, alCambiar = () => {}, n
     if (!m) return;
     const r = combinador.recibir(m);
     if (!r) return;
-    const funcion = MAPA_DDJ400[r.clave];
-    if (!funcion) return;
+    const c = activos[r.clave];
+    if (!c) return;
     if (!dedup.nuevo(r.clave, r.pos)) return;
-    if (!aplicar(motor, funcion, r.pos)) return;                     // 1.º el setter (setTargetAtTime)
+    const perilla = ES_PERILLA.has(c.funcion);
+    const ok = perilla ? silencio(() => aplicar(motor, c, r.pos)) : aplicar(motor, c, r.pos);   // 1.º el setter
+    if (!ok) return;
     if (colector && midiendo()) colector.agregar(ahora() - e.timeStamp);   // 2.º la medición
+    if (perilla) {                                                          // 3.º la perilla, sobre el DOM
+      sincronizadas.add(`${c.lado}:${c.funcion}`);
+      alPerilla(c.lado, c.funcion);
+    }
   }
 
   function soltarEntrada() {
@@ -175,6 +211,8 @@ export function crearConexionMidi({ motor, diag = false, alCambiar = () => {}, n
     // Entrada nueva (o la misma que volvió): sin estado viejo de 14 bits ni de duplicados.
     combinador.reiniciar();
     dedup.reiniciar();
+    // La perilla física pudo moverse mientras no estaba enganchada: todas vuelven a «sin sincronizar».
+    if (sincronizadas.size) { sincronizadas.clear(); alCambiar(); }
   }
   function revisar() {
     if (cerrado || !acceso) return;
@@ -232,6 +270,7 @@ export function crearConexionMidi({ motor, diag = false, alCambiar = () => {}, n
     autoConectar,
     cerrar,
     estado: () => ({ estado, nombre }),
+    sinSincronizar: (lado, funcion) => estado === 'conectado' && perillasActivas.has(`${lado}:${funcion}`) && !sincronizadas.has(`${lado}:${funcion}`),
   };
   if (colector) {
     conexion.stats = () => {

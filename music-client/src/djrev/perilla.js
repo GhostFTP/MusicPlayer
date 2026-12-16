@@ -97,3 +97,12 @@ export function textoPerilla(tipo, lado, v, sampleRate) {
   if (g === 1) return `${nombre}: plano`;
   return `${nombre}: ${dbTexto(20 * Math.log10(g))}`;
 }
+
+// DJ-V2 1a T5: la marca «sin sincronizar» (el DDJ-400 está conectado y esta perilla todavía no mandó ningún mensaje, así
+// que la pantalla puede no coincidir con la perilla física). Se suma al final del texto accesible; el aro punteado lo
+// pone dj.css con [data-sin-sync].
+export const TEXTO_SIN_SYNC = 'sin sincronizar con el DDJ-400';
+export function textoAccesible(tipo, lado, v, sampleRate, sinSync) {
+  const t = textoPerilla(tipo, lado, v, sampleRate);
+  return sinSync ? `${t}, ${TEXTO_SIN_SYNC}` : t;
+}
