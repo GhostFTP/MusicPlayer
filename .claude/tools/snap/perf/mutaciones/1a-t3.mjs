@@ -10,7 +10,7 @@
 // M5 = el canal del cue nace con CANAL_INICIAL en lugar del estado.
 // M6 = lados cruzados en el cue: la fuente de cue de A entra al canal B del cue (y la de B al A).
 // M7 = .value en lugar de rampa en el cue (rampaCue).
-// M8 = fijarFiltro (la perilla unica) mueve solo el CFX del master.
+// M8 = (1a T6, reescrita: fijarFiltro ya no existe) fijarFiltroCanal mueve solo el CFX del master (el cue no lo sigue).
 // M9 = el canal del cue recibe las rampas con el reloj del MASTER (rampa en vez de rampaCue).
 export const suites = ['dj-unit', 'dj-func', 'dj-render'];
 export const mutaciones = [
@@ -91,12 +91,13 @@ export const mutaciones = [
   },
   {
     id: 'M8',
-    que: 'fijarFiltro mueve solo el CFX del master',
+    que: 'fijarFiltroCanal mueve solo el CFX del master',
     cambios: [{
       archivo: 'music-client/src/djrev/motor/motor.js',
-      ancla: "        rampaCanal(lado, ['lp', 'hp']);\n",
-      reemplazo: "        if (vivo()) { const o = objetivosCanal(mezcla.canal[lado], ctx.sampleRate); rampa(nodos[lado].canal.lp.frequency, o.lp); rampa(nodos[lado].canal.hp.frequency, o.hp); }\n",
+      ancla: "      mezcla.canal[lado].cfx = recortar(v, 0, 1);\n      rampaCanal(lado, ['lp', 'hp']);\n",
+      reemplazo: "      mezcla.canal[lado].cfx = recortar(v, 0, 1);\n      if (vivo()) { const o = objetivosCanal(mezcla.canal[lado], ctx.sampleRate); rampa(nodos[lado].canal.lp.frequency, o.lp); rampa(nodos[lado].canal.hp.frequency, o.hp); }\n",
     }],
+    esperados: ['motor_cue_canal_sigue_setters'],
   },
   {
     id: 'M9',

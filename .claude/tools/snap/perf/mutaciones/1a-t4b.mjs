@@ -4,7 +4,7 @@
 // SOLO DATOS LITERALES (sin logica), con el formato de mutar.mjs. Archivo en ASCII (las anclas tambien).
 // Caso que tiene que detectar cada una (dj-func salvo P9, que es de dj-unit):
 // P1 = Graves A llama a fijarEq('B')                         -> p1_cada_perilla_mueve_solo_su_parametro_y_su_lado_master
-// P2 = el Filtro del canal llama a fijarFiltro (los dos)      -> x6_filtro_de_cada_canal_mueve_solo_su_cfx
+// P2 = el Filtro del canal mueve los DOS canales (1a T6: ya sin fijarFiltro) -> x6_filtro_de_cada_canal_mueve_solo_su_cfx
 // P3 = aria-valuetext no se actualiza (siempre el del centro) -> k1b_aria_valuetext_de_cada_perilla_tras_midi
 // P4 = el doble clic manda 0 en vez del centro                -> x8_doble_clic_vuelve_al_valor_por_defecto
 // P5 = Espacio mueve la perilla (como una flecha)             -> p2_perilla_teclado_completo_y_doble_clic
@@ -26,11 +26,11 @@ export const mutaciones = [
   },
   {
     id: 'P2',
-    que: 'el Filtro del canal llama a fijarFiltro (mueve los dos canales)',
+    que: 'el Filtro del canal mueve los dos canales',
     cambios: [{
       archivo: 'music-client/src/djrev/ConsolaDj.jsx',
       ancla: '  filtro: (mo, lado, v) => mo.fijarFiltroCanal(lado, v),\n',
-      reemplazo: '  filtro: (mo, lado, v) => mo.fijarFiltro(v * 2 - 1),\n',
+      reemplazo: "  filtro: (mo, lado, v) => (mo.fijarFiltroCanal('A', v), mo.fijarFiltroCanal('B', v)),\n",
     }],
   },
   {

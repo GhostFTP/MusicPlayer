@@ -354,10 +354,10 @@ export const CLAVE_CUE = 'cue';   // clave LÓGICA (0c2): el almacén del provee
 export const VERSION_CUE = 1;
 export const TOPE_SALIDAS = 8;
 
-// El almacén: leer(clave) → string | null, escribir(clave, valor) y borrar(clave) (0c2) → true | false. NUNCA lanza: ni al obtener el
-// storage (en Chromium, con las cookies del sitio bloqueadas, leer window.localStorage lanza SecurityError), ni en
-// getItem, ni en setItem (QuotaExceededError con el almacenamiento lleno: la escritura se pierde en silencio).
-export function crearAlmacen(obtener = () => globalThis.localStorage) {
+// El almacén: leer(clave) → string | null, escribir(clave, valor) y borrar(clave) (0c2) → true | false. `obtener` lo da SIEMPRE el
+// proveedor (1a T6: sin getter por defecto; sin él es un almacén vacío). NUNCA lanza: ni al obtener el storage (con las cookies
+// bloqueadas, Chromium lanza SecurityError), ni en getItem, ni en setItem (QuotaExceededError: la escritura se pierde en silencio).
+export function crearAlmacen(obtener) {
   const storage = () => {
     try {
       const s = obtener();

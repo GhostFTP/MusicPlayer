@@ -6,8 +6,8 @@
 //      'react' o 'react-dom'. Ademas, en su codigo (sin comentarios) no aparece nada del anfitrion ni red propia:
 //      /api/, /stream/, location, localStorage, sessionStorage, fetch(, XMLHttpRequest, WebSocket, EventSource,
 //      sendBeacon, sonorarev, Bearer ni djCue (salvo la puerta de diagnostico window.__djCue).
-//      UNICA excepcion, exacta: cue.js tiene UNA vez el getter por defecto de crearAlmacen
-//      (obtener = () => globalThis.localStorage). Una segunda aparicion, o esa misma con otro texto, es FALLA.
+//      Sin excepciones desde DJ-V2 1a T6: se quito el getter por defecto de crearAlmacen (cue.js) y el almacen lo da
+//      siempre el proveedor. Cualquier aparicion de un prohibido en el codigo de djrev/ es FALLA.
 //   2. Inversa: en music-client/src/ nadie fuera de src/dj/ importa djrev/, y src/dj/ solo importa djrev/index.js.
 //
 // COMO LEE EL CODIGO: con esbuild.transformSync del propio worktree (music-client/node_modules/esbuild, la misma
@@ -48,10 +48,10 @@ export const PROHIBIDOS = Object.freeze([
   ['XMLHttpRequest', /XMLHttpRequest/g], ['WebSocket', /WebSocket/g], ['EventSource', /EventSource/g],
   ['sendBeacon', /sendBeacon/g], ['sonorarev', /sonorarev/gi], ['Bearer', /Bearer/g], ['djCue', /(?<!__)djCue/g],
 ]);
-// [archivo relativo a djrev/, nombre del prohibido, veces exactas, texto normalizado que debe contener]
-export const EXCEPCIONES = Object.freeze([
-  ['motor/cue.js', 'localStorage', 1, 'function crearAlmacen(obtener=()=>globalThis.localStorage){'],
-]);
+// [archivo relativo a djrev/, nombre del prohibido, veces exactas, texto normalizado que debe contener]. VACIA desde 1a
+// T6 (se quito el getter por defecto de crearAlmacen en cue.js). El mecanismo queda, y dj-unit lo prueba inyectando una
+// excepcion: abrir una puerta nueva es una decision a mano, con su caso.
+export const EXCEPCIONES = Object.freeze([]);
 
 export const fsReal = {
   listar(dir) {

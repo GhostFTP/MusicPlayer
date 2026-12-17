@@ -23,9 +23,9 @@ con hardware y prototipos: `sonorarev-dj-audio`. Esta skill no las repite.
   (`frontera-djrev.mjs:26`). Lo que antes tomaba de SonoraRev son **copias** (`util/*.js`; decisión 1: copiar, no
   importar). En su código —sin comentarios— no aparece nada del anfitrión ni red propia: `/api/`, `/stream/`,
   `location`, `localStorage`, `sessionStorage`, `fetch(`, `XMLHttpRequest`, `WebSocket`, `EventSource`, `sendBeacon`,
-  `sonorarev`, `Bearer` ni `djCue` salvo `window.__djCue` (`frontera-djrev.mjs:45`). **Única excepción, exacta:** el
-  getter por defecto de `crearAlmacen` en `cue.js`, una sola vez (`frontera-djrev.mjs:53`); si desaparece, también es
-  FALLA (la regla se estrecha a mano, no queda una puerta abierta).
+  `sonorarev`, `Bearer` ni `djCue` salvo `window.__djCue` (`frontera-djrev.mjs:45`). **Sin excepciones desde 1a T6:**
+  se quitó el getter por defecto de `crearAlmacen` en `cue.js` y el almacén lo da siempre el proveedor. La tabla de
+  excepciones está vacía (`frontera-djrev.mjs:54`): abrir una puerta nueva es una decisión a mano, con su caso.
 - **`music-client/src/dj/` = SonoraRev como anfitrión**: la página `/dj` y su proveedor. Entra a DJRev **sólo** por
   `djrev/index.js`, la API pública (`index.js:8`). Fuera de `src/dj/`, nadie en `music-client/src` importa `djrev/`.
   `proveedorSonoraRev.js` no importa nada de `djrev/` (`proveedorSonoraRev.js:26`): su almacén de `localStorage` es una
@@ -47,8 +47,8 @@ con hardware y prototipos: `sonorarev-dj-audio`. Esta skill no las repite.
   - `djrev/` tiene menos de `MINIMO_DJREV` archivos (`frontera-djrev.mjs:27`): una carpeta vacía no pasa.
 
   Casos: los `frontera_*` de dj-unit. Cada regla tiene controles en archivos falsos en memoria que tienen que dar,
-  cada uno, su regla exacta: 61 de `djrev/` (`dj-unit.mjs:2591`), 11 de la inversa, 10 del CSS del anfitrión y 18 de
-  los tokens (`dj-unit.mjs:2661`). Es un cable trampa sobre el texto, no un sandbox: una cadena armada por partes no
+  cada uno, su regla exacta: 61 de `djrev/` (`dj-unit.mjs:2599`), 11 de la inversa, 10 del CSS del anfitrión y 18 de
+  los tokens (`dj-unit.mjs:2669`). Es un cable trampa sobre el texto, no un sandbox: una cadena armada por partes no
   la ve.
 - **La hoja de DJRev (0a C3–C4).** El CSS de la consola vive en `djrev/dj.css` y la guarda acepta **una sola** hoja,
   importada **sólo** desde `index.js` y **sólo** como `'./dj.css?inline'` (`frontera-djrev.mjs:32`). Es obligatoria:
@@ -74,7 +74,7 @@ con hardware y prototipos: `sonorarev-dj-audio`. Esta skill no las repite.
     respaldo vacío o con otro `var()` adentro; aparece fuera de un valor; o la hoja define una variable que no es
     `--dj-*`.
   - **La consistencia del lado del anfitrión** (`revisarTokensDj`, `frontera-djrev.mjs:216`; caso
-    `dj-unit.mjs:2633`):
+    `dj-unit.mjs:2641`):
     - (a) los `--dj-*` que lee `dj.css` son EXACTAMENTE los que mapea `.dj-page`;
     - (b) cada mapeo apunta a su variable (`--dj-border` → `--border`);
     - (c) cada respaldo es igual al valor de hoy en `:root`, y esa variable se define UNA sola vez. **Si SonoraRev
@@ -142,8 +142,8 @@ con hardware y prototipos: `sonorarev-dj-audio`. Esta skill no las repite.
    (`esperarRunning`, `motor.js:360`) con tope `ESPERA_CUE_MS = 2000` (`motor.js:107`). Si `setSinkId` falla, el
    contexto queda mudo y se cierra: nunca suena por la predeterminada (`motor.js:57`–`59`).
 3. **Sin gesto del usuario nunca se abre un contexto.** Los que abren son `asegurarContexto` (`motor.js:510`, el
-   master), `fijarSalidaCue(…, { abrir: true })` (`motor.js:641`), `fijarCue` (`motor.js:686`) y `abrirSalidaCue`
-   (`motor.js:679`). Sólo se llaman desde clics:
+   master), `fijarSalidaCue(…, { abrir: true })` (`motor.js:628`), `fijarCue` (`motor.js:673`) y `abrirSalidaCue`
+   (`motor.js:666`). Sólo se llaman desde clics:
    - `asegurarContexto` y `abrirSalidaCue` en `cargar` (`ConsolaDj.jsx:111`, `ConsolaDj.jsx:115`), que llaman los botones
      «A»/«B» y «Cargar igual» (`BibliotecaDj.jsx:47`, `BibliotecaDj.jsx:48`, `ConsolaDj.jsx:291`);
    - `fijarCue` en `alternarCue` (`ConsolaDj.jsx:145`), desde el botón Cue (`ConsolaDj.jsx:268`);
@@ -171,8 +171,8 @@ con hardware y prototipos: `sonorarev-dj-audio`. Esta skill no las repite.
    canal sale a cueA/cueB, así que el cue sigue PRE-fader: ni vol, ni xf, ni bus (`motor.js:314`, `motor.js:46`).
    `rampaCanal` (`motor.js:261`) lleva el master si está vivo y el cue si tiene nodos, encendido o apagado, con la tasa
    y el reloj de cada uno (`motor.js:268`). planCue, K y el desfase no se compensan: el retardo del aislador (~2,2 ms a
-   60 Hz, render) es el mismo en los dos caminos. Lo prueban `motor_cue_canal_topologia` (`dj-unit.mjs:908`), la tasa
-   propia (`dj-unit.mjs:962`) y la respuesta analítica del cue igual a la del master (`dj-func.mjs:1865`).
+   60 Hz, render) es el mismo en los dos caminos. Lo prueban `motor_cue_canal_topologia` (`dj-unit.mjs:911`), la tasa
+   propia (`dj-unit.mjs:965`) y la respuesta analítica del cue igual a la del master (`dj-func.mjs:1865`).
 
 ## 2. Canales
 
@@ -186,8 +186,8 @@ con hardware y prototipos: `sonorarev-dj-audio`. Esta skill no las repite.
 `{ id, nombre, grupo, esMaster }` (`cue.js:117`) y no copia `maxChannelCount`; ésa es la lista que la página le pasa
 a `decidirRestauracion` (`salidas.js:50`, `CueDj.jsx:207`). La mutación e4a M2a (deducir '3-4' de
 `salida.maxChannelCount` en `cue.js:509`) sólo ejercita esa rama con los datos falsos de dj-unit, que agregan
-`maxChannelCount: 4` a mano a las salidas (`dj-unit.mjs:1940`, caso `cue_e4_restaurar_permiso_master_y_canales`,
-`dj-unit.mjs:1943`). Si algún día `filtrarSalidas` copia ese campo, 2.1 necesita un caso en dj-func.
+`maxChannelCount: 4` a mano a las salidas (`dj-unit.mjs:1943`, caso `cue_e4_restaurar_permiso_master_y_canales`,
+`dj-unit.mjs:1946`). Si algún día `filtrarSalidas` copia ese campo, 2.1 necesita un caso en dj-func.
 
 **Canales simulados en las pruebas (m0).** El `maxChannelCount` real del destination es el de la tarjeta de la PC (6
 el 2026-11-14, 2 el 2026-12-01) y con menos de 4 el motor rechaza '3-4': dj-func dependía de qué salida tenía Windows.
@@ -209,8 +209,8 @@ siendo de Edge con la DDJ-400.
    (`cue.js:353`–`355`), `{ v, actual: { id, nombre CRUDO, canales } | null, salidas: [{ id, nombre, desfaseMs,
    usada }] }`. Lo que nunca se guarda ni se lee (cue encendido, volumen, `maxChannelCount`): `cue.js:349`.
    `serializarCue` escribe sólo esos campos (`cue.js:438`); `leerCueGuardado` ignora lo ilegible o de otra versión
-   sin borrarlo (`cue.js:429`). El almacén nunca lanza, ni al acceder a `window.localStorage` (`crearAlmacen`,
-   `cue.js:360`), y la consola envuelve el almacén del proveedor con `almacenSeguro` (`proveedor.js:52`): un almacén que lanza no la rompe.
+   sin borrarlo (`cue.js:429`). El almacén nunca lanza y no tiene getter por defecto: el `obtener` lo da
+   siempre el proveedor, y sin él es un almacén vacío (`crearAlmacen`, `cue.js:360`); la consola envuelve el almacén del proveedor con `almacenSeguro` (`proveedor.js:52`): un almacén que lanza no la rompe.
 4. **Un «Usar» que falla no pisa lo guardado**: `actual` se escribe sólo si la promesa resuelve `ok`
    (`CueDj.jsx:259`).
 5. **Una desconexión nunca borra nada** (`CueDj.jsx:30`): la rama de desconexión de `revisar` llama
@@ -353,7 +353,7 @@ siendo de Edge con la DDJ-400.
 - **Cada cambio de desfase corta el cue un instante** (resincroniza; `CueDj.jsx:76`).
 - **El desfase es manual, a oído:** el navegador reporta la misma latencia para todas las salidas (`cue.js:28`).
 - **Deriva de ~2 ms/min** entre los relojes del master y del cue: [no verificado] (no hay una línea con ese
-  número). Se puede medir con `window.__djCue.diag()` y `?diag=1` (`derivaMs`, `motor.js:728`, `motor.js:751`).
+  número). Se puede medir con `window.__djCue.diag()` y `?diag=1` (`derivaMs`, `motor.js:715`, `motor.js:738`).
 - Al desenchufar con un cue sonando, que no siga por la salida predeterminada depende de los eventos reales de
   Edge, que dj-func no reproduce (`dj-func.mjs:51`).
 

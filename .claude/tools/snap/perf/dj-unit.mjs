@@ -20,7 +20,7 @@ const { potenciaIgual, filtroBipolar, ZONA_MUERTA, PASO_BAJO, PASO_ALTO, gananci
 const { antesDeBajar, cargarPista, MAX_SEG, MEMORIA_AVISO_B, TASA_PEOR_CASO } = await desde('music-client/src/djrev/motor/carga.js');
 const { clasificarRespuesta, crearBajarSonoraRev, aPistaDj, aPistasDj, crearAlmacenSonoraRev, claveReal, crearProveedorSonoraRev, CLAVES_GUARDADAS, PREFIJO_CLAVES, crearAlmacenLocal } = await desde('music-client/src/dj/proveedorSonoraRev.js');
 const { validarProveedor, almacenSeguro, llamarGancho } = await desde('music-client/src/djrev/proveedor.js');
-const { crearMotor, TASA_DJ, TAU, Q_FILTRO, GUARDA_CUE } = await desde('music-client/src/djrev/motor/motor.js');
+const { crearMotor, TASA_DJ, TAU, Q_FILTRO, GUARDA_CUE, MEZCLA_INICIAL } = await desde('music-client/src/djrev/motor/motor.js');
 const { interpretar, crearCombinador, crearDeduplicador, valorParaMotor, aplicar, crearColector, crearConexionMidi, MAPA_DDJ400, controlesActivos, PERILLAS_MIDI } = await desde('music-client/src/djrev/motor/midi.js');
 // DJ-V2 1a T5: el texto accesible con la marca «sin sincronizar» (y textoPerilla, con otro nombre: el bloque de perilla.js
 // de más abajo tiene el suyo).
@@ -376,7 +376,7 @@ console.info = () => {};   // cargarPista registra cada carga con console.info: 
       const g = grafo(cc);
       const nq = cc.sampleRate / 2;
       const ini = g.canales.map((k) => [k.lp?.frequency.value, k.hp?.frequency.value]);
-      mm.fijarFiltroCanal('A', 0.1); mm.fijarFiltroCanal('B', 0.9); mm.fijarFiltroCanal('A', 0.5); mm.fijarFiltro(0.03);
+      mm.fijarFiltroCanal('A', 0.1); mm.fijarFiltroCanal('B', 0.9); mm.fijarFiltroCanal('A', 0.5); mm.fijarFiltroCanal('A', 0.515); mm.fijarFiltroCanal('B', 0.515);
       const vuelta = g.canales.map((k) => [k.lp?.frequency.objetivo(), k.hp?.frequency.objetivo()]);
       return { tasa: cc.sampleRate, n: g.canales.length, ok: g.canales.length === 2 && [...ini, ...vuelta].every(([lp, hp]) => lp === nq && hp === 2), ini, vuelta };
     });
@@ -388,12 +388,15 @@ console.info = () => {};   // cargarPista registra cada carga con console.info: 
     // Antes del contexto: los setters sólo guardan.
     const m = crearMotor();
     const antes = creados.length;
-    const r0 = [m.fijarVolumen('A', 0.8), m.fijarVolumen('B', 0.3), m.fijarCrossfader(0.25), m.fijarFiltro(-0.5), m.fijarTrim('A', 0), m.fijarEq('B', 'graves', 0)];
+    const r0 = [m.fijarVolumen('A', 0.8), m.fijarVolumen('B', 0.3), m.fijarCrossfader(0.25), m.fijarFiltroCanal('A', 0.25), m.fijarFiltroCanal('B', 0.25), m.fijarTrim('A', 0), m.fijarEq('B', 'graves', 0)];
     const mz0 = m.mezcla();
     ok('motor_mezcla_sin_contexto_solo_guarda', r0.every(Boolean) && creados.length === antes && m.contexto() === null
-      && mz0.volumen.A === 0.8 && mz0.volumen.B === 0.3 && mz0.crossfader === 0.25 && mz0.filtro === -0.5 && cerca(mz0.ganancias.volA, 0.64)
+      && mz0.volumen.A === 0.8 && mz0.volumen.B === 0.3 && mz0.crossfader === 0.25 && !('filtro' in mz0) && cerca(mz0.ganancias.volA, 0.64)
       && mz0.tasa === 44100 && mz0.canal.A.cfx === 0.25 && mz0.canal.B.cfx === 0.25 && mz0.canal.A.trim === 0 && mz0.canal.B.graves === 0
       && mz0.frecuencias.A.lp === frecuenciasCfx(0.25, 44100).lp && mz0.frecuencias.B.hp === 2 && mz0.ganancias.B.graves === 0, mz0);
+    // 1a T6: la perilla única de V1 (fijarFiltro) y su valor (mezcla.filtro) ya no existen; el CFX se mueve canal por canal.
+    ok('motor_sin_perilla_unica_de_v1', typeof m.fijarFiltro === 'undefined' && !('filtro' in mz0) && !('filtro' in MEZCLA_INICIAL) && Object.isFrozen(MEZCLA_INICIAL),
+      { fijarFiltro: typeof m.fijarFiltro, mezcla: Object.keys(mz0), inicial: Object.keys(MEZCLA_INICIAL) });
 
     // Al crear el contexto, esos valores son los INICIALES de cada nodo.
     const c = m.asegurarContexto();
@@ -418,7 +421,7 @@ console.info = () => {};   // cargarPista registra cada carga con console.info: 
     const biq = c.nodos.filter((n) => n.clase === 'biquad');
     const tipos0 = biq.reduce((s, n) => s + n.tiposEscritos, 0);
     c.currentTime = 3.5;
-    m.fijarVolumen('A', 0.5); m.fijarVolumen('B', 1); m.fijarCrossfader(0.75); m.fijarFiltro(0.6);
+    m.fijarVolumen('A', 0.5); m.fijarVolumen('B', 1); m.fijarCrossfader(0.75); m.fijarFiltroCanal('A', 0.8); m.fijarFiltroCanal('B', 0.8);
     const ult = (p) => p.rampas.at(-1);
     const pi75 = potenciaIgual(0.75), fr6 = frecuenciasCfx(0.8, 44100);
     const rampasOk = [[g.volA.gain, 0.25], [g.volB.gain, 1], [g.xfA.gain, pi75.a], [g.xfB.gain, pi75.b], [g.A.lp.frequency, 22050], [g.A.hp.frequency, fr6.hp], [g.B.lp.frequency, 22050], [g.B.hp.frequency, fr6.hp]]
@@ -429,11 +432,11 @@ console.info = () => {};   // cargarPista registra cada carga con console.info: 
     const xs = [0, 0.25, 0.5, 0.75, 1].map((x) => { m.fijarCrossfader(x); const a = g.xfA.gain.objetivo(), b = g.xfB.gain.objetivo(); return { x, a, b, p: a * a + b * b }; });
     ok('motor_crossfader_potencia_igual', xs.every((r) => cerca(r.p, 1, 1e-12) && cerca(r.a, potenciaIgual(r.x).a) && cerca(r.b, potenciaIgual(r.x).b)) && xs[0].b === 0 && xs[4].a === 0, { xs });
 
-    // Filtro (la perilla única de V1, 1a T2): mueve el CFX de LOS DOS canales a (f + 1) / 2; sólo frecuencias, nunca .type.
-    const fs = [-1, -0.5, 0, 0.5, 1].map((f) => { m.fijarFiltro(f); return { f, A: [g.A.lp.frequency.objetivo(), g.A.hp.frequency.objetivo()], B: [g.B.lp.frequency.objetivo(), g.B.hp.frequency.objetivo()] }; });
-    const esp = (f) => { const e = frecuenciasCfx((f + 1) / 2, 44100); return [e.lp, e.hp]; };
-    ok('motor_filtro_mueve_los_dos_canales_sin_cambiar_tipo', biq.reduce((s, n) => s + n.tiposEscritos, 0) === tipos0
-      && fs.every((r) => JSON.stringify(r.A) === JSON.stringify(esp(r.f)) && JSON.stringify(r.B) === JSON.stringify(esp(r.f)))
+    // El CFX de cada canal (1a T6: el único setter del filtro) en 5 posiciones por canal: sólo frecuencias, nunca .type.
+    const fs = [0, 0.25, 0.5, 0.75, 1].map((v) => { m.fijarFiltroCanal('A', v); m.fijarFiltroCanal('B', v); return { v, A: [g.A.lp.frequency.objetivo(), g.A.hp.frequency.objetivo()], B: [g.B.lp.frequency.objetivo(), g.B.hp.frequency.objetivo()] }; });
+    const esp = (v) => { const e = frecuenciasCfx(v, 44100); return [e.lp, e.hp]; };
+    ok('motor_cfx_canal_solo_frecuencias_sin_cambiar_tipo', biq.reduce((s, n) => s + n.tiposEscritos, 0) === tipos0
+      && fs.every((r) => JSON.stringify(r.A) === JSON.stringify(esp(r.v)) && JSON.stringify(r.B) === JSON.stringify(esp(r.v)))
       && fs[0].A[0] === 60 && fs[4].B[1] === 12000 && fs[2].A[0] === 22050 && fs[2].A[1] === 2 && fs[2].B[0] === 22050 && fs[2].B[1] === 2,
     { fs, tipos: biq.reduce((s, n) => s + n.tiposEscritos, 0) - tipos0 });
 
@@ -445,20 +448,20 @@ console.info = () => {};   // cargarPista registra cada carga con console.info: 
     const nuevas = cuenta().map((n, i) => n - n0[i]);
     const tocados = params.map((p, i) => (nuevas[i] ? i : -1)).filter((i) => i >= 0);
     const idx = (p) => params.indexOf(p);
-    const filtroAntes = m.mezcla().filtro;
+    const sinFiltro = !('filtro' in m.mezcla());
     ok('motor_canal_cada_setter_su_param', rc.every(Boolean)
       && JSON.stringify(tocados) === JSON.stringify([idx(g.A.trim.gain), idx(g.A.agudos.gain), idx(g.B.medios.gain), idx(g.B.lp.frequency), idx(g.B.hp.frequency)].sort((a, b) => a - b))
       && ult(g.A.trim.gain).v === gananciaTrim(0) && ult(g.B.medios.gain).v === 0 && ult(g.A.agudos.gain).v === gananciaBanda(1) && ult(g.B.lp.frequency).v === 60 && ult(g.B.hp.frequency).v === 2
       && [g.A.trim.gain, g.B.medios.gain, g.A.agudos.gain, g.B.lp.frequency].every((p) => ult(p).t === 4.25 && ult(p).tau === TAU)
-      && params.every((p, i) => p.escrituras === escr0[i]) && filtroAntes === 1 && m.mezcla().canal.A.cfx === 1,
-    { tocados, rc, filtroAntes });
+      && params.every((p, i) => p.escrituras === escr0[i]) && sinFiltro && m.mezcla().canal.A.cfx === 1,
+    { tocados, rc, sinFiltro });
     const mzC = m.mezcla();
     ok('motor_mezcla_expone_canal_y_frecuencias', mzC.tasa === 44100 && mzC.canal.A.trim === 0 && mzC.canal.B.medios === 0 && mzC.canal.B.cfx === 0
       && mzC.ganancias.A.trim === gananciaTrim(0) && mzC.ganancias.B.medios === 0 && mzC.frecuencias.B.lp === 60 && mzC.frecuencias.B.hp === 2
       && mzC.frecuencias.A.lp === 22050 && mzC.frecuencias.A.hp === 12000 && Q_LR4 < 0, mzC);
 
     // Sobreviven a play, seek y cargar otra pista: no se recrean nodos y la fuente nueva va al mismo trim.
-    m.fijarVolumen('A', 0.4); m.fijarVolumen('B', 0.7); m.fijarCrossfader(0.3); m.fijarFiltro(-0.25); m.fijarEq('A', 'graves', 0.2);
+    m.fijarVolumen('A', 0.4); m.fijarVolumen('B', 0.7); m.fijarCrossfader(0.3); m.fijarFiltroCanal('A', 0.375); m.fijarFiltroCanal('B', 0.375); m.fijarEq('A', 'graves', 0.2);
     const antesMz = JSON.stringify(m.mezcla());
     const nodosMezcla = c.nodos.filter((n) => n.clase !== 'fuente').length;
     m.decks.A.pausa(); m.decks.A.play(); m.decks.A.seek(4); m.decks.A.cargarBuffer({ duration: 20 }); m.decks.A.play();
@@ -468,23 +471,23 @@ console.info = () => {};   // cargarPista registra cada carga con console.info: 
       && fuenteNueva.salidas[0] === g.A.trim && cerca(g.volA.gain.objetivo(), 0.16), { mezcla: m.mezcla() });
 
     // Valores fuera de rango se recortan; los que no son números (o un lado / una banda que no existen) se descartan.
-    const rInv = [m.fijarVolumen('A', NaN), m.fijarVolumen('C', 1), m.fijarCrossfader('0.3'), m.fijarFiltro(Infinity), m.fijarVolumen('B', undefined),
+    const rInv = [m.fijarVolumen('A', NaN), m.fijarVolumen('C', 1), m.fijarCrossfader('0.3'), m.fijarVolumen('B', undefined),
       m.fijarTrim('C', 1), m.fijarTrim('A', NaN), m.fijarEq('A', 'bajos', 0), m.fijarEq('A', 'graves', '0'), m.fijarEq('Z', 'medios', 0), m.fijarFiltroCanal('B', null), m.fijarFiltroCanal('A', -Infinity)];
     const mInv = JSON.stringify(m.mezcla());
-    m.fijarVolumen('A', 2); m.fijarFiltro(-3); m.fijarCrossfader(-1); m.fijarTrim('A', 2); m.fijarEq('B', 'agudos', -1); m.fijarFiltroCanal('B', 5);
+    m.fijarVolumen('A', 2); m.fijarCrossfader(-1); m.fijarTrim('A', 2); m.fijarEq('B', 'agudos', -1); m.fijarFiltroCanal('B', 5);
     const mRec = m.mezcla();
     ok('motor_valores_invalidos_se_descartan_y_se_recortan', rInv.every((r) => r === false) && mInv === antesMz
-      && mRec.volumen.A === 1 && mRec.filtro === -1 && mRec.crossfader === 0 && mRec.canal.A.trim === 1 && mRec.canal.B.agudos === 0 && mRec.canal.B.cfx === 1, { rInv, mRec });
+      && mRec.volumen.A === 1 && mRec.crossfader === 0 && mRec.canal.A.trim === 1 && mRec.canal.B.agudos === 0 && mRec.canal.B.cfx === 1, { rInv, mRec });
 
     // Contexto cerrado (por fuera) y motor cerrado: los setters no lanzan y sólo guardan.
     try {
       c.state = 'closed';
       const n0c = g.volA.gain.rampas.length, t0c = g.A.trim.gain.rampas.length;
-      m.fijarVolumen('A', 0.2); m.fijarCrossfader(0.6); m.fijarFiltro(0.1); m.fijarTrim('A', 0.3); m.fijarEq('A', 'medios', 0.1); m.fijarFiltroCanal('B', 0.2);
+      m.fijarVolumen('A', 0.2); m.fijarCrossfader(0.6); m.fijarTrim('A', 0.3); m.fijarEq('A', 'medios', 0.1); m.fijarFiltroCanal('B', 0.2);
       const sinRampa = g.volA.gain.rampas.length === n0c && g.A.trim.gain.rampas.length === t0c;
       m.cerrar();
-      m.fijarVolumen('B', 0.1); m.fijarCrossfader(0.9); m.fijarFiltro(-0.9); m.fijarTrim('B', 0.7); m.fijarEq('B', 'graves', 0.6); m.fijarFiltroCanal('A', 0.4);
-      ok('motor_setters_no_lanzan_con_contexto_cerrado', sinRampa && m.mezcla().volumen.A === 0.2 && m.mezcla().volumen.B === 0.1 && m.mezcla().filtro === -0.9
+      m.fijarVolumen('B', 0.1); m.fijarCrossfader(0.9); m.fijarTrim('B', 0.7); m.fijarEq('B', 'graves', 0.6); m.fijarFiltroCanal('A', 0.4);
+      ok('motor_setters_no_lanzan_con_contexto_cerrado', sinRampa && m.mezcla().volumen.A === 0.2 && m.mezcla().volumen.B === 0.1
         && m.mezcla().canal.A.trim === 0.3 && m.mezcla().canal.B.trim === 0.7 && m.mezcla().canal.A.cfx === 0.4, { sinRampa });
     } catch (e) { ok('motor_setters_no_lanzan_con_contexto_cerrado', false, { lanzo: String(e) }); }
   } catch (e) {
@@ -858,7 +861,7 @@ console.info = () => {};   // cargarPista registra cada carga con console.info: 
       const n0 = fuentes(cc).length;
       await espera(40);
       cm.currentTime = 80; cc.currentTime = 33;
-      m.fijarVolumen('A', 0.3); m.fijarCrossfader(0.9); m.fijarFiltro(0.4); m.fijarVolumen('B', 0.2);
+      m.fijarVolumen('A', 0.3); m.fijarCrossfader(0.9); m.fijarFiltroCanal('A', 0.7); m.fijarVolumen('B', 0.2);
       await espera(40);
       ok('motor_cue_sin_resincronizacion_continua', fuentes(cc).length === n0, { n0, n: fuentes(cc).length });
     }
@@ -910,7 +913,7 @@ console.info = () => {};   // cargarPista registra cada carga con console.info: 
       x.m.cerrar();
     }
     // Un solo estado: cada setter de la tira lleva SU AudioParam del cue con rampaCue (reloj del CUE, TAU, objetivo con la tasa
-    // del cue) y ninguno más; con el cue de A APAGADO sigue llevándolo; fijarFiltro mueve los dos canales del cue. Cero .value.
+    // del cue) y ninguno más; con el cue de A APAGADO sigue llevándolo; el CFX de los dos canales llega al cue. Cero .value.
     {
       const x = await armar();
       const k = canalesCue(x.cc);
@@ -926,7 +929,7 @@ console.info = () => {};   // cargarPista registra cada carga con console.info: 
       x.m.fijarCue('A', false);
       const g0 = k.A ? k.A.graves.gain.rampas.length : -1;
       x.cc.currentTime = 6;
-      x.m.fijarEq('A', 'graves', 0); x.m.fijarFiltro(0.6);
+      x.m.fijarEq('A', 'graves', 0); x.m.fijarFiltroCanal('A', 0.8); x.m.fijarFiltroCanal('B', 0.8);
       const est2 = x.m.mezcla().canal;
       const apagado = !!k.A && k.A.graves.gain.rampas.length === g0 + 1 && ult(k.A.graves.gain)?.v === 0 && ult(k.A.graves.gain)?.t === 6
         && ['A', 'B'].every((l) => ['lp', 'hp'].every((q) => ult(paramsCanal(k[l])[q])?.v === objetivosCanal(est2[l], tc)[q] && ult(paramsCanal(k[l])[q])?.t === 6));
@@ -990,7 +993,7 @@ console.info = () => {};   // cargarPista registra cada carga con console.info: 
       x.m.fijarCue('A', true);
       const xc = x.m.contextoCue();
       let lanzo = null, rs = [];
-      try { rs = [x.m.fijarTrim('A', 0.3), x.m.fijarEq('B', 'graves', 0), x.m.fijarFiltroCanal('B', 0.7), x.m.fijarFiltro(-0.4)]; } catch (e) { lanzo = String(e); }
+      try { rs = [x.m.fijarTrim('A', 0.3), x.m.fijarEq('B', 'graves', 0), x.m.fijarFiltroCanal('B', 0.7), x.m.fijarFiltroCanal('A', 0.3), x.m.fijarFiltroCanal('B', 0.3)]; } catch (e) { lanzo = String(e); }
       const enAbriendo = { estado: x.m.cue().estado, gains: xc ? gains(xc).length : null };
       xc?.pendientes[0]?.resolver(); await listo();
       const k = xc ? canalesCue(xc) : {};
@@ -1980,6 +1983,7 @@ const motorFalso = (log = []) => ({
       getItemLanza: crearAlmacen(() => ({ getItem: lanza('SecurityError'), setItem: () => {} })),
       setItemLanza: crearAlmacen(() => ({ getItem: () => 'x', setItem: lanza('QuotaExceededError') })),
       noEsTexto: crearAlmacen(() => ({ getItem: () => 42, setItem: () => {} })),
+      sinGetter: crearAlmacen(),   // 1a T6: sin getter por defecto, almacén vacío
     };
     let lanzo = null;
     const vistos = {};
@@ -1988,7 +1992,7 @@ const motorFalso = (log = []) => ({
     const escrito = ab.escribir(CLAVE_CUE, serializarCue(recordarActual(cueVacio(), { id: 'w', nombre: 'Wave', canales: '3-4' })));
     const vuelta = leerCueGuardado(ab.leer(CLAVE_CUE));
     ok('cue_e4_almacen_nunca_lanza', lanzo === null && igual(vistos, { getterLanza: [null, false], sinStorage: [null, false], noEsStorage: [null, false], getItemLanza: [null, true],
-      setItemLanza: ['x', false], noEsTexto: [null, true] }) && escrito === true && igual(vuelta, ACT({ id: 'w', nombre: 'Wave', canales: '3-4' })), { lanzo, vistos, vuelta });
+      setItemLanza: ['x', false], noEsTexto: [null, true], sinGetter: [null, false] }) && escrito === true && igual(vuelta, ACT({ id: 'w', nombre: 'Wave', canales: '3-4' })), { lanzo, vistos, vuelta });
 
     // u6: se serializa SÓLO el esquema: nunca activo, volumen ni maxChannelCount (ni arriba, ni en actual, ni en salidas).
     const sucio = { activo: { A: true }, volumen: 0.9, maxChannelCount: 4,
@@ -2515,6 +2519,7 @@ const motorFalso = (log = []) => ({
   const IDX = 'import hojaDj from "./dj.css?inline"; export const h = hojaDj;';
   const HOJA = '.dj-a { color: red; }\n.dj-a:hover .dj-b, .dj-c[data-x="y"] p::after { opacity: 1; }\n@media (max-width: 899px) { .dj-a { display: block; } }\n@keyframes dj-entra { from { opacity: 0; } to { opacity: 1; } }';
   const conHoja = (css, extra = {}) => djrev({ 'djrev/index.js': IDX, 'djrev/dj.css': css, ...extra });
+  const EXC_INYECTADA = [['motor/cue.js', 'localStorage', 1, 'function crearAlmacen(obtener=()=>globalThis.localStorage){']];
   const reglas = (r) => (r ? [...new Set(r.fallas.map((f) => f.regla))].sort() : ['(sin esbuild)']);
   const CTRL = {
     template_literal: [djrev({ 'djrev/x.js': 'const n = "midi"; export const f = () => import(`./motor/${n}.js`);' }), ['no-clasificable']],
@@ -2541,8 +2546,11 @@ const motorFalso = (log = []) => ({
     bearer: [djrev({ 'djrev/x.js': 'export const h = (t) => "Bearer " + t;' }), ['cadena-prohibida']],
     djcue_suelto: [djrev({ 'djrev/x.js': 'export const k = "djCue";' }), ['cadena-prohibida']],
     localstorage_otro_archivo: [djrev({ 'djrev/x.js': 'export const s = () => globalThis.localStorage;' }), ['cadena-prohibida']],
-    localstorage_dos_en_cue: [djrev({ 'djrev/motor/cue.js': 'export function crearAlmacen(obtener = () => globalThis.localStorage) { return obtener; }\nexport const otra = () => localStorage;' }), ['cadena-prohibida']],
-    excepcion_sin_uso: [djrev({ 'djrev/motor/cue.js': 'export function crearAlmacen(obtener) { return obtener; }' }), ['excepcion-sin-uso']],
+    // 1a T6: sin excepciones. El getter por defecto de antes es ahora una cadena prohibida; el mecanismo se prueba inyectando una.
+    localstorage_getter_en_cue: [djrev({ 'djrev/motor/cue.js': 'export function crearAlmacen(obtener = () => globalThis.localStorage) { return obtener; }' }), ['cadena-prohibida']],
+    excepcion_sin_uso: [djrev({ 'djrev/motor/cue.js': 'export function crearAlmacen(obtener) { return obtener; }' }, undefined, { excepciones: EXC_INYECTADA }), ['excepcion-sin-uso']],
+    excepcion_inyectada_exacta_pasa: [djrev({ 'djrev/motor/cue.js': 'export function crearAlmacen(obtener = () => globalThis.localStorage) { return obtener; }' }, undefined, { excepciones: EXC_INYECTADA }), []],
+    excepcion_inyectada_dos_veces: [djrev({ 'djrev/motor/cue.js': 'export function crearAlmacen(obtener = () => globalThis.localStorage) { return obtener; }\nexport const otra = () => localStorage;' }, undefined, { excepciones: EXC_INYECTADA }), ['cadena-prohibida']],
     // 0a C3: la hoja de DJRev (djrev/dj.css importada SOLO por index.js con ?inline) y el CSS que no puede entrar.
     hoja_valida: [conHoja(HOJA + '\n/* body { } url( /api/ en un comentario no es CSS */'), []],
     otro_css: [djrev({ 'djrev/x.js': 'import "./otro.css"; export {};' }), ['css-no-permitido']],
@@ -2579,10 +2587,10 @@ const motorFalso = (log = []) => ({
     var_parentesis_en_texto: [conHoja('.dj-a::after { content: var(--dj-txt, "("); }'), ['var-no-clasificable']],
     token_bien_formado: [conHoja('.dj-a { color: var(--dj-text, #f0f0f0); border: 1px solid var(--dj-border, rgba(0, 0, 0, .5)); --dj-propia: 1px; }'), []],
     sin_postcss: [esb ? revisarDjrev({ raiz: RF, esb, postcss: null, fs: fsFalso({ ...relleno, 'djrev/index.js': IDX, 'djrev/dj.css': HOJA }) }) : null, ['sin-postcss']],
-    // Lo que SI pasa: la excepcion exacta, __djCue, comentarios (no son codigo), react, react-dom, export from interno,
-    // import() y new URL con literal adentro.
+    // Lo que SI pasa: __djCue, comentarios (no son codigo), react, react-dom, export from interno, import() y new URL con
+    // literal adentro (1a T6: ya no hay excepcion; cue.js sin getter por defecto).
     validos: [djrev({
-      'djrev/motor/cue.js': '// localStorage, /api/, fetch( en un comentario no es codigo\nexport function crearAlmacen(obtener = () => globalThis.localStorage) { return obtener; }',
+      'djrev/motor/cue.js': '// localStorage, /api/, fetch( en un comentario no es codigo\nexport function crearAlmacen(obtener) { return obtener; }',
       'djrev/x.js': 'import { useState } from "react"; import { flushSync } from "react-dom"; export { r1 } from "./r1.js"; export * from "./r2.js";\n'
         + '/* window.location */ export const a = () => import("./r3.js"); export const u = new URL("./r4.js", import.meta.url); export const g = () => { window.__djCue = 1; }; export { useState, flushSync };',
     }), []],

@@ -13,7 +13,8 @@
 // M7  = la Q de los LR4 en 0,707 (la clasica, no la de -3,0103 dB que BiquadFilterNode espera).
 // M8  = sin el allpass de la banda de graves.
 // M9  = bandas cruzadas: medios y agudos intercambian su ganancia.
-// M10 = fijarFiltro mueve solo el canal A.
+// M10 = (1a T6, reescrita: fijarFiltro ya no existe) fijarFiltroCanal mueve TAMBIEN el otro canal: la regla viva es que el
+//       CFX de un canal no toca el del otro.
 // M11 = .value en lugar de rampa en todos los setters del contexto principal.
 // M12 = (1a T5) el HP ignora el exponente: vuelve a d lineal (20 Hz recien en v = 0,647, el 29 % de la mitad muerto).
 export const suites = ['dj-unit', 'dj-func', 'dj-render'];
@@ -109,12 +110,13 @@ export const mutaciones = [
   },
   {
     id: 'M10',
-    que: 'fijarFiltro mueve solo el canal A',
+    que: 'fijarFiltroCanal mueve tambien el otro canal',
     cambios: [{
       archivo: 'music-client/src/djrev/motor/motor.js',
-      ancla: "      for (const lado of ['A', 'B']) {\n        mezcla.canal[lado].cfx = (mezcla.filtro + 1) / 2;\n",
-      reemplazo: "      for (const lado of ['A']) {\n        mezcla.canal[lado].cfx = (mezcla.filtro + 1) / 2;\n",
+      ancla: "      mezcla.canal[lado].cfx = recortar(v, 0, 1);\n      rampaCanal(lado, ['lp', 'hp']);\n",
+      reemplazo: "      for (const l of ['A', 'B']) { mezcla.canal[l].cfx = recortar(v, 0, 1); rampaCanal(l, ['lp', 'hp']); }\n",
     }],
+    esperados: ['motor_canal_cada_setter_su_param', 'x6_filtro_de_cada_canal_mueve_solo_su_cfx'],
   },
   {
     id: 'M11',
