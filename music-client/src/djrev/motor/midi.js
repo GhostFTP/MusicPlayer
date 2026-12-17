@@ -38,6 +38,15 @@
 // − MIDIMessageEvent.timeStamp, por cada mensaje que llega al setter, con la mezcla sonando (el prototipo:
 // «con el mix sonando»; acá: contexto 'running' y algún deck sonando). Es el retraso DENTRO del navegador:
 // no incluye USB, ni la rampa de setTargetAtTime (TAU), ni el búfer de salida. Últimos 5000.
+//
+// NOTAS (rebanada 1, sub-paso 2): PLAY y CUE de TRANSPORTE por deck. Se leen note on (0x90–0x9F) y note off (0x80–0x8F);
+// un note on con velocidad 0 es SOLTAR, igual que un note off (no está medido cuál de las dos manda el aparato). Van en
+// un mapa de datos APARTE (MAPA_NOTAS) con claves con prefijo «canal:nN» (claveNota): la nota 11 del canal 1 es
+// «1:n11» y nunca choca con el CC «1:11» (Medios A). El MIDI NO conoce al transporte: despacha alTransporte(lado, accion)
+// con accion 'play' | 'cue-apretar' | 'cue-soltar' (no-op por defecto); el cableado a transporte.js es de otro sub-paso.
+// «cue» acá es el punto cue de transporte, NO el cue a audífonos del motor. Recuerda por lado si CUE está apretado: al
+// perder la entrada (desconexión), cambiar de puerto o cerrar, emite 'cue-soltar' por cada lado apretado (si no, el deck
+// se quedaría sonando en preescucha). Los botones no tienen posición: no tocan «sin sincronizar».
 
 export const NOMBRE_DDJ = 'DDJ-400';
 const ctl = (funcion, lado, verificado) => Object.freeze({ funcion, lado, verificado, invertir: false });
@@ -50,6 +59,14 @@ export const MAPA_DDJ400 = Object.freeze({
 // Las funciones que son una perilla de la tira (el resto, volumen y crossfader, son sliders con render por cuadro).
 export const PERILLAS_MIDI = Object.freeze(['trim', 'agudos', 'medios', 'graves', 'filtro']);
 const ES_PERILLA = new Set(PERILLAS_MIDI);
+// Las notas de transporte, como DATOS (rebanada 1, sub-paso 2): por deck (canal 1 = A, canal 2 = B) nota 11 = PLAY y nota
+// 12 = CUE. verificado: false = igual que en el mapa de CC, sólo se escuchan con ?diag=1 hasta probarlas en el aparato.
+const boton = (funcion, lado, verificado) => Object.freeze({ funcion, lado, verificado });
+export const MAPA_NOTAS = Object.freeze({
+  '1:n11': boton('transporte_play', 'A', false), '1:n12': boton('transporte_cue', 'A', false),
+  '2:n11': boton('transporte_play', 'B', false), '2:n12': boton('transporte_cue', 'B', false),
+});
+export const claveNota = (canal, nota) => `${canal}:n${nota}`;
 
 // Los controles que se escuchan: los verificados; con diag, todos.
 export function controlesActivos(diag = false, mapa = MAPA_DDJ400) {
@@ -66,6 +83,17 @@ export function interpretar(bytes) {
   const cc = bytes[1], valor = bytes[2];
   if (!byte7(cc) || !byte7(valor)) return null;
   return { canal: (st & 0x0f) + 1, cc, valor };
+}
+
+// bytes → { canal (1..16), nota, apretar } · null si no es una nota (0x80–0x9F) válida. apretar = note on con velocidad
+// > 0; note on con velocidad 0 y note off son soltar.
+export function interpretarNota(bytes) {
+  if (!bytes || bytes.length < 3) return null;
+  const st = bytes[0];
+  if (!(st >= 0x80 && st <= 0x9f)) return null;
+  const nota = bytes[1], vel = bytes[2];
+  if (!byte7(nota) || !byte7(vel)) return null;
+  return { canal: (st & 0x0f) + 1, nota, apretar: st >= 0x90 && vel > 0 };
 }
 
 // { canal, cc, valor } → { clave, pos (0..1), modo } · null si todavía no hay valor.
@@ -154,7 +182,7 @@ const esDdj = (p) => !!p && p.state !== 'disconnected' && String(p.name ?? '').t
 //   · El manejador va DIRECTO al setter del motor, sin React; la medición va DESPUÉS del setter. Una perilla: setter
 //     en silencio() y alPerilla después de medir.
 export function crearConexionMidi({ motor, diag = false, alCambiar = () => {}, alPerilla = () => {}, silencio = (fn) => fn(),
-  nav = globalThis.navigator, ahora = () => performance.now(), mapa = MAPA_DDJ400 } = {}) {
+  nav = globalThis.navigator, ahora = () => performance.now(), mapa = MAPA_DDJ400, mapaNotas = MAPA_NOTAS, alTransporte = () => {} } = {}) {
   const soportado = typeof nav?.requestMIDIAccess === 'function';
   let estado = soportado ? 'inactivo' : 'sin-soporte';
   let nombre = null;
@@ -168,6 +196,8 @@ export function crearConexionMidi({ motor, diag = false, alCambiar = () => {}, a
   const activos = controlesActivos(diag, mapa);
   const perillasActivas = new Set(Object.values(activos).filter((c) => ES_PERILLA.has(c.funcion)).map((c) => `${c.lado}:${c.funcion}`));
   const sincronizadas = new Set();   // 'lado:funcion' que ya mandaron un mensaje desde que se enganchó la entrada
+  const notasActivas = controlesActivos(diag, mapaNotas);
+  const cueApretado = { A: false, B: false };   // CUE de transporte apretado por lado (para soltarlo si se pierde la entrada)
 
   const poner = (e, n = nombre) => {
     if (estado === e && nombre === n) return;
@@ -179,7 +209,32 @@ export function crearConexionMidi({ motor, diag = false, alCambiar = () => {}, a
     return !!c && c.state === 'running' && (motor.decks.A.estado().sonando || motor.decks.B.estado().sonando);
   };
 
+  // El transporte nunca frena al MIDI: un alTransporte que lanza se traga.
+  const despachar = (lado, accion) => { try { alTransporte(lado, accion); } catch { /* sigue */ } };
+  function alNota(n) {
+    const c = notasActivas[claveNota(n.canal, n.nota)];
+    if (!c || (c.lado !== 'A' && c.lado !== 'B')) return;
+    if (c.funcion === 'transporte_play') { if (n.apretar) despachar(c.lado, 'play'); return; }
+    if (c.funcion !== 'transporte_cue') return;
+    if (n.apretar) {
+      if (!cueApretado[c.lado]) { cueApretado[c.lado] = true; despachar(c.lado, 'cue-apretar'); }
+    } else if (cueApretado[c.lado]) {
+      cueApretado[c.lado] = false;
+      despachar(c.lado, 'cue-soltar');
+    }
+  }
+  // Suelta el CUE de cada lado que quedó apretado (desconexión, cambio de puerto, cierre). Idempotente.
+  function soltarCues() {
+    for (const lado of ['A', 'B']) {
+      if (!cueApretado[lado]) continue;
+      cueApretado[lado] = false;
+      despachar(lado, 'cue-soltar');
+    }
+  }
+
   function alMensaje(e) {
+    const nota = interpretarNota(e.data);
+    if (nota) { alNota(nota); return; }
     const m = interpretar(e.data);
     if (!m) return;
     const r = combinador.recibir(m);
@@ -204,6 +259,7 @@ export function crearConexionMidi({ motor, diag = false, alCambiar = () => {}, a
   }
   function engancharEntrada(i) {
     if (entrada === i) return;
+    soltarCues();   // cambio de puerto: lo apretado en la entrada vieja ya no va a soltarse
     soltarEntrada();
     entrada = i;
     i.addEventListener('midimessage', alMensaje);
@@ -220,6 +276,7 @@ export function crearConexionMidi({ motor, diag = false, alCambiar = () => {}, a
     for (const i of acceso.inputs.values()) { if (esDdj(i)) { hallada = i; break; } }
     if (hallada) { engancharEntrada(hallada); poner('conectado', hallada.name); return; }
     const estaba = !!entrada || estado === 'conectado' || estado === 'desconectado';
+    soltarCues();   // la entrada se fue: lo apretado ya no va a soltarse
     soltarEntrada();
     poner(estaba ? 'desconectado' : 'esperando', estaba ? nombre : null);
   }
@@ -259,6 +316,7 @@ export function crearConexionMidi({ motor, diag = false, alCambiar = () => {}, a
   function cerrar() {
     if (cerrado) return;
     cerrado = true;
+    soltarCues();
     soltarEntrada();
     acceso?.removeEventListener('statechange', alEstado);
     acceso = null;

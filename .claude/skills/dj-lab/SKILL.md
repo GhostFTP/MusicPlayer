@@ -123,7 +123,7 @@ con hardware y prototipos: `sonorarev-dj-audio`. Esta skill no las repite.
 | `music-client/src/djrev/motor/cue.js` | PURO (lo prueba dj-unit con node): desfase, volumen, relojes, salidas, canales, textos, estado del botón Cue, y todo lo de `djCue`. |
 | `music-client/src/djrev/motor/salidas.js` | La lista de salidas del navegador (permiso de micrófono sólo para leer nombres, `devicechange`). |
 | `music-client/src/djrev/motor/carga.js` | Decodificar lo que baja el proveedor (`antesDeBajar` sobre la `PistaDj`, `cargarPista`, `MAX_SEG`). |
-| `music-client/src/djrev/motor/mezcla.js` · `midi.js` | Crossfader/filtro · Web MIDI del DDJ-400. Desde 1a T5 el mapa son DATOS (`midi.js:44`): 13 controles por canal, cada uno con `verificado` e `invertir`; uno no verificado sólo se escucharía con `?diag=1` (`midi.js:55`). Desde el cierre de T5 (2026-12-16) los 13 están verificados: Oscar probó Trim y EQ con la DDJ-400 real. Un mensaje de perilla: setter en silencio y después la perilla, sobre el DOM (`midi.js:191`); la marca «sin sincronizar» sale de `sinSincronizar` (`midi.js:273`). |
+| `music-client/src/djrev/motor/mezcla.js` · `midi.js` | Crossfader/filtro · Web MIDI del DDJ-400. Desde 1a T5 el mapa son DATOS (`midi.js:53`): 13 controles por canal, cada uno con `verificado` e `invertir`; uno no verificado sólo se escucharía con `?diag=1` (`midi.js:72`). Desde el cierre de T5 (2026-12-16) los 13 están verificados: Oscar probó Trim y EQ con la DDJ-400 real. Un mensaje de perilla: setter en silencio y después la perilla, sobre el DOM (`midi.js:246`); la marca «sin sincronizar» sale de `sinSincronizar` (`midi.js:331`). |
 | `.claude/tools/snap/perf/dj-unit.mjs` · `dj-func.mjs` | Las dos suites del DJ (en `baseline.json`). |
 | `.claude/tools/snap/perf/frontera-djrev.mjs` | (0c3) La guarda de frontera (la importa dj-unit; no es una suite). |
 | `.claude/tools/snap/perf/djrev-arnes/` | (0c3) El arnés: `index.html` (desde 0a C6 con su base propia) + `main.jsx` (sólo `djrev/index.js`, dentro de un `.dj-page`), `proveedorFalso.js`, `construir.mjs`; `salida/` ignorada. En el grupo `dj` de `mapa-suites.mjs`. |
@@ -154,7 +154,7 @@ con hardware y prototipos: `sonorarev-dj-audio`. Esta skill no las repite.
      nada [leído, no hay un test que lo aísle salvo el conteo de cr1/cr5].
    - Excepción a propósito: con `?diag=1`, `window.__djCue` expone `fijarSalidaCue` y `fijarCue` para la consola
      (`ConsolaDj.jsx:77`, `ConsolaDj.jsx:78`).
-   - El MIDI del DDJ-400 no llama a ninguno: su mapa sólo tiene volúmenes, crossfader y la tira de cada canal (`midi.js:44`).
+   - El MIDI del DDJ-400 no llama a ninguno: su mapa sólo tiene volúmenes, crossfader y la tira de cada canal (`midi.js:53`).
 4. **Deck en pausa o terminado = sin fuente de cue** (`motor.js:62`, `motor.js:303`). Por eso la nota de V1
    (`cue.js:288`).
 5. **Una sola resincronización al cambiar de salida con «Usar».** `aplicar` llama `fijarSalidaCue` y, en el mismo

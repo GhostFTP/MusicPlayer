@@ -3155,7 +3155,175 @@ const motorFalso = (log = []) => ({
   }
 }
 
-const fails =Object.entries(R).filter(([, v]) => (typeof v === 'object' ? !v.ok : !v));
+// -- DJ-V2 rebanada 1, sub-paso 2: el MIDI lee NOTAS (PLAY y CUE de transporte) y despacha alTransporte(lado, accion). Sin
+// transporte.js ni motor de audio para esto: un navigator.requestMIDIAccess falso y un alTransporte que anota.
+{
+  const { interpretarNota, MAPA_NOTAS, claveNota } = await desde('music-client/src/djrev/motor/midi.js');
+  const tic = () => new Promise((r) => setTimeout(r, 0));
+  // Un acceso MIDI falso con las entradas `nombres` (todas conectadas) y el permiso ya dado.
+  const fakeMidi = (nombres = ['PIONEER DDJ-400 MIDI 1']) => {
+    class Puerto {
+      constructor(nombre, i) { this.id = `in-${i}`; this.name = nombre; this.state = 'connected'; this.oy = new Set(); }
+      addEventListener(t, fn) { if (t === 'midimessage') this.oy.add(fn); }
+      removeEventListener(t, fn) { if (t === 'midimessage') this.oy.delete(fn); }
+      open() { return Promise.resolve(this); }
+      enviar(bytes) { for (const fn of [...this.oy]) fn({ data: Uint8Array.from(bytes), timeStamp: 100 }); }
+    }
+    const entradas = new Map(nombres.map((x, i) => [`in-${i}`, new Puerto(x, i)]));
+    const acc = { inputs: entradas, outputs: new Map(), oy: new Set(),
+      addEventListener(t, fn) { if (t === 'statechange') this.oy.add(fn); }, removeEventListener(t, fn) { if (t === 'statechange') this.oy.delete(fn); },
+      cambio(p) { for (const fn of [...this.oy]) fn({ port: p }); } };
+    const nav = { requestMIDIAccess: () => Promise.resolve(acc), permissions: { query: async () => ({ state: 'granted' }) } };
+    return { nav, acc, puertos: [...entradas.values()] };
+  };
+  // Una conexion ya enganchada. ev = lo que llega a alTransporte; log = el motor falso; perillas = llamadas a alPerilla.
+  const armar = async ({ diag = true, nombres, mapaNotas, alTransporte } = {}) => {
+    const F = fakeMidi(nombres);
+    const ev = [], log = [], perillas = [];
+    let cambios = 0;
+    const motor = motorFalso(log);
+    const cx = crearConexionMidi({ motor, diag, nav: F.nav, ahora: () => 0, alCambiar: () => { cambios++; }, alPerilla: (l, f) => perillas.push(`${l}:${f}`),
+      ...(mapaNotas ? { mapaNotas } : {}), alTransporte: alTransporte ?? ((lado, accion) => ev.push(`${lado}:${accion}`)) });
+    await cx.conectar(); await tic();
+    return { F, cx, motor, ev, log, perillas, cambios: () => cambios, ddj: F.puertos[0] };
+  };
+
+  {
+    const p = (b) => interpretarNota(b);
+    const v = { on1: p([0x90, 11, 127]), on2: p(new Uint8Array([0x91, 12, 1])), cero: p([0x90, 12, 0]), off: p([0x81, 11, 64]), off0: p([0x8f, 60, 0]), on16: p([0x9f, 127, 100]) };
+    const nulos = [[0xb0, 11, 64], [0xa0, 11, 64], [0x7f, 11, 64], [0x90, 11], [], null, undefined, [0x90, 128, 1], [0x90, 11, 200], [0xe0, 0, 64], [0xf8, 0, 0]].map(p);
+    ok('midi_nota_interpretar_on_off_y_vel_cero', JSON.stringify(v) === JSON.stringify({ on1: { canal: 1, nota: 11, apretar: true }, on2: { canal: 2, nota: 12, apretar: true },
+      cero: { canal: 1, nota: 12, apretar: false }, off: { canal: 2, nota: 11, apretar: false }, off0: { canal: 16, nota: 60, apretar: false }, on16: { canal: 16, nota: 127, apretar: true } })
+      && nulos.every((x) => x === null) && interpretar([0x90, 11, 127]) === null, { v, nulos });
+  }
+  {
+    const ent = Object.entries(MAPA_NOTAS);
+    const esperado = { '1:n11': ['transporte_play', 'A'], '1:n12': ['transporte_cue', 'A'], '2:n11': ['transporte_play', 'B'], '2:n12': ['transporte_cue', 'B'] };
+    const cruces = Object.keys(MAPA_NOTAS).filter((k) => k in MAPA_DDJ400).concat(Object.keys(MAPA_DDJ400).filter((k) => k in MAPA_NOTAS));
+    ok('midi_nota_mapa_datos_aparte_sin_verificar', Object.isFrozen(MAPA_NOTAS) && ent.every(([, c]) => Object.isFrozen(c)) && ent.length === 4
+      && ent.every(([k, c]) => esperado[k]?.[0] === c.funcion && esperado[k]?.[1] === c.lado && c.verificado === false)
+      && claveNota(1, 11) === '1:n11' && cruces.length === 0 && Object.keys(controlesActivos(false, MAPA_NOTAS)).length === 0
+      && Object.keys(MAPA_DDJ400).length === 13, { mapa: MAPA_NOTAS, cruces });
+  }
+  {
+    const a = await armar();
+    a.ddj.enviar([0x90, 11, 100]); a.ddj.enviar([0x90, 12, 100]); a.ddj.enviar([0x91, 11, 1]); a.ddj.enviar([0x91, 12, 127]);
+    ok('midi_nota_apretar_va_al_lado_correcto', JSON.stringify(a.ev) === JSON.stringify(['A:play', 'A:cue-apretar', 'B:play', 'B:cue-apretar']) && a.log.length === 0, { ev: a.ev, log: a.log });
+  }
+  {
+    const a = await armar();
+    a.ddj.enviar([0x90, 12, 127]); a.ddj.enviar([0x90, 12, 0]); a.ddj.enviar([0x91, 12, 64]); a.ddj.enviar([0x91, 12, 0]);
+    ok('midi_nota_on_vel_cero_suelta', JSON.stringify(a.ev) === JSON.stringify(['A:cue-apretar', 'A:cue-soltar', 'B:cue-apretar', 'B:cue-soltar']), { ev: a.ev });
+  }
+  {
+    const a = await armar();
+    a.ddj.enviar([0x90, 12, 127]); a.ddj.enviar([0x80, 12, 64]); a.ddj.enviar([0x91, 12, 127]); a.ddj.enviar([0x81, 12, 0]);
+    ok('midi_nota_off_suelta', JSON.stringify(a.ev) === JSON.stringify(['A:cue-apretar', 'A:cue-soltar', 'B:cue-apretar', 'B:cue-soltar']), { ev: a.ev });
+  }
+  {
+    const a = await armar();
+    a.ddj.enviar([0x90, 11, 127]); a.ddj.enviar([0x80, 11, 0]); a.ddj.enviar([0x90, 11, 64]); a.ddj.enviar([0x90, 11, 0]);
+    ok('midi_nota_11_canal_1_no_mueve_medios_a', a.log.length === 0 && JSON.stringify(a.ev) === JSON.stringify(['A:play', 'A:play']), { log: a.log, ev: a.ev });
+  }
+  {
+    const a = await armar();
+    a.ddj.enviar([0xb0, 11, 100]); a.ddj.enviar([0xb0, 43, 5]); a.ddj.enviar([0xb0, 12, 127]); a.ddj.enviar([0xb1, 11, 64]);
+    const medios = a.log.filter((x) => x[0] === 'fijarEq' && x[2] === 'medios');
+    ok('midi_cc_11_canal_1_no_dispara_transporte', a.ev.length === 0 && medios.length === 3 && medios[0][1] === 'A' && medios[2][1] === 'B', { ev: a.ev, log: a.log });
+  }
+  {
+    const a = await armar();
+    let lanzo = null;
+    try { for (const b of [[0x90, 60, 127], [0x90, 13, 127], [0x92, 11, 127], [0x92, 12, 127], [0x96, 11, 127], [0x9f, 12, 127], [0x80, 60, 0], [0x82, 12, 0]]) a.ddj.enviar(b); } catch (e) { lanzo = String(e); }
+    ok('midi_nota_no_mapeada_o_canal_ajeno_se_ignora', !lanzo && a.ev.length === 0 && a.log.length === 0, { lanzo, ev: a.ev, log: a.log });
+  }
+  {
+    const a = await armar();
+    a.ddj.enviar([0x90, 12, 127]);
+    const antes = [...a.ev];
+    a.ddj.state = 'disconnected'; a.F.acc.cambio(a.ddj);
+    const trasDesc = [...a.ev];
+    a.F.acc.cambio(a.ddj);
+    ok('midi_nota_desconectar_suelta_el_cue', JSON.stringify(antes) === JSON.stringify(['A:cue-apretar']) && JSON.stringify(trasDesc) === JSON.stringify(['A:cue-apretar', 'A:cue-soltar'])
+      && a.ev.length === 2 && a.cx.estado().estado === 'desconectado', { ev: a.ev, estado: a.cx.estado() });
+  }
+  {
+    const a = await armar({ nombres: ['DDJ-400 puerto 1', 'DDJ-400 puerto 2'] });
+    a.F.puertos[0].enviar([0x91, 12, 127]);
+    a.F.puertos[0].state = 'disconnected'; a.F.acc.cambio(a.F.puertos[0]);
+    const tras = [...a.ev];
+    a.F.acc.cambio(a.F.puertos[0]);
+    ok('midi_nota_cambiar_de_puerto_suelta_el_cue', JSON.stringify(tras) === JSON.stringify(['B:cue-apretar', 'B:cue-soltar']) && a.ev.length === 2
+      && a.cx.estado().estado === 'conectado' && a.cx.estado().nombre === 'DDJ-400 puerto 2' && a.F.puertos[1].oy.size === 1, { ev: a.ev, estado: a.cx.estado() });
+  }
+  {
+    const a = await armar();
+    a.ddj.enviar([0x90, 12, 127]); a.ddj.enviar([0x91, 12, 127]);
+    a.cx.cerrar();
+    const tras = [...a.ev];
+    a.cx.cerrar();
+    const b = await armar();   // cerrar el MOTOR tambien suelta (motor.alCerrar -> cerrar)
+    b.ddj.enviar([0x91, 12, 127]);
+    b.motor._cierre?.();
+    ok('midi_nota_cerrar_suelta_el_cue_una_vez', JSON.stringify(tras) === JSON.stringify(['A:cue-apretar', 'B:cue-apretar', 'A:cue-soltar', 'B:cue-soltar']) && a.ev.length === 4
+      && JSON.stringify(b.ev) === JSON.stringify(['B:cue-apretar', 'B:cue-soltar']), { a: a.ev, b: b.ev });
+  }
+  {
+    const a = await armar();
+    a.ddj.enviar([0x90, 12, 0]); a.ddj.enviar([0x80, 12, 0]);   // soltar sin haber apretado
+    a.ddj.state = 'disconnected'; a.F.acc.cambio(a.ddj);
+    a.cx.cerrar();
+    ok('midi_nota_sin_cue_apretado_no_emite', a.ev.length === 0, { ev: a.ev });
+  }
+  {
+    const a = await armar();
+    a.ddj.enviar([0x90, 11, 127]); a.ddj.enviar([0x90, 12, 127]); a.ddj.enviar([0x90, 11, 127]); a.ddj.enviar([0x90, 11, 0]); a.ddj.enviar([0x80, 12, 0]); a.ddj.enviar([0x90, 11, 127]);
+    ok('midi_nota_play_no_depende_del_cue', JSON.stringify(a.ev) === JSON.stringify(['A:play', 'A:cue-apretar', 'A:play', 'A:cue-soltar', 'A:play']), { ev: a.ev });
+  }
+  {
+    const a = await armar();
+    a.ddj.enviar([0x90, 12, 127]); a.ddj.enviar([0x90, 12, 127]); a.ddj.enviar([0x90, 12, 127]); a.ddj.enviar([0x90, 12, 0]); a.ddj.enviar([0x90, 12, 0]);
+    ok('midi_nota_cue_solo_en_la_transicion', JSON.stringify(a.ev) === JSON.stringify(['A:cue-apretar', 'A:cue-soltar']), { ev: a.ev });
+  }
+  {
+    const a = await armar();
+    const c0 = a.cambios();
+    const s0 = [a.cx.sinSincronizar('A', 'trim'), a.cx.sinSincronizar('B', 'medios')];
+    a.ddj.enviar([0x90, 11, 127]); a.ddj.enviar([0x90, 12, 127]); a.ddj.enviar([0x80, 12, 0]); a.ddj.enviar([0x91, 12, 127]); a.ddj.enviar([0x81, 12, 0]);
+    const s1 = [a.cx.sinSincronizar('A', 'trim'), a.cx.sinSincronizar('B', 'medios')];
+    const c1 = a.cambios();
+    a.ddj.enviar([0xb0, 4, 64]);   // Trim A por CC: ese si se sincroniza
+    const s2 = a.cx.sinSincronizar('A', 'trim');
+    const c2 = a.cambios();
+    a.ddj.enviar([0x90, 12, 127]); a.ddj.enviar([0x90, 12, 0]); a.ddj.enviar([0x90, 11, 127]);
+    const s3 = [a.cx.sinSincronizar('A', 'trim'), a.cx.sinSincronizar('B', 'medios')];
+    const botones = ['transporte_play', 'transporte_cue'].flatMap((f) => ['A', 'B'].map((l) => a.cx.sinSincronizar(l, f)));
+    ok('midi_nota_no_toca_sin_sincronizar', s0.every(Boolean) && s1.every(Boolean) && s2 === false && s3[0] === false && s3[1] === true && botones.every((x) => x === false)
+      && JSON.stringify(a.perillas) === JSON.stringify(['A:trim']) && c1 === c0 && a.cambios() === c2, { s0, s1, s2, s3, botones, perillas: a.perillas, cambios: [c0, c1, c2, a.cambios()] });
+  }
+  {
+    const a = await armar({ diag: false });
+    a.ddj.enviar([0x90, 11, 127]); a.ddj.enviar([0x90, 12, 127]); a.ddj.enviar([0x80, 12, 0]);
+    const verif = Object.fromEntries(Object.entries(MAPA_NOTAS).map(([k, c]) => [k, { ...c, verificado: true }]));
+    const b = await armar({ diag: false, mapaNotas: verif });
+    b.ddj.enviar([0x91, 11, 127]);
+    ok('midi_nota_sin_verificar_solo_con_diag', a.ev.length === 0 && JSON.stringify(b.ev) === JSON.stringify(['B:play']), { a: a.ev, b: b.ev });
+  }
+  {
+    let lanzo = null, llamadas = 0;
+    const a = await armar({ alTransporte: () => { llamadas++; throw new Error('transporte roto'); } });
+    try { a.ddj.enviar([0x90, 11, 127]); a.ddj.enviar([0x90, 12, 127]); a.ddj.enviar([0xb0, 19, 64]); a.cx.cerrar(); } catch (e) { lanzo = String(e); }
+    ok('midi_nota_alTransporte_que_lanza_no_rompe', !lanzo && llamadas === 3 && a.log.some((x) => x[0] === 'fijarVolumen'), { lanzo, llamadas, log: a.log });
+  }
+  {
+    const { readFileSync } = await import('node:fs');
+    const codigo = readFileSync(join(ROOT, 'music-client/src/djrev/motor/midi.js'), 'utf8').split('\n').map((l) => l.replace(/\/\/.*$/, '')).join('\n');
+    const imports = [...codigo.matchAll(/\bimport\b/g)].length;
+    ok('midi_no_importa_nada_ni_el_transporte', imports === 0 && !codigo.includes('transporte.js') && !codigo.includes('crearTransporte'), { imports });
+  }
+}
+
+const fails = Object.entries(R).filter(([, v]) => (typeof v === 'object' ? !v.ok : !v));
 console.log(JSON.stringify(R, null, 1));
 console.log(`\ndj-unit: ${Object.keys(R).length - fails.length}/${Object.keys(R).length}`);
 process.exit(fails.length ? 1 : 0);
