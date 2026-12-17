@@ -2914,7 +2914,248 @@ const motorFalso = (log = []) => ({
     && vistos.length === 0 && !/\bimport\b/.test(fmt), { imports, vistos });
 }
 
-const fails = Object.entries(R).filter(([, v]) => (typeof v === 'object' ? !v.ok : !v));
+// -- DJ-V2 rebanada 1, sub-paso 1: djrev/transporte.js (la maquina CUE estilo CDJ, reglas R1-R13) y djrev/plato.js (las
+// cuentas del plato). PUROS y sin cablear todavia. El deck FALSO anota cada llamada EN ORDEN (pausa antes de seek es parte
+// de la regla) y copia la conducta del motor: pausa sin sonar no hace nada y play() parado al final arranca desde 0.
+{
+  const { crearTransporte, MARGEN_FINAL_S } = await desde('music-client/src/djrev/transporte.js');
+  const { RPM_PLATO, anguloPlato, fraccionProgreso, offsetAnillo, debeEscribirAnillo } = await desde('music-client/src/djrev/plato.js');
+  const deckFalso = ({ cargado = true, sonando = false, duracion = 200, pos = 0, playDa = null } = {}) => {
+    const d = { cargado, sonando, duracion, pos, playDa, llamadas: [] };
+    d.api = {
+      play() {
+        d.llamadas.push('play');
+        if (d.playDa !== null) return d.playDa;
+        if (!d.cargado || d.sonando) return false;
+        if (d.pos >= d.duracion) d.pos = 0;
+        d.sonando = true;
+        return true;
+      },
+      pausa() { d.llamadas.push('pausa'); d.sonando = false; },
+      seek(s) { d.llamadas.push(`seek:${s}`); if (d.cargado) d.pos = Math.min(Math.max(0, s), d.duracion); },
+      posicion() { d.llamadas.push('posicion'); return d.pos; },
+      estado() { return { cargado: d.cargado, sonando: d.sonando, duracion: d.cargado ? d.duracion : 0, meta: null }; },
+    };
+    return d;
+  };
+  const acciones = (d) => d.llamadas.filter((x) => x !== 'posicion');   // sin las lecturas de posicion()
+  const limpio = (t) => JSON.stringify(t.estado()) === JSON.stringify({ puntoCue: 0, cueApretado: false, previsualizando: false });
+  // Arma un puntoCue: en pausa en `p`, apretar (preescucha) y soltar (vuelve a p). Deja el deck en pausa en p.
+  const fijarPunto = (d, t, p) => { d.pos = p; d.sonando = false; t.apretarCue(); t.soltarCue(); d.llamadas.length = 0; };
+
+  // R1: sin pista, todo no-op y false; tampoco con un deck null.
+  {
+    const d = deckFalso({ cargado: false }); const t = crearTransporte(d.api); const tn = crearTransporte(null);
+    let lanzo = null, r = null, rn = null;
+    try { r = [t.apretarCue(), t.soltarCue(), t.play(), t.cancelar(), t.apretarCue()]; t.reiniciar(); rn = [tn.apretarCue(), tn.play(), tn.soltarCue(), tn.cancelar()]; } catch (e) { lanzo = String(e); }
+    ok('transporte_r1_sin_pista_no_op', !lanzo && r.every((x) => x === false) && rn.every((x) => x === false) && d.llamadas.length === 0 && limpio(t) && limpio(tn),
+      { lanzo, r, rn, llamadas: d.llamadas, estado: t.estado() });
+  }
+  // R2: sonando, apretar CUE = pausa() y DESPUES seek(puntoCue); sin preescucha.
+  {
+    const d = deckFalso(); const t = crearTransporte(d.api);
+    fijarPunto(d, t, 30); t.play(); d.pos = 50; d.llamadas.length = 0;
+    const r = t.apretarCue();
+    ok('transporte_r2_sonando_pausa_y_vuelve_al_punto', r === true && JSON.stringify(acciones(d)) === JSON.stringify(['pausa', 'seek:30']) && !d.sonando && d.pos === 30
+      && t.estado().previsualizando === false && t.estado().puntoCue === 30, { r, llamadas: d.llamadas, estado: t.estado(), pos: d.pos });
+  }
+  // R3: en pausa (no al final), apretar = fija el punto en la posicion y play(); preescucha solo si play() da true.
+  {
+    const d = deckFalso({ pos: 12.5 }); const t = crearTransporte(d.api);
+    const r = t.apretarCue();
+    const e1 = t.estado(), l1 = [...d.llamadas];
+    const d2 = deckFalso({ pos: 12.5, playDa: false }); const t2 = crearTransporte(d2.api);
+    const r2 = t2.apretarCue();
+    ok('transporte_r3_pausa_fija_punto_y_preescucha', r === true && JSON.stringify(l1) === JSON.stringify(['posicion', 'play']) && e1.puntoCue === 12.5 && e1.previsualizando && e1.cueApretado
+      && d.sonando && r2 === false && t2.estado().previsualizando === false, { r, l1, e1, r2, e2: t2.estado() });
+  }
+  // R4: en pausa AL FINAL (pos >= duracion - MARGEN_FINAL_S), apretar = seek(puntoCue) sin fijar el punto ni reproducir.
+  {
+    const d = deckFalso(); const t = crearTransporte(d.api);
+    fijarPunto(d, t, 40);
+    d.pos = 199.99; const r = t.apretarCue(); const l1 = [...d.llamadas], e1 = t.estado(); t.soltarCue();
+    d.pos = 200 - MARGEN_FINAL_S; d.llamadas.length = 0; t.apretarCue(); const l2 = [...d.llamadas]; t.soltarCue();
+    d.pos = 199; d.llamadas.length = 0; t.apretarCue(); const l3 = [...d.llamadas];   // 1 s antes del final: ya NO es el final (R3)
+    ok('transporte_r4_al_final_vuelve_sin_fijar_ni_sonar', MARGEN_FINAL_S === 0.05 && r === true && JSON.stringify(l1) === JSON.stringify(['posicion', 'seek:40']) && e1.puntoCue === 40
+      && !e1.previsualizando && JSON.stringify(l2) === JSON.stringify(['posicion', 'seek:40']) && JSON.stringify(l3) === JSON.stringify(['posicion', 'play']),
+      { r, l1, e1, l2, l3 });
+  }
+  // R5: soltar con preescucha = pausa() y DESPUES seek(puntoCue); sin preescucha (CUE apretado sonando), no-op.
+  {
+    const d = deckFalso({ pos: 25 }); const t = crearTransporte(d.api);
+    t.apretarCue(); d.pos = 27; d.llamadas.length = 0;
+    const r = t.soltarCue(); const l1 = [...d.llamadas], e1 = t.estado();
+    t.play(); d.llamadas.length = 0; t.apretarCue(); d.llamadas.length = 0;   // R2: sin preescucha
+    const r2 = t.soltarCue();
+    ok('transporte_r5_soltar_pausa_y_vuelve', r === true && JSON.stringify(l1) === JSON.stringify(['pausa', 'seek:25']) && d.pos === 25 && !d.sonando
+      && !e1.previsualizando && !e1.cueApretado && r2 === false && d.llamadas.length === 0, { r, l1, e1, r2, l2: d.llamadas });
+  }
+  // R6 (D6): play() con CUE apretado y preescucha = sigue sonando; no llama deck.play() otra vez y soltar ya no pausa.
+  {
+    const d = deckFalso({ pos: 10 }); const t = crearTransporte(d.api);
+    t.apretarCue(); d.llamadas.length = 0;
+    const r = t.play(); const l1 = [...d.llamadas], e1 = t.estado();
+    const r2 = t.soltarCue();
+    ok('transporte_r6_play_con_cue_sigue_sonando', r === true && l1.length === 0 && !e1.previsualizando && e1.cueApretado && r2 === false && d.llamadas.length === 0 && d.sonando,
+      { r, l1, e1, r2, l2: d.llamadas, sonando: d.sonando });
+  }
+  // R7: play() normal: sonando -> pausa(); en pausa -> deck.play() y su resultado.
+  {
+    const d = deckFalso({ pos: 5 }); const t = crearTransporte(d.api);
+    const r1 = t.play(); const l1 = [...d.llamadas]; d.llamadas.length = 0;
+    const r2 = t.play(); const l2 = [...d.llamadas];
+    const d3 = deckFalso({ pos: 5, playDa: false }); const r3 = crearTransporte(d3.api).play();
+    ok('transporte_r7_play_alterna', r1 === true && JSON.stringify(l1) === JSON.stringify(['play']) && r2 === true && JSON.stringify(l2) === JSON.stringify(['pausa']) && !d.sonando
+      && r3 === false && JSON.stringify(d3.llamadas) === JSON.stringify(['play']), { r1, l1, r2, l2, r3 });
+  }
+  // R8: apretar repetido sin soltar (auto-repeticion, rebote MIDI) se ignora: ni en preescucha ni sonando.
+  {
+    const d = deckFalso({ pos: 10 }); const t = crearTransporte(d.api);
+    t.apretarCue(); d.pos = 11; d.llamadas.length = 0;
+    const r = [t.apretarCue(), t.apretarCue()]; const l1 = [...d.llamadas], e1 = t.estado();
+    ok('transporte_r8_repeticion_ignorada', r.every((x) => x === false) && l1.length === 0 && e1.puntoCue === 10 && e1.previsualizando && d.sonando, { r, l1, e1 });
+  }
+  // R9: soltar sin haber apretado se ignora.
+  {
+    const d = deckFalso({ pos: 10, sonando: true }); const t = crearTransporte(d.api);
+    const r = t.soltarCue();
+    ok('transporte_r9_soltar_sin_apretar', r === false && d.llamadas.length === 0 && limpio(t) && d.sonando, { r, llamadas: d.llamadas });
+  }
+  // R10: cancelar = soltar si habia CUE apretado; idempotente; sin apretar, nada.
+  {
+    const d = deckFalso({ pos: 8 }); const t = crearTransporte(d.api);
+    const r0 = t.cancelar();
+    t.apretarCue(); d.pos = 9; d.llamadas.length = 0;
+    const r1 = t.cancelar(); const l1 = [...d.llamadas]; d.llamadas.length = 0;
+    const r2 = t.cancelar();
+    ok('transporte_r10_cancelar_suelta_una_vez', r0 === false && r1 === true && JSON.stringify(l1) === JSON.stringify(['pausa', 'seek:8']) && r2 === false && d.llamadas.length === 0
+      && !t.estado().cueApretado && !t.estado().previsualizando && d.pos === 8, { r0, r1, l1, r2 });
+  }
+  // R11: reiniciar = puntoCue 0 y los flags en false, sin llamar al deck.
+  {
+    const d = deckFalso({ pos: 33 }); const t = crearTransporte(d.api);
+    t.apretarCue(); d.llamadas.length = 0;
+    const antes = t.estado();
+    t.reiniciar();
+    const r = t.soltarCue();
+    ok('transporte_r11_reiniciar_limpia_sin_deck', antes.puntoCue === 33 && antes.cueApretado && limpio(t) && d.llamadas.length === 0 && r === false, { antes, despues: t.estado(), llamadas: d.llamadas });
+  }
+  // R12: deck descargado con CUE apretado: soltar y cancelar limpian los flags SIN pausa ni seek.
+  {
+    const d = deckFalso({ pos: 15 }); const t = crearTransporte(d.api);
+    t.apretarCue(); d.cargado = false; d.sonando = false; d.llamadas.length = 0;
+    const r = t.soltarCue(); const l1 = [...d.llamadas], e1 = t.estado();
+    const d2 = deckFalso({ pos: 15 }); const t2 = crearTransporte(d2.api);
+    t2.apretarCue(); d2.cargado = false; d2.sonando = false; d2.llamadas.length = 0;
+    const r2 = t2.cancelar();
+    ok('transporte_r12_descargado_limpia_sin_deck', r === false && l1.length === 0 && !e1.cueApretado && !e1.previsualizando && r2 === false && d2.llamadas.length === 0
+      && !t2.estado().cueApretado && !t2.estado().previsualizando, { r, l1, e1, r2, l2: d2.llamadas });
+  }
+  // R13: la pista termina sola durante la preescucha: soltar no lanza y deja el deck en puntoCue.
+  {
+    const d = deckFalso({ pos: 50 }); const t = crearTransporte(d.api);
+    t.apretarCue(); d.sonando = false; d.pos = d.duracion; d.llamadas.length = 0;
+    let lanzo = null, r = null;
+    try { r = t.soltarCue(); } catch (e) { lanzo = String(e); }
+    ok('transporte_r13_fin_en_preescucha', !lanzo && d.pos === 50 && !d.sonando && acciones(d).includes('seek:50') && !t.estado().cueApretado && !t.estado().previsualizando,
+      { lanzo, r, llamadas: d.llamadas, pos: d.pos });
+  }
+  // El motor REAL (con un AudioContext falso): play() con el deck parado al final arranca DESDE 0 y devuelve true. Es lo
+  // que hace R7 al final de una pista (el transporte no lo cambia).
+  {
+    const prm = (v) => ({ value: v, setTargetAtTime() {}, setValueAtTime() {}, cancelScheduledValues() {} });
+    class NodoFin { connect(d) { return d; } disconnect() {} }
+    const arranques = [];
+    class ACFin {
+      constructor() { this.state = 'running'; this.currentTime = 5; this.sampleRate = 44100; this.destination = new NodoFin(); }
+      createGain() { const n = new NodoFin(); n.gain = prm(1); return n; }
+      createBiquadFilter() { const n = new NodoFin(); n.type = 'lowpass'; n.frequency = prm(350); n.Q = prm(1); n.gain = prm(0); n.detune = prm(0); return n; }
+      createBufferSource() { const n = new NodoFin(); n.start = (cuando, desde) => { arranques.push(desde); }; n.stop = () => {}; return n; }
+      resume() { return Promise.resolve(); }
+      close() { this.state = 'closed'; return Promise.resolve(); }
+    }
+    const AC0 = globalThis.AudioContext;
+    globalThis.AudioContext = ACFin;
+    let lanzo = null, antes = null, r = null, despues = null;
+    try {
+      const m = crearMotor();
+      m.asegurarContexto();
+      const dk = m.decks.A;
+      dk.cargarBuffer({ duration: 10, numberOfChannels: 2, sampleRate: 44100 });
+      dk.seek(10);
+      antes = { pos: dk.posicion(), sonando: dk.estado().sonando };
+      r = dk.play();
+      despues = { pos: dk.posicion(), sonando: dk.estado().sonando, desde: arranques.at(-1) };
+      m.cerrar();
+    } catch (e) { lanzo = String(e); } finally { globalThis.AudioContext = AC0; }
+    ok('transporte_motor_play_al_final_arranca_desde_0', !lanzo && antes?.pos === 10 && antes.sonando === false && r === true && despues?.sonando === true && despues.desde === 0 && despues.pos === 0,
+      { lanzo, antes, r, despues });
+  }
+
+  // plato.js
+  const dist = (a, b) => { const x = Math.abs(a - b) % 360; return Math.min(x, 360 - x); };
+  {
+    const conocidos = [[0, 0], [0.45, 90], [0.9, 180], [1.35, 270], [1.8, 0], [2.25, 90], [3.6, 0]];
+    const a = conocidos.map(([p, g]) => ({ p, g, a: anguloPlato(p) }));
+    ok('plato_angulo_segundos_conocidos', RPM_PLATO === 100 / 3 && a.every((x) => dist(x.a, x.g) < 1e-9) && anguloPlato(0) === 0 && dist(anguloPlato(1, 45), 270) < 1e-9, { a });
+  }
+  {
+    const fuera = [];
+    for (let p = 0; p <= 600; p += 0.37) {
+      const g = anguloPlato(p);
+      if (!(Number.isFinite(g) && g >= 0 && g < 360) || dist(anguloPlato(p + 1.8), g) > 1e-6) fuera.push({ p, g });
+    }
+    ok('plato_angulo_en_0_360_y_periodo', fuera.length === 0, { fuera: fuera.slice(0, 5) });
+  }
+  {
+    const malos = [NaN, -1, -0.0001, Infinity, -Infinity, undefined, null, '3'].map((p) => anguloPlato(p));
+    ok('plato_angulo_invalidos_cero', malos.every((g) => g === 0) && Object.is(anguloPlato(-0), 0) && anguloPlato(1, NaN) === 0, { malos });
+  }
+  {
+    const a1 = anguloPlato(1.234);
+    const t0 = performance.now(); while (performance.now() - t0 < 5) { /* pasa el tiempo */ }
+    const a2 = anguloPlato(1.234);
+    ok('plato_angulo_misma_pos_mismo_angulo', a1 === a2 && dist(a1, 246.8) < 1e-9, { a1, a2 });
+  }
+  ok('plato_progreso_extremos', fraccionProgreso(0, 200) === 0 && fraccionProgreso(200, 200) === 1 && fraccionProgreso(100, 200) === 0.5,
+    { cero: fraccionProgreso(0, 200), fin: fraccionProgreso(200, 200), mitad: fraccionProgreso(100, 200) });
+  ok('plato_progreso_recorta', fraccionProgreso(250, 200) === 1 && fraccionProgreso(-5, 200) === 0 && fraccionProgreso(Infinity, 200) === 1 && fraccionProgreso(-Infinity, 200) === 0,
+    { mayor: fraccionProgreso(250, 200), negativa: fraccionProgreso(-5, 200) });
+  {
+    const r = [];
+    for (const dur of [0, -1, NaN, Infinity, -Infinity, undefined, null, '200']) for (const pos of [0, 5, NaN]) r.push({ dur, pos, f: fraccionProgreso(pos, dur) });
+    r.push({ dur: 200, pos: NaN, f: fraccionProgreso(NaN, 200) });
+    ok('plato_progreso_dur_invalida_cero_nunca_nan', r.every((x) => x.f === 0), { malos: r.filter((x) => x.f !== 0).map((x) => ({ ...x, f: String(x.f) })) });
+  }
+  {
+    const C = 2 * Math.PI * 118;
+    const v = { ini: offsetAnillo(0, 200, C), fin: offsetAnillo(200, 200, C), mitad: offsetAnillo(100, 200, C), mayor: offsetAnillo(250, 200, C),
+      durMala: offsetAnillo(5, 0, C), cNan: offsetAnillo(5, 200, NaN), cNeg: offsetAnillo(5, 200, -1) };
+    ok('plato_offset_anillo', v.ini === C && v.fin === 0 && Math.abs(v.mitad - C / 2) < 1e-9 && v.mayor === 0 && v.durMala === C && v.cNan === 0 && v.cNeg === 0
+      && Object.values(v).every(Number.isFinite), v);
+  }
+  {
+    const v = { limite: debeEscribirAnillo(10.5, 10), pasa: debeEscribirAnillo(10.51, 10), bajaPasa: debeEscribirAnillo(9.49, 10), igual: debeEscribirAnillo(10, 10),
+      primeraNull: debeEscribirAnillo(10, null), primeraUndef: debeEscribirAnillo(10), ultimoNan: debeEscribirAnillo(10, NaN), actualNan: debeEscribirAnillo(NaN, 10),
+      umbral1: debeEscribirAnillo(11, 10, 1), umbral1Pasa: debeEscribirAnillo(11.01, 10, 1) };
+    ok('plato_umbral_anillo_limite', !v.limite && v.pasa && v.bajaPasa && !v.igual && v.primeraNull && v.primeraUndef && v.ultimoNan && !v.actualNan && !v.umbral1 && v.umbral1Pasa, v);
+  }
+
+  // Los dos son PUROS: sin imports, sin reloj ni azar, sin navegador ni audio, y sin nombres de producto.
+  const { readFileSync } = await import('node:fs');
+  const sinCom = (p) => readFileSync(join(ROOT, p), 'utf8').split('\n').map((l) => l.replace(/\/\/.*$/, '')).join('\n');
+  const PROHIBIDOS = ['import', 'require(', 'AudioContext', 'document', 'window', 'globalThis', 'navigator', 'localStorage', 'fetch', 'react', 'performance', 'Date',
+    'Math.random', 'setTimeout', 'setInterval', 'requestAnimationFrame', '.value', 'setTargetAtTime'];
+  const PRODUCTOS = /ddj|pioneer|rekordbox|virtualdj/i;
+  for (const [caso, p] of [['transporte_puro_sin_imports_ni_reloj', 'music-client/src/djrev/transporte.js'], ['plato_puro_sin_imports_ni_reloj', 'music-client/src/djrev/plato.js']]) {
+    const codigo = sinCom(p);
+    const vistos = PROHIBIDOS.filter((x) => codigo.includes(x));
+    const producto = PRODUCTOS.test(readFileSync(join(ROOT, p), 'utf8'));
+    ok(caso, vistos.length === 0 && !producto, { vistos, producto });
+  }
+}
+
+const fails =Object.entries(R).filter(([, v]) => (typeof v === 'object' ? !v.ok : !v));
 console.log(JSON.stringify(R, null, 1));
 console.log(`\ndj-unit: ${Object.keys(R).length - fails.length}/${Object.keys(R).length}`);
 process.exit(fails.length ? 1 : 0);
