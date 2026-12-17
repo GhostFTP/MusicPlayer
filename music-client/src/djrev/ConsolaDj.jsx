@@ -309,7 +309,7 @@ function Deck({ lado, deck, estado, ui, vistas, onCargar, onCancelar, cueActivo,
 // 1a T4b: cada tira son 5 perillas (PerillaDj) cableadas a SU lado: trim → fijarTrim, agudos/medios/graves → fijarEq y
 // filtro → fijarFiltroCanal; cada una lee su valor de mezcla().canal[lado] (v de 0 a 1, centro 0,5). El slider «Filtro»
 // único de V1 ya no está en pantalla. 1a T5: el MIDI también va por canal (midi.js, MAPA_DDJ400: 7:23 → Filtro A,
-// 7:24 → Filtro B); fijarFiltro ya no lo llama nadie. sinSync = la marca «sin sincronizar» (conexion.sinSincronizar).
+// 7:24 → Filtro B); desde 1a T6 el motor ya no tiene fijarFiltro. sinSync = la marca «sin sincronizar» (conexion.sinSincronizar).
 const TIPOS_TIRA = ['trim', 'agudos', 'medios', 'graves', 'filtro'];
 const SETTER_TIRA = {
   trim: (mo, lado, v) => mo.fijarTrim(lado, v),

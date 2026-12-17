@@ -27,7 +27,7 @@
 //     Oscar probó con la DDJ-400 real y ?diag=1 que las 10 perillas giran bien (derecha = sube; en el filtro, paso alto).
 //   · invertir: true = el setter recibe 1 − pos. Todos arrancan en false.
 //   · filtro → fijarFiltroCanal(lado, pos) con pos de 0 a 1 (centro 0,5; MSB 64, LSB 0 = 8192 → 0,50003, dentro de
-//     la zona muerta del CFX). fijarFiltro (el que llevaba los DOS canales) ya no lo llama el MIDI.
+//     la zona muerta del CFX). El motor ya no tiene fijarFiltro (el que llevaba los DOS canales): se quitó en 1a T6.
 // PERILLAS SIN REACT (1a T5): el setter de una perilla corre dentro de silencio() (la consola calla su render) y
 // después alPerilla(lado, funcion) pinta ESA perilla sobre el DOM. La marca «sin sincronizar» (sinSincronizar): DDJ
 // conectado, la perilla tiene un control activo y todavía no llegó ningún mensaje suyo desde que se enganchó la
