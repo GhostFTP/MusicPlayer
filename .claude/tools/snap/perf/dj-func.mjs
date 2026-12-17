@@ -712,7 +712,8 @@ try {
   // tiempo real, 3/3: a los ~0,11 s de reloj de audio).
   const NQ = 22050, HP0 = 2;
   const lpEsperada = (f) => (f < -0.04 ? NQ * Math.pow(60 / NQ, Math.min(1, (-f / 2 - 0.02) / 0.48)) : NQ);
-  const hpEsperada = (f) => (f > 0.04 ? HP0 * Math.pow(12000 / HP0, Math.min(1, (f / 2 - 0.02) / 0.48)) : HP0);
+  // 1a T5: el paso alto recorre d^0,5 (EXPONENTE_PASO_ALTO de canal.js, fijado a oído); el paso bajo sigue con d lineal.
+  const hpEsperada = (f) => (f > 0.04 ? HP0 * Math.pow(12000 / HP0, Math.pow(Math.min(1, (f / 2 - 0.02) / 0.48), 0.5)) : HP0);
   const cercaAbs = (a, b, tol = 1e-3) => typeof a === 'number' && Math.abs(a - b) <= tol;
   const cercaRel = (a, b, tol = 1e-3) => typeof a === 'number' && Math.abs(a - b) <= tol * Math.abs(b);
   const cercaHz = (a, b) => (b === HP0 || b === NQ ? cercaAbs(a, b, 1e-6) : cercaRel(a, b));

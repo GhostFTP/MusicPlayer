@@ -87,7 +87,7 @@ con hardware y prototipos: `sonorarev-dj-audio`. Esta skill no las repite.
   - Lo construye `construir.mjs`, con el vite y el plugin de React del worktree, hacia `djrev-arnes/salida/`
     (`construir.mjs:22`). Esa carpeta la ignora el `.gitignore` de la carpeta. Nunca escribe en `music-client/dist`,
     que es lo que sirve el 4310.
-  - dj-func lo sirve con `ctx.route` desde un origen falso, sin abrir puertos (`dj-func.mjs:2528`). Lo que no sea de
+  - dj-func lo sirve con `ctx.route` desde un origen falso, sin abrir puertos (`dj-func.mjs:2529`). Lo que no sea de
     ese origen se aborta y se anota.
   - **Base propia (0a C6):** `djrev-arnes/index.html` trae lo mínimo que DJRev hereda del anfitrión: el reset `*`,
     `font-family` y `color-scheme: dark`, fondo y color del body, la fuente heredada de los controles, el slider con la
@@ -99,8 +99,8 @@ con hardware y prototipos: `sonorarev-dj-audio`. Esta skill no las repite.
     - `ar1`: carga por `proveedor.bajar` y suena.
     - `ar2`: ninguna petición ni WebSocket sale del origen falso.
     - `ar3`: el bundle no trae nada de SonoraRev: ningún módulo de `src/` fuera de `djrev/`, ni `sonorarev`, `/api/`,
-      `/stream/`, `Bearer` o `djCue` (`dj-func.mjs:2612`).
-    - `ar4` (`dj-func.mjs:2614`, caso `dj-func.mjs:2661`): con las dos pistas cargadas, a 1280 px los dos decks en la
+      `/stream/`, `Bearer` o `djCue` (`dj-func.mjs:2613`).
+    - `ar4` (`dj-func.mjs:2615`, caso `dj-func.mjs:2662`): con las dos pistas cargadas, a 1280 px los dos decks en la
       misma fila, sin scroll horizontal (documento y `.dj-page`), ningún elemento fuera de `.dj-page`, fondo del deck =
       respaldo de `--dj-surface` y texto del botón play = respaldo de `--dj-text`; a 1024 px otra vez el layout.
       **No depende de la base:** sin el reset o sin `color-scheme` sigue pasando (G4/G5).
@@ -172,7 +172,7 @@ con hardware y prototipos: `sonorarev-dj-audio`. Esta skill no las repite.
    `rampaCanal` (`motor.js:261`) lleva el master si está vivo y el cue si tiene nodos, encendido o apagado, con la tasa
    y el reloj de cada uno (`motor.js:268`). planCue, K y el desfase no se compensan: el retardo del aislador (~2,2 ms a
    60 Hz, render) es el mismo en los dos caminos. Lo prueban `motor_cue_canal_topologia` (`dj-unit.mjs:908`), la tasa
-   propia (`dj-unit.mjs:962`) y la respuesta analítica del cue igual a la del master (`dj-func.mjs:1864`).
+   propia (`dj-unit.mjs:962`) y la respuesta analítica del cue igual a la del master (`dj-func.mjs:1865`).
 
 ## 2. Canales
 
@@ -194,9 +194,9 @@ el 2026-11-14, 2 el 2026-12-01) y con menos de 4 el motor rechaza '3-4': dj-func
 Desde m0 las suites de navegador lo FINGEN sólo en los contextos de CUE (los creados con `sinkId`): 4 por defecto
 (`dj-falsos.mjs:59`), u otro número con `{ canales: n }` en `__fdCfg`; `channelCount` acepta hasta ese número y, si
 no, lanza `IndexSizeError` como el nativo (`dj-falsos.mjs:75`). El master no se toca. El falso está DOS veces y se
-cambian juntas: `simularCanales` al final de dj-func (`dj-func.mjs:2685`, instalado en `dj-func.mjs:300`) y su copia
+cambian juntas: `simularCanales` al final de dj-func (`dj-func.mjs:2686`, instalado en `dj-func.mjs:300`) y su copia
 `instalarCanales` para la matriz (`dj-falsos.mjs:56`–`57`). El fallo `'sin-canales-3-4'` en la página lo cubre
-`cs10b_con_2_canales_rechaza_34` (`dj-func.mjs:2451`): con 2 canales y el Cue A sonando por 1-2, «Usar» con 3-4 da el
+`cs10b_con_2_canales_rechaza_34` (`dj-func.mjs:2452`): con 2 canales y el Cue A sonando por 1-2, «Usar» con 3-4 da el
 aviso exacto, cierra el contexto de cue, apaga y deshabilita los Cue, deja el master intacto y no pisa lo guardado.
 cs4, cs10 y cs12 ya no dependen de la tarjeta. **No prueba** el `maxChannelCount` real de ninguna salida: eso sigue
 siendo de Edge con la DDJ-400.
@@ -257,7 +257,7 @@ siendo de Edge con la DDJ-400.
 1. **Espacio, ←, →, M y F se tapan** con un `keydown` en fase de CAPTURA (`DjPage.jsx:65`, `DjPage.jsx:128`,
    `DjPage.jsx:130`): los atajos globales miran `e.defaultPrevented` y se callan.
 2. **Espacio sobre un botón NO lo activa, a propósito; Enter sí** (`DjPage.jsx:56`; Enter no está en el conjunto,
-   `DjPage.jsx:65`). Lo fija dj-func ce10 (`dj-func.mjs:1957`, `dj-func.mjs:1958`). Decisión de diseño: no se cambia.
+   `DjPage.jsx:65`). Lo fija dj-func ce10 (`dj-func.mjs:1958`, `dj-func.mjs:1959`). Decisión de diseño: no se cambia.
 3. **Sobre un `<input type="range">` pasan Espacio y flechas** (son del control); M y F se siguen tapando
    (`DjPage.jsx:67`, `DjPage.jsx:123`, `DjPage.jsx:124`). En campos de texto y `select` no se tapa nada
    (`DjPage.jsx:125`); con Ctrl, Alt o Meta tampoco (`DjPage.jsx:121`).
@@ -265,10 +265,10 @@ siendo de Edge con la DDJ-400.
 5. **Las perillas (1a T4b) no son un `<input type="range">`**: son un `div` con `role="slider"`, así que la captura les tapa
    Espacio, ← y → como a cualquier otro elemento; su `onKeyDown` las sigue leyendo (`preventDefault` no corta la
    propagación). Espacio y Enter no las mueven (Espacio lleva `preventDefault`, `PerillaDj.jsx:80`). Lo fija dj-func p2
-   (`dj-func.mjs:1010`).
+   (`dj-func.mjs:1011`).
 6. **Sin React por cuadro al arrastrar una perilla**: cada cuadro escribe el giro y el `aria-*` sobre el nodo y llama al
    setter EN SILENCIO (`ConsolaDj.jsx:341`; la suscripción a `avisar` se calla, `ConsolaDj.jsx:54`); React se entera una
-   vez, al soltar (`PerillaDj.jsx:66`). Lo fija dj-func p3 con el contador de commits (`dj-func.mjs:1040`).
+   vez, al soltar (`PerillaDj.jsx:66`). Lo fija dj-func p3 con el contador de commits (`dj-func.mjs:1041`).
 
 ## 6. Alcance
 
@@ -308,7 +308,7 @@ siendo de Edge con la DDJ-400.
 
 - **El flag de autoplay es de la suite, no del runner:** dj-func lanza Chromium con
   `--autoplay-policy=no-user-gesture-required` (`tablet-util.mjs:26`, en `.claude/tools/snap/perf/`). Un
-  contexto sin gesto NO queda `'suspended'` ahí: «no se abrió nada» se mide **contando** (`dj-func.mjs:2133`).
+  contexto sin gesto NO queda `'suspended'` ahí: «no se abrió nada» se mide **contando** (`dj-func.mjs:2134`).
 - **StrictMode no se ejercita:** la app lo monta (`main.jsx:10`) pero el runner usa el build de producción
   (`vite preview`, `regresion.mjs:377`), sin doble montaje.
 - **`mutar.mjs`** (`.claude/tools/snap/perf/`): `node mutar.mjs mutaciones/<sub-paso>.mjs [--ids A,B] [--revisar]`

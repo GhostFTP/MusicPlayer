@@ -2689,7 +2689,7 @@ const motorFalso = (log = []) => ({
 // LP en bypass real y HP en reposo (2 Hz) al centro, constantes del aislador LR4 y la direccion de cada perilla. Se importa aca (y no arriba) para no
 // correr las lineas que cita dj-lab.
 {
-  const { ZONA_MUERTA_CANAL, TRIM_DB, EQ_DB, CRUCES, Q_LR4, Q_ALLPASS, PASO_BAJO_CFX, PASO_ALTO_CFX, HP_REPOSO, INVERTIR,
+  const { ZONA_MUERTA_CANAL, TRIM_DB, EQ_DB, CRUCES, Q_LR4, Q_ALLPASS, PASO_BAJO_CFX, PASO_ALTO_CFX, HP_REPOSO, EXPONENTE_PASO_ALTO, INVERTIR,
     gananciaTrim, gananciaBanda, frecuenciasCfx, nyquist, orientar } = await desde('music-client/src/djrev/motor/canal.js');
   const TASAS = [44100, 48000];
   const CENTROS = [0.5, 0.5 - ZONA_MUERTA_CANAL, 0.5 + ZONA_MUERTA_CANAL, 0.49, 0.51, 0.481, 0.519, 8192 / 16383];
@@ -2749,15 +2749,24 @@ const motorFalso = (log = []) => ({
       bypass: nyquist(sr) === nq && cen.every((f) => f.lp === nq && f.hp === 2 && f.bypass === true),
       extremos: f0.lp === 60 && f0.hp === 2 && f0.bypass === false && f1.lp === nq && f1.hp === 12000 && f1.bypass === false,
       // Continuo en el borde de la zona muerta, en los DOS filtros (1a T2: el HP arranca en su reposo, sin escalón): a
-      // 1e-9 del borde el LP está a < 1e-6 relativo de Nyquist y el HP a < 1e-6 Hz de los 2 Hz del centro.
-      borde: bI.bypass === false && bI.lp < nq && nq - bI.lp < nq * 1e-6 && bI.hp === 2 && bD.bypass === false && bD.lp === nq && bD.hp > 2 && bD.hp - 2 < 1e-6,
-      exponencial: Math.abs(mI.lp - Math.sqrt(nq * 60)) < 1e-6 && mI.hp === 2 && Math.abs(mD.hp - Math.sqrt(2 * 12000)) < 1e-6 && mD.lp === nq,
+      // 1e-9 del borde el LP está a < 1e-6 relativo de Nyquist y el HP a < 1e-3 Hz de los 2 Hz del centro (1a T5: con
+      // d^0,5 la curva sigue siendo continua pero sube rápido al salir del borde: 2,0008 Hz a 1e-9; el escalón audible
+      // lo mide dj-render). Un arranque en 3 o 5 Hz queda a 1 o 3 Hz: falla igual.
+      borde: bI.bypass === false && bI.lp < nq && nq - bI.lp < nq * 1e-6 && bI.hp === 2 && bD.bypass === false && bD.lp === nq && bD.hp > 2 && bD.hp - 2 < 1e-3,
+      // El LP sigue exponencial puro (a mitad de recorrido, la media geométrica). El HP recorre d^0,5 (1a T5, a oído): a
+      // mitad de recorrido (d = 0,5) va por 2 · 6000^√0,5 = 938,83 Hz, no por la media geométrica (155 Hz).
+      exponencial: Math.abs(mI.lp - Math.sqrt(nq * 60)) < 1e-6 && mI.hp === 2 && Math.abs(mD.hp - 2 * Math.pow(6000, Math.SQRT1_2)) < 1e-6
+        && Math.abs(mD.hp - 938.8287) < 1e-3 && mD.lp === nq && EXPONENTE_PASO_ALTO === 0.5,
+      // 1a T5: la zona muerta del paso alto a la derecha (centro → 20 Hz) es < 15 % de la mitad: 20 Hz llega antes de
+      // v = 0,57 (bisección sobre la curva real; con d lineal era v = 0,647, el 29 %). Y no antes de salir de la zona muerta.
+      muertoDerecha: (() => { let a = 0.52, b = 1; for (let i = 0; i < 60; i++) { const m = (a + b) / 2; if (frecuenciasCfx(m, sr).hp < 20) a = m; else b = m; } return b < 0.57 && (b - 0.5) / 0.5 < 0.15 && b > 0.52 + 1e-9; })(),
       // El LP sube de 60 a Nyquist y luego queda ahi; el HP queda en 2 y luego sube de 2 a 12 000. Nunca pasa de Nyquist.
       monotono: sw.every((f, i) => i === 0 || (f.lp >= sw[i - 1].lp && f.hp >= sw[i - 1].hp)) && sw.every((f) => f.lp <= nq && f.hp <= 12000 && f.hp >= 2),
       invalido: INVALIDOS.every((v) => { const f = frecuenciasCfx(v, sr); return f.lp === nq && f.hp === 2 && f.bypass === true; }),
       muestra: { cen: cen[0], f0, f1, bI, bD, mI, mD },
     }];
   }));
+  ok('canal_cfx_zona_muerta_derecha_menor_15_44100_y_48000', TASAS.every((sr) => porTasa[sr].muertoDerecha), { por: Object.fromEntries(TASAS.map((sr) => [sr, porTasa[sr].muertoDerecha])) });
   for (const k of ['bypass', 'extremos', 'borde', 'exponencial', 'monotono', 'invalido']) {
     ok(`canal_cfx_${k}_44100_y_48000`, TASAS.every((sr) => porTasa[sr][k]), { porTasa: Object.fromEntries(TASAS.map((sr) => [sr, { ok: porTasa[sr][k], ...porTasa[sr].muestra }])) });
   }
@@ -2854,7 +2863,7 @@ const motorFalso = (log = []) => ({
       borde: tp('filtro', 'A', 0.479, sr) };
   }
   ok('perilla_texto_filtro_44100_y_48000', fil[44100].bajo === 'Filtro A: paso bajo 1,3 kHz' && fil[48000].bajo === 'Filtro A: paso bajo 1,4 kHz'
-    && fil[44100].alto === 'Filtro B: paso alto 129 Hz' && fil[48000].alto === 'Filtro B: paso alto 129 Hz'
+    && fil[44100].alto === 'Filtro B: paso alto 825 Hz' && fil[48000].alto === 'Filtro B: paso alto 825 Hz'
     && fil[44100].cerrado === 'Filtro A: paso bajo 60 Hz' && fil[48000].cerrado === 'Filtro A: paso bajo 60 Hz'
     && fil[44100].abierto === 'Filtro A: paso alto 12 kHz' && fil[48000].abierto === 'Filtro A: paso alto 12 kHz'
     && fil[44100].borde === 'Filtro A: paso bajo 21,8 kHz' && fil[48000].borde === 'Filtro A: paso bajo 23,7 kHz', fil);
@@ -2883,7 +2892,7 @@ const motorFalso = (log = []) => ({
   const distintos = [];
   for (const sr of [44100, 48000, 96000]) for (const f of fs) { const a = textoFiltro(f, sr), b = textoFiltroViejo(f, sr); if (a !== b) distintos.push({ sr, f, a, b }); }
   ok('perilla_texto_filtro_mezcla_identico_a_2073938', distintos.length === 0 && textoFiltro(-0.5, 44100) === '−0,50 · paso bajo 1,3 kHz'
-    && textoFiltro(0.5, 48000) === '+0,50 · paso alto 129 Hz' && textoFiltro(0, 44100) === '0,00 · plano',
+    && textoFiltro(0.5, 48000) === '+0,50 · paso alto 825 Hz' && textoFiltro(0, 44100) === '0,00 · plano',   // 825: la curva d^0,5 (1a T5)
     { comparados: fs.length * 3, distintos: distintos.slice(0, 5) });
 
   // Puro: solo importa canal.js y formato.js de djrev/, nada del navegador; y formato.js no importa nada.

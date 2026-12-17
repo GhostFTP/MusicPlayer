@@ -5,7 +5,8 @@
 // SOLO DATOS LITERALES (sin logica), con el formato de mutar.mjs. Archivo en ASCII.
 // M1  = el HP del centro en 0 (el bypass exacto que daba clic al volver al centro).
 // M2  = el HP del centro en 5.
-// M3  = el barrido del HP arranca en 5 (no en el reposo de 2 Hz): escalon al salir de la zona muerta.
+// M3  = el barrido del HP arranca en 5 (no en el reposo de 2 Hz): escalon al salir de la zona muerta. Desde 1a T5 el HP
+//       recorre d^0,5 (EXPONENTE_PASO_ALTO): la ancla no cambia y el escalon sigue (5 Hz en el borde, no 2).
 // M4  = el LP del centro en 0,99999 * Nyquist (casi bypass, no bypass exacto).
 // M5  = el limite del LP fijo en 22050 (no sale de la tasa del contexto).
 // M6  = el fader (vol) antes del canal: fuente -> vol -> canal -> xf.
@@ -14,6 +15,7 @@
 // M9  = bandas cruzadas: medios y agudos intercambian su ganancia.
 // M10 = fijarFiltro mueve solo el canal A.
 // M11 = .value en lugar de rampa en todos los setters del contexto principal.
+// M12 = (1a T5) el HP ignora el exponente: vuelve a d lineal (20 Hz recien en v = 0,647, el 29 % de la mitad muerto).
 export const suites = ['dj-unit', 'dj-func', 'dj-render'];
 export const mutaciones = [
   {
@@ -42,6 +44,7 @@ export const mutaciones = [
       ancla: 'export const PASO_ALTO_CFX = Object.freeze({ desde: HP_REPOSO, hasta: 12000 });\n',
       reemplazo: 'export const PASO_ALTO_CFX = Object.freeze({ desde: 5, hasta: 12000 });\n',
     }],
+    esperados: ['canal_constantes', 'canal_cfx_borde_44100_y_48000', 'render_44100_cruce_izq_der_sin_salto_de_nivel', 'render_48000_cruce_izq_der_sin_salto_de_nivel'],
   },
   {
     id: 'M4',
@@ -121,5 +124,15 @@ export const mutaciones = [
       ancla: '    try { param.setTargetAtTime(v, ctx.currentTime, TAU); } catch { /* contexto cerr\u00e1ndose */ }\n',
       reemplazo: '    try { param.value = v; } catch { /* contexto cerr\u00e1ndose */ }\n',
     }],
+  },
+  {
+    id: 'M12',
+    que: 'el HP ignora el exponente (d lineal)',
+    cambios: [{
+      archivo: 'music-client/src/djrev/motor/canal.js',
+      ancla: 'exponencial(PASO_ALTO_CFX.desde, PASO_ALTO_CFX.hasta, Math.pow(d, EXPONENTE_PASO_ALTO))',
+      reemplazo: 'exponencial(PASO_ALTO_CFX.desde, PASO_ALTO_CFX.hasta, d)',
+    }],
+    esperados: ['canal_cfx_zona_muerta_derecha_menor_15_44100_y_48000', 'canal_cfx_exponencial_44100_y_48000', 'perilla_texto_filtro_44100_y_48000'],
   },
 ];

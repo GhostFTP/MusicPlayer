@@ -81,13 +81,18 @@ export const Q_ALLPASS = Math.SQRT1_2;
 //   · Derecha: el highpass sube de PASO_ALTO_CFX.desde (= HP_REPOSO, 2 Hz) a PASO_ALTO_CFX.hasta (12 000 Hz); el
 //     lowpass queda en Nyquist. Arranca JUSTO en el reposo: la curva es continua en el borde de la zona muerta y no hay
 //     escalón (arrancando en 5 Hz, salir del centro subía 0,27 dB a 20 Hz; render offline, 1a T2).
-// Recorrido EXPONENCIAL (f = desde · (hasta/desde)^d): el oído oye octavas.
+// Recorrido EXPONENCIAL (f = desde · (hasta/desde)^d): el oído oye octavas. El highpass, además, recorre d^EXPONENTE_PASO_ALTO
+// (0,5; fijado a oído por Oscar con la DDJ-400, 1a T5): con d lineal, de 2 a 20 Hz hay 3,3 de las 12,5 octavas y el 29 % de
+// la mitad derecha quedaba muerto (20 Hz recién en v = 0,647); con 0,5, 20 Hz llega en v = 0,554 y 100 Hz en 0,617. Sigue
+// valiendo 2 Hz en el borde (sin escalón) y 12 000 en el extremo; lo que paga es que de 20 a 100 Hz recorre el 13 % de la
+// mitad y no el 18,5 % (render offline, scratch 1a T5).
 // El límite del lowpass sale de la frecuencia de muestreo DEL CONTEXTO que se recibe, nunca de un 22 050 fijo: a
 // 48 000 Hz Nyquist es 24 000. Una frecuencia de muestreo que no es un número finito positivo LANZA (es un error del
 // que llama: el grafo siempre pasa ctx.sampleRate).
 export const PASO_BAJO_CFX = Object.freeze({ hasta: 60 });
 export const HP_REPOSO = 2;
 export const PASO_ALTO_CFX = Object.freeze({ desde: HP_REPOSO, hasta: 12000 });
+export const EXPONENTE_PASO_ALTO = 0.5;
 
 export function nyquist(frecuenciaMuestreo) {
   if (typeof frecuenciaMuestreo !== 'number' || !Number.isFinite(frecuenciaMuestreo) || frecuenciaMuestreo <= 0) {
@@ -103,7 +108,7 @@ export function frecuenciasCfx(v, frecuenciaMuestreo) {
   const { lado, d } = ubicar(v);
   if (lado === 0) return { lp: lpBypass, hp: HP_REPOSO, bypass: true };
   if (lado < 0) return { lp: d === 1 ? PASO_BAJO_CFX.hasta : exponencial(lpBypass, PASO_BAJO_CFX.hasta, d), hp: HP_REPOSO, bypass: false };
-  return { lp: lpBypass, hp: d === 1 ? PASO_ALTO_CFX.hasta : exponencial(PASO_ALTO_CFX.desde, PASO_ALTO_CFX.hasta, d), bypass: false };
+  return { lp: lpBypass, hp: d === 1 ? PASO_ALTO_CFX.hasta : exponencial(PASO_ALTO_CFX.desde, PASO_ALTO_CFX.hasta, Math.pow(d, EXPONENTE_PASO_ALTO)), bypass: false };
 }
 
 // ── DIRECCIÓN DE CADA PERILLA: false = el 0 del control es la izquierda (lo que se asume hasta que Oscar mida la
