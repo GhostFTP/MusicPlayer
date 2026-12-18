@@ -31,7 +31,7 @@ import ControlDj, { num } from './ControlDj.jsx';
 //    LA QUE FALTÓ VUELVE (decidirVuelta, con elegirGuardada; e4a reemplaza a buscarVuelta): sólo si el motor sigue
 //    sin otra salida (o en el 'error' de ésa, que se limpia con fijarSalidaCue(null)); el aviso viejo se quita solo.
 //      · MISMO id → se rearma sola: fijarSalidaCue SIN abrir (el contexto lo abre el próximo Cue o «Cargar») y con
-//        los cues apagados, «Volvió "X". Cue listo (apagado).» Con '1-2' y la salida del master → la confirmación.
+//        los cues apagados, «Volvió "X". Audífonos listos (apagados).» Con '1-2' y la salida del master → la confirmación.
 //      · sólo el nombre crudo (único) → preseleccionada y «"X" volvió: pulsa "Usar"…», como en e3b.
 //      · ambigua → nada.
 //    Un error de otro tipo con la salida siempre en la lista no se toca.
@@ -73,7 +73,7 @@ const CANALES = ['1-2', '3-4'];
 const CON_BOTON = new Set(['inactivo', 'denegado', 'sin-microfono', 'error']);
 const TEXTO_AYUDA = 'Canales 1-2: audífonos o una tarjeta de sonido aparte. Canales 3-4: la salida de audífonos de una mezcladora DJ, como la DDJ-400.';
 const TEXTO_OJO = 'Ojo: en una tarjeta de sonido de varios canales (por ejemplo una Sound Blaster), los canales 3-4 son el centro y el subwoofer, no unos audífonos.';
-const TEXTO_DESFASE = '+ = los audífonos suenan más tarde que el master. Cada cambio corta el cue un instante.';
+const TEXTO_DESFASE = '+ = los audífonos suenan más tarde que el master. Cada cambio corta la preescucha un instante.';
 export const DEBOUNCE_DESFASE_MS = 150;
 const CUE_VACIO = Object.freeze({ salida: null, nombre: '', canales: '1-2', estado: 'sin-salida', aviso: null,
   activo: Object.freeze({ A: false, B: false }), volumen: VOLUMEN_CUE_INICIAL, desfaseMs: 0 });
@@ -99,7 +99,7 @@ export default function CueDj({ motor, refrescar, alFaltar, almacen }) {
   const [canales, setCanales] = useState('1-2');
   const [confirmar, setConfirmar] = useState(null);   // { id, nombre, canales, cruda } esperando «Usarla igual»
   const [avisoUi, setAvisoUi] = useState(null);       // la elegida desapareció (devicechange) o la guardada no está (e4a)
-  const [volvio, setVolvio] = useState(null);         // e3b: la que faltaba volvió («pulsa "Usar"» o «Cue listo»)
+  const [volvio, setVolvio] = useState(null);         // e3b: la que faltaba volvió («pulsa "Usar"» o «Audífonos listos»)
   // e3b/e4a: { id, nombre CRUDO, canales, tipo: 'ui' | 'motor' | 'guardada' } de la que faltó (o la guardada ausente).
   const faltaRef = useRef(null);
   const [falta, setFalta] = useState(null);           // e4b: el nombre VISIBLE de la que falta (espejo de faltaRef)
@@ -327,11 +327,11 @@ export default function CueDj({ motor, refrescar, alFaltar, almacen }) {
 
   const activos = `${c.activo?.A ? 'A' : ''}${c.activo?.B ? 'B' : ''}`;
   return (
-    <section className="dj-cue" aria-label="Audífonos (cue)" data-estado={c.estado} data-lista={lista.estado}
+    <section className="dj-cue" aria-label="Audífonos" data-estado={c.estado} data-lista={lista.estado}
       data-salida={c.salida ?? ''} data-canales={c.canales} data-contexto={conContexto ? '1' : '0'}
       data-activo={activos} data-volumen={c.volumen} data-desfase={c.desfaseMs}>
       <div className="dj-cue-cabeza">
-        <h2 className="dj-cue-titulo">Audífonos (cue)</h2>
+        <h2 className="dj-cue-titulo">Audífonos</h2>
         {textoEstado && <span className="dj-cue-estado" role="status">{textoEstado}</span>}
       </div>
 

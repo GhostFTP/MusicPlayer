@@ -1013,7 +1013,7 @@ console.info = () => {};   // cargarPista registra cada carga con console.info: 
       const e = x.m.cue();
       const despues = { state: x.cm.state, nodos: x.cm.nodos.length, mezcla: JSON.stringify(x.m.mezcla()), sonando: x.m.decks.A.estado().sonando, rampas: x.cm.nodos.filter((n) => n.gain).reduce((s, n) => s + n.gain.rampas.length, 0) };
       ok('motor_cue_rechazo_apaga_y_no_toca_master', act === true && !!xc && JSON.stringify(xc.opciones?.sinkId) === JSON.stringify({ type: 'none' }) && e.estado === 'error'
-        && e.aviso === 'No se encontró la salida «Headphones (Elgato Wave:XLR)». Cue apagado; el master sigue igual.' && xc.state === 'closed' && x.m.contextoCue() === null
+        && e.aviso === 'No se encontró la salida «Headphones (Elgato Wave:XLR)». Audífonos apagados; el master sigue igual.' && xc.state === 'closed' && x.m.contextoCue() === null
         && e.activo.A === false && e.activo.B === false && xc.oyentes() === 0 && gains(xc).length === 0 && JSON.stringify(antes) === JSON.stringify(despues) && x.cm.sinks.length === 0,
       { e, xc: xc?.state, antes, despues });
       // Volver a activar con la salida aún elegida: otro intento (contexto nuevo).
@@ -1030,7 +1030,7 @@ console.info = () => {};   // cargarPista registra cada carga con console.info: 
       const xc = x.m.contextoCue();
       await espera(80);
       const e = x.m.cue();
-      ok('motor_cue_no_llega_a_running', e.estado === 'error' && e.aviso === 'No se pudo abrir la salida de audífonos (TimeoutError). Cue apagado; el master sigue igual.'
+      ok('motor_cue_no_llega_a_running', e.estado === 'error' && e.aviso === 'No se pudo abrir la salida de audífonos (TimeoutError). Audífonos apagados; el master sigue igual.'
         && xc.state === 'closed' && x.m.contextoCue() === null && gains(xc).length === 0 && x.cm.state === 'running', { e, xc: xc.state });
       x.m.cerrar();
     }
@@ -1082,7 +1082,7 @@ console.info = () => {};   // cargarPista registra cada carga con console.info: 
       xc.sinkId = 'otro-id';
       xc.emitir('sinkchange');
       const e = x.m.cue();
-      ok('motor_cue_sinkchange_no_pedido_apaga', sigue === 'lista' && e.estado === 'error' && e.aviso === 'Se desconectó «Headphones (Elgato Wave:XLR)». Cue apagado; el master sigue igual.'
+      ok('motor_cue_sinkchange_no_pedido_apaga', sigue === 'lista' && e.estado === 'error' && e.aviso === 'Se desconectó «Headphones (Elgato Wave:XLR)». Audífonos apagados; el master sigue igual.'
         && xc.state === 'closed' && e.activo.A === false && x.cm.state === 'running' && x.m.decks.A.estado().sonando, { sigue, e });
       x.m.cerrar();
     }
@@ -1097,7 +1097,7 @@ console.info = () => {};   // cargarPista registra cada carga con console.info: 
       const yc = x.m.contextoCue();
       yc.ponerEstado('closed');
       const e2 = x.m.cue();
-      const txt = 'Se desconectó «Headphones (Elgato Wave:XLR)». Cue apagado; el master sigue igual.';
+      const txt = 'Se desconectó «Headphones (Elgato Wave:XLR)». Audífonos apagados; el master sigue igual.';
       ok('motor_cue_error_y_closed_inesperados', e1.estado === 'error' && e1.aviso === txt && xc.state === 'closed' && yc !== xc && e2.estado === 'error' && e2.aviso === txt
         && x.m.contextoCue() === null && x.cm.state === 'running', { e1, e2 });
       x.m.cerrar();
@@ -1260,7 +1260,7 @@ console.info = () => {};   // cargarPista registra cada carga con console.info: 
       const e = x.m.cue();
       ACCue.setter = 'lanza';
       ok('motor_cue_canales_34_sin_4_falla', lanzo === null && act === true && !!xc && e.estado === 'error'
-        && e.aviso === 'La salida «Headphones (Elgato Wave:XLR)» no tiene canales 3-4. Cue apagado; el master sigue igual.' && e.activo.A === false
+        && e.aviso === 'La salida «Headphones (Elgato Wave:XLR)» no tiene canales 3-4. Audífonos apagados; el master sigue igual.' && e.activo.A === false
         && xc.state === 'closed' && x.m.contextoCue() === null && escrituras(xc).length === 0 && !xc.nodos.some((n) => n.clase === 'merger')
         && foto() === antes && x.m.decks.A.estado().sonando && sinAtrapar === s0, { e, xc: xc?.state, ev: xc?.eventos.map((v) => v.join(':')), antes, despues: foto() });
       x.m.cerrar();
@@ -1271,7 +1271,7 @@ console.info = () => {};   // cargarPista registra cada carga con console.info: 
       const x = await x34();
       const e = x.m.cue();
       ACCue.setter = 'lanza';
-      ok('motor_cue_canales_34_setter_lanza', e.estado === 'error' && e.aviso === 'No se pudo abrir la salida de audífonos (IndexSizeError). Cue apagado; el master sigue igual.'
+      ok('motor_cue_canales_34_setter_lanza', e.estado === 'error' && e.aviso === 'No se pudo abrir la salida de audífonos (IndexSizeError). Audífonos apagados; el master sigue igual.'
         && x.cc.state === 'closed' && x.m.contextoCue() === null && x.cm.state === 'running' && escrituras(x.cm).length === 0, { e });
       x.m.cerrar();
     }
@@ -1318,7 +1318,7 @@ console.info = () => {};   // cargarPista registra cada carga con console.info: 
       await listo();
       const e2 = y.m.cue();
       ok('motor_cue_canales_otra_salida_rechequea', r.ok === false && r.error === 'sin-canales-3-4' && e.estado === 'error'
-        && e.aviso === 'La salida «Headphones (Elgato Wave:XLR)» no tiene canales 3-4. Cue apagado; el master sigue igual.'
+        && e.aviso === 'La salida «Headphones (Elgato Wave:XLR)» no tiene canales 3-4. Audífonos apagados; el master sigue igual.'
         && JSON.stringify(ev) === JSON.stringify(['channelCount:2', 'channelInterpretation:speakers', `setSinkId:${ID}`]) && c.state === 'closed'
         && r2.ok === true && e2.estado === 'lista' && e2.salida === ID2 && y.cc.destination.channelCount === 4 && y.cc.destination.channelInterpretation === 'discrete' && y.m.contextoCue() === y.cc,
       { r, ev, e, r2, e2 });
@@ -1404,7 +1404,7 @@ console.info = () => {};   // cargarPista registra cada carga con console.info: 
       const cc = creados.at(-1);
       const e = m.cue();
       ok('motor_cue_abrir_falla_error_y_master_intacto', lanzo === null && r?.ok === false && r.error === 'NotFoundError' && e.estado === 'error'
-        && e.aviso === 'No se encontró la salida «Headphones (Elgato Wave:XLR)». Cue apagado; el master sigue igual.' && e.salida === ID
+        && e.aviso === 'No se encontró la salida «Headphones (Elgato Wave:XLR)». Audífonos apagados; el master sigue igual.' && e.salida === ID
         && m.contextoCue() === null && cc !== cm && cc.state === 'closed' && JSON.stringify(cc.sinks) === JSON.stringify([ID])
         && fotoMaster(cm) === antes && cm.state === 'running' && m.decks.A.estado().sonando === true,
       { lanzo, r, e, cc: cc?.state, master: fotoMaster(cm) === antes });
@@ -2013,39 +2013,39 @@ const motorFalso = (log = []) => ({
       textoAviso('volvio-lista', 'Wave'), textoAviso('volvio-lista', ' ')];
     ok('cue_e4_avisos', igual(av4, ['La salida de audífonos guardada «Wave» no está conectada. Conéctala o elige otra.', 'La salida de audífonos guardada no está conectada. Conéctala o elige otra.',
       'Hay más de una salida llamada «Headphones». Elige cuál y pulsa «Usar».', 'Hay más de una salida con ese nombre. Elige cuál y pulsa «Usar».',
-      'Volvió «Wave». Cue listo (apagado).', 'Volvió la salida de audífonos. Cue listo (apagado).']), { av4 });
+      'Volvió «Wave». Audífonos listos (apagados).', 'Volvió la salida de audífonos. Audífonos listos (apagados).']), { av4 });
   }
 
   // textoAviso.
   const N = 'Headphones (Elgato Wave:XLR)';
   const avisos = {
-    'no-conectada': 'La salida de audífonos «Headphones (Elgato Wave:XLR)» no está conectada. Cue apagado.',
-    desconectada: 'Se desconectó «Headphones (Elgato Wave:XLR)». Cue apagado; el master sigue igual.',
-    NotFoundError: 'No se encontró la salida «Headphones (Elgato Wave:XLR)». Cue apagado; el master sigue igual.',
-    NotAllowedError: 'El navegador no dejó usar la salida «Headphones (Elgato Wave:XLR)». Cue apagado; el master sigue igual.',
-    'misma-salida': 'Esa salida es la misma del master: el cue sonaría por los mismos altavoces.',
-    AbortError: 'No se pudo abrir la salida de audífonos (AbortError). Cue apagado; el master sigue igual.',
+    'no-conectada': 'La salida de audífonos «Headphones (Elgato Wave:XLR)» no está conectada. Audífonos apagados.',
+    desconectada: 'Se desconectó «Headphones (Elgato Wave:XLR)». Audífonos apagados; el master sigue igual.',
+    NotFoundError: 'No se encontró la salida «Headphones (Elgato Wave:XLR)». Audífonos apagados; el master sigue igual.',
+    NotAllowedError: 'El navegador no dejó usar la salida «Headphones (Elgato Wave:XLR)». Audífonos apagados; el master sigue igual.',
+    'misma-salida': 'Esa salida es la misma del master: la preescucha sonaría por los mismos altavoces.',
+    AbortError: 'No se pudo abrir la salida de audífonos (AbortError). Audífonos apagados; el master sigue igual.',
   };
   const malos = Object.entries(avisos).filter(([m, t]) => textoAviso(m, N) !== t).map(([m]) => [m, textoAviso(m, N)]);
   ok('cue_aviso_textos', malos.length === 0, { malos });
   ok('cue_aviso_invalidstate_es_null', textoAviso('InvalidStateError', N) === null && textoAviso('InvalidStateError', '') === null);
   // Sin nombre: la frase habla de «la salida de audífonos», sin comillas ni «esa salida».
   const sinNombre = {
-    'no-conectada': 'La salida de audífonos no está conectada. Cue apagado.',
-    desconectada: 'Se desconectó la salida de audífonos. Cue apagado; el master sigue igual.',
-    NotFoundError: 'No se encontró la salida de audífonos. Cue apagado; el master sigue igual.',
-    NotAllowedError: 'El navegador no dejó usar la salida de audífonos. Cue apagado; el master sigue igual.',
-    AbortError: 'No se pudo abrir la salida de audífonos (AbortError). Cue apagado; el master sigue igual.',
+    'no-conectada': 'La salida de audífonos no está conectada. Audífonos apagados.',
+    desconectada: 'Se desconectó la salida de audífonos. Audífonos apagados; el master sigue igual.',
+    NotFoundError: 'No se encontró la salida de audífonos. Audífonos apagados; el master sigue igual.',
+    NotAllowedError: 'El navegador no dejó usar la salida de audífonos. Audífonos apagados; el master sigue igual.',
+    AbortError: 'No se pudo abrir la salida de audífonos (AbortError). Audífonos apagados; el master sigue igual.',
   };
   const malosVacio = Object.entries(sinNombre).flatMap(([m, t]) => ['', '   ', undefined, null].filter((n) => textoAviso(m, n) !== t).map((n) => [m, n, textoAviso(m, n)]));
   ok('cue_aviso_nombre_vacio', malosVacio.length === 0
-    && textoAviso(undefined, N) === 'No se pudo abrir la salida de audífonos (error desconocido). Cue apagado; el master sigue igual.', { malosVacio });
+    && textoAviso(undefined, N) === 'No se pudo abrir la salida de audífonos (error desconocido). Audífonos apagados; el master sigue igual.', { malosVacio });
   // e2c: los canales del cue y su aviso.
   const canalesMalos = [null, '', '3-4 ', '5-6', '1-2,3-4', 34, 3, {}, ['3-4']].filter((v) => validarCanales(v) !== null);
   ok('cue_validar_canales', validarCanales(undefined) === '1-2' && validarCanales('1-2') === '1-2' && validarCanales('3-4') === '3-4' && canalesMalos.length === 0, { canalesMalos });
   const sin34 = ['', '   ', undefined, null].map((n) => textoAviso('sin-canales-3-4', n));
-  ok('cue_aviso_sin_canales_3_4', textoAviso('sin-canales-3-4', N) === `La salida «${N}» no tiene canales 3-4. Cue apagado; el master sigue igual.`
-    && sin34.every((t) => t === 'La salida de audífonos no tiene canales 3-4. Cue apagado; el master sigue igual.'), { conNombre: textoAviso('sin-canales-3-4', N), sin34 });
+  ok('cue_aviso_sin_canales_3_4', textoAviso('sin-canales-3-4', N) === `La salida «${N}» no tiene canales 3-4. Audífonos apagados; el master sigue igual.`
+    && sin34.every((t) => t === 'La salida de audífonos no tiene canales 3-4. Audífonos apagados; el master sigue igual.'), { conNombre: textoAviso('sin-canales-3-4', N), sin34 });
 }
 
 // ── cue.js (sub-paso e3a): lo puro del selector de audífonos ──
@@ -2077,12 +2077,12 @@ const motorFalso = (log = []) => ({
   ok('cue_textos_lista_salidas', malosLista.length === 0 && textoListaSalidas('error', 'NotReadableError') === 'No se pudo pedir el permiso de micrófono (NotReadableError).'
     && textoListaSalidas('error') === 'No se pudo pedir el permiso de micrófono (error desconocido).' && textoListaSalidas('lista') === null && textoListaSalidas('otra') === null,
   { malosLista, error: textoListaSalidas('error', 'NotReadableError') });
-  ok('cue_texto_sin_soporte', textoListaSalidas('sin-soporte') === 'Este navegador no puede mandar el cue a otra salida.', { t: textoListaSalidas('sin-soporte') });
+  ok('cue_texto_sin_soporte', textoListaSalidas('sin-soporte') === 'Este navegador no puede mandar la preescucha a otra salida.', { t: textoListaSalidas('sin-soporte') });
   // La línea de estado del cue: 'lista' con o sin contexto; 'error' → null (el aviso del motor va aparte).
   const est = [textoEstadoCue('sin-salida', '', '1-2', false), textoEstadoCue('abriendo', 'Línea (2- DDJ-400)', '3-4', true), textoEstadoCue('lista', 'Línea (2- DDJ-400)', '3-4', true),
     textoEstadoCue('lista', 'Headphones', '1-2', false), textoEstadoCue('error', 'Headphones', '1-2', false), textoEstadoCue('otro', 'x', '1-2', true)];
   ok('cue_texto_estado_cue', JSON.stringify(est) === JSON.stringify(['Sin salida de audífonos.', 'Abriendo «Línea (2- DDJ-400)»…', 'Listo: «Línea (2- DDJ-400)» · canales 3-4.',
-    '«Headphones» · canales 1-2. Se abre al cargar una pista o al activar un cue.', null, null]), { est });
+    '«Headphones» · canales 1-2. Se abre al cargar una pista o al activar la preescucha.', null, null]), { est });
 }
 
 // ── cue.js (sub-paso e3b): botones Cue, volumen y desfase; la vuelta de una salida y la pista DDJ ──
@@ -2092,12 +2092,12 @@ const motorFalso = (log = []) => ({
     textoCuesActivos(null), textoCuesActivos({ A: 1, B: 'si' })];
   const est = [textoEstadoCue('lista', 'Línea (2- DDJ-400)', '3-4', true, { A: true, B: true }), textoEstadoCue('lista', 'Headphones', '1-2', false, { A: false, B: true }),
     textoEstadoCue('lista', 'Headphones', '1-2', true, { A: false, B: false }), textoEstadoCue('abriendo', 'Headphones', '1-2', true, { A: true, B: false })];
-  ok('cue_texto_cues_activos_y_estado', JSON.stringify(act) === JSON.stringify(['cue A', 'cue B', 'cue A y B', '', '', ''])
-    && JSON.stringify(est) === JSON.stringify(['Listo: «Línea (2- DDJ-400)» · canales 3-4 · cue A y B.', '«Headphones» · canales 1-2 · cue B. Se abre al cargar una pista o al activar un cue.',
+  ok('cue_texto_cues_activos_y_estado', JSON.stringify(act) === JSON.stringify(['audífonos A', 'audífonos B', 'audífonos A y B', '', '', ''])
+    && JSON.stringify(est) === JSON.stringify(['Listo: «Línea (2- DDJ-400)» · canales 3-4 · audífonos A y B.', '«Headphones» · canales 1-2 · audífonos B. Se abre al cargar una pista o al activar la preescucha.',
       'Listo: «Headphones» · canales 1-2.', 'Abriendo «Headphones»…']), { act, est });
-  const SIN = 'Elige la salida de audífonos en «Audífonos (cue)»', ERR = 'La salida falló: quítala o elige otra';
+  const SIN = 'Elige la salida de audífonos en «Audífonos»', ERR = 'La salida falló: quítala o elige otra';
   // e4b: cada estado lleva además su `motivo` (el renglón visible); null con el botón habilitado.
-  const M_SIN = 'Para usar Cue, elige una salida de audífonos abajo, en «Audífonos (cue)».', M_ERR = 'Cue no disponible: la salida de audífonos falló. Quítala o elige otra.';
+  const M_SIN = 'Para usar los audífonos, elige una salida abajo, en «Audífonos».', M_ERR = 'Audífonos no disponibles: la salida falló. Quítala o elige otra.';
   const bot = ['sin-salida', 'abriendo', 'lista', 'error', null, 'otro'].map((e) => estadoBotonCue(e));
   ok('cue_boton_cue_estados', JSON.stringify(bot) === JSON.stringify([{ habilitado: false, titulo: SIN, motivo: M_SIN }, { habilitado: true, titulo: null, motivo: null },
     { habilitado: true, titulo: null, motivo: null }, { habilitado: false, titulo: ERR, motivo: M_ERR }, { habilitado: false, titulo: SIN, motivo: M_SIN },
@@ -2105,7 +2105,7 @@ const motorFalso = (log = []) => ({
   // e4b: el motivo en los TRES casos (sin salida, error, la que falta) con los textos escritos acá; `ausente` gana sobre
   // 'sin-salida' y 'error' pero nunca deshabilita un botón habilitado; un ausente vacío o que no es texto no cuenta.
   {
-    const W = 'Headphones (Elgato Wave:XLR)', M_AUS = `Cue no disponible: conecta «${W}» o elige otra salida.`;
+    const W = 'Headphones (Elgato Wave:XLR)', M_AUS = `Audífonos no disponibles: conecta «${W}» o elige otra salida.`;
     const casos = [['sin-salida', null], ['error', null], ['sin-salida', W], ['error', W], ['lista', W], ['abriendo', W], ['sin-salida', ''], ['sin-salida', '  '], ['error', 7], [null, W]];
     const r = casos.map(([e, a]) => estadoBotonCue(e, a));
     const esp = [{ h: false, m: M_SIN }, { h: false, m: M_ERR }, { h: false, m: M_AUS }, { h: false, m: M_AUS }, { h: true, m: null }, { h: true, m: null },
@@ -2124,8 +2124,8 @@ const motorFalso = (log = []) => ({
       desfaseAlUsar(g, { id: 'z', nombre: 'Cero' }, 40), desfaseAlUsar(null, { id: 'w', nombre: 'Wave' }, 3), desfaseAlUsar(g, null, 3), desfaseAlUsar(cueVacio(), { id: 'w', nombre: 'Wave' }, -8)];
     ok('cue_e4b_desfase_al_usar', JSON.stringify(r) === JSON.stringify([23, null, 23, null, null, 9, 0, null, null, null]), { r });
   }
-  const VACIO = 'Cue activo: carga una canción y dale play para oírla en los audífonos.';
-  const PAUSA = 'Cue activo: dale play para preescuchar. En esta versión el cue no suena en pausa: baja el volumen del deck o el crossfader para que no salga por el master.';
+  const VACIO = 'Audífonos activos: carga una canción y dale play para oírla en los audífonos.';
+  const PAUSA = 'Audífonos activos: dale play para preescuchar. En esta versión la preescucha no suena en pausa: baja el volumen del deck o el crossfader para que no salga por el master.';
   const notas = [textoNotaCue({ activo: true, cargado: false, sonando: false }), textoNotaCue({ activo: true, cargado: true, sonando: false }),
     textoNotaCue({ activo: true, cargado: true, sonando: true }), textoNotaCue({ activo: false, cargado: true, sonando: false }), textoNotaCue({ activo: false, cargado: false, sonando: false }),
     textoNotaCue(), textoNotaCue({ activo: 1, cargado: true })];

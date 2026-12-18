@@ -64,13 +64,13 @@
 //   5. cierra la cola con su «Cerrar cola» (.queue-close: la consola no se desmonta) y recorre las 6 ventanas;
 //   6. vuelve a afirmar el estado al final (si algo lo cambió durante el recorrido, el caso _alcanzado falla).
 //   E1  sin salida: nada guardado, permiso de micrófono sin dar → cue 'sin-salida', lista 'inactivo', «Ver salidas de
-//       audio», los dos motivos «Para usar Cue…» (como cs0 de dj-func).
+//       audio», los dos motivos «Para usar los audífonos…» (como cs0 de dj-func).
 //   E2  salida lista con decks vacíos: «Ver salidas de audio» (getUserMedia falso → nombres) y «Usar» con
 //       «Headphones (Elgato Wave:XLR)» (wave-0001) y 1-2 → 'lista'; los dos decks 'vacio'.
 //   E3  E2 + A = la pista del título largo y B = la del artista largo (buscador + botón A/B, en pausa) y Cue en A.
 //   E4  la salida que falta: guardada wave-0001 y desenchufada (__fdCfg { permiso: 'granted', quitados: ['wave-0001'] },
 //       como cr13 de dj-func) → el aviso ámbar «La salida de audífonos guardada … no está conectada» y los motivos
-//       «Cue no disponible: conecta …» en los dos decks.
+//       «Audífonos no disponibles: conecta …» en los dos decks.
 //   E5  E4 con una salida guardada de 120 caracteres que no existe (id 'largo-0001'): el nombre en el aviso y en los dos
 //       motivos del botón Cue.
 //   E7a biblioteca llena: E1 con la lista de la biblioteca bajada hasta el fondo (la fila 40, la del artista largo).
@@ -171,15 +171,15 @@ const WAVE = 'Headphones (Elgato Wave:XLR)';
 const LARGO = 'Salida de audífonos con un nombre larguísimo de ciento veinte caracteres para ver cómo se parte el aviso y el motivo, sí';
 const TXT = {
   inactivo: 'Para mostrar los nombres de las salidas de audio, el navegador pide permiso de micrófono. No se graba nada: el micrófono se cierra al instante.',
-  misma: 'Esa salida es la misma del master: el cue sonaría por los mismos altavoces.',
-  motivoSin: 'Para usar Cue, elige una salida de audífonos abajo, en «Audífonos (cue)».',
-  motivoErr: 'Cue no disponible: la salida de audífonos falló. Quítala o elige otra.',
-  motivoAus: (n) => `Cue no disponible: conecta «${n}» o elige otra salida.`,
+  misma: 'Esa salida es la misma del master: la preescucha sonaría por los mismos altavoces.',
+  motivoSin: 'Para usar los audífonos, elige una salida abajo, en «Audífonos».',
+  motivoErr: 'Audífonos no disponibles: la salida falló. Quítala o elige otra.',
+  motivoAus: (n) => `Audífonos no disponibles: conecta «${n}» o elige otra salida.`,
   ausente: (n) => `La salida de audífonos guardada «${n}» no está conectada. Conéctala o elige otra.`,
-  noEncontro2: 'No se encontró la salida «Headphones (2)». Cue apagado; el master sigue igual.',
-  listoWave: (cue = '') => `Listo: «${WAVE}» · canales 1-2${cue}.`,   // con un Cue encendido: « · cue A» (cue.js, textoEstadoCue)
-  listoDdj34: 'Listo: «Línea (2- DDJ-400)» · canales 3-4 · cue A y B.',
-  notaPausa: 'Cue activo: dale play para preescuchar. En esta versión el cue no suena en pausa: baja el volumen del deck o el crossfader para que no salga por el master.',
+  noEncontro2: 'No se encontró la salida «Headphones (2)». Audífonos apagados; el master sigue igual.',
+  listoWave: (cue = '') => `Listo: «${WAVE}» · canales 1-2${cue}.`,   // con un Cue encendido: « · audífonos A» (cue.js, textoEstadoCue)
+  listoDdj34: 'Listo: «Línea (2- DDJ-400)» · canales 3-4 · audífonos A y B.',
+  notaPausa: 'Audífonos activos: dale play para preescuchar. En esta versión la preescucha no suena en pausa: baja el volumen del deck o el crossfader para que no salga por el master.',
   nada: 'Nada coincide con la búsqueda.',
 };
 const G = (actual) => JSON.stringify({ v: 1, actual, salidas: [] });
@@ -364,7 +364,7 @@ const ESTADOS = [
   { e: 'e2', armar: async () => { await verSalidas(); await usar('wave-0001', '1-2'); await esperarFoto(listaWave); },
     es: (f) => listaWave(f) && ambos(f, 'estado', 'vacio') && ambos(f, 'cue', '0') && libArriba(f) },
   { e: 'e3', armar: async () => { await verSalidas(); await usar('wave-0001', '1-2'); await esperarFoto(listaWave); await cargarEn('A', P_LARGO); await cargarEn('B', P_ARTISTA); await cueEn('A'); },
-    es: (f) => listaWave(f, ' · cue A') && ambos(f, 'estado', 'pausa') && f.decks.A.titulo === TITULO_LARGO && f.decks.B.artista === ARTISTA_LARGO
+    es: (f) => listaWave(f, ' · audífonos A') && ambos(f, 'estado', 'pausa') && f.decks.A.titulo === TITULO_LARGO && f.decks.B.artista === ARTISTA_LARGO
       && f.decks.A.cue === '1' && f.decks.B.cue === '0' && f.decks.A.nota === TXT.notaPausa && f.decks.B.nota === null && libArriba(f) },
   { e: 'e4', visita: { cue: G({ id: 'wave-0001', nombre: WAVE, canales: '1-2' }), fd: { permiso: 'granted', quitados: ['wave-0001'] } },
     armar: async () => { await esperarFoto((f) => !!f.cue?.avisoUi); },

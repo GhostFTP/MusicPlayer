@@ -40,7 +40,7 @@
 //         En el Chromium del runner NINGUNA salida acepta setSinkId (medido el 2026-11-14: una sola salida,
 //         sin id; setSinkId('default') → NotFoundError), así que la etapa '3-4' (grafo, orden, adaptador y
 //         el fallo por maxChannelCount < 4) se prueba en dj-unit; ese fallo, desde m0, también en cs10b.
-//   · cs  (sub-paso e3a, «Audífonos (cue)», con un mediaDevices FALSO y un setSinkId FALSO sólo para sus ids)
+//   · cs  (sub-paso e3a, «Audífonos», con un mediaDevices FALSO y un setSinkId FALSO sólo para sus ids)
 //         al montar no se pide el micrófono (cs0); el clic pide UNA vez y para la pista; la lista sin alias,
 //         con los repetidos desambiguados y la marca del master (cs1); «Usar» abre el contexto de cue y otra
 //         salida reusa el contexto (cs3); misma salida que el master: confirma con 1-2, no con 3-4 (cs4);
@@ -1419,7 +1419,7 @@ try {
   const despuesCd3 = await mezclaCd3();
   const igualAudio = (x, y) => !!x && !!y && Object.keys(x).every((k) => cercaAbs(x[k], y[k], 1e-6 * Math.max(1, Math.abs(y[k]))));
   ok('cd3_salida_inexistente_error_y_master_intacto', marcadoCd3 && llamadasCd3.r1?.ok === true && llamadasCd3.r2 === true && !!cueCd3
-    && cueCd3.aviso === 'No se encontró la salida «Salida falsa». Cue apagado; el master sigue igual.' && cueCd3.activo.A === false
+    && cueCd3.aviso === 'No se encontró la salida «Salida falsa». Audífonos apagados; el master sigue igual.' && cueCd3.activo.A === false
     && ctxCd3.creados === 2 && ctxCd3.diag === null && ctxCd3.estados[0] === 'running' && ctxCd3.estados[1] === 'closed'
     && JSON.stringify(ctxCd3.opciones1?.sinkId) === JSON.stringify({ type: 'none' }) && ctxCd3.sinks.length >= 1 && ctxCd3.sinks.every((x) => x.i === 1)
     && ctxCd3.deck === 'sonando' && avCd3.p1 - avCd3.p0 > 0.5 && Math.abs((avCd3.p1 - avCd3.p0) - avCd3.pared) <= TOL_S
@@ -1470,20 +1470,20 @@ try {
   });
   const avCc1 = await avance('A');
   ok('cc1_34_salida_inexistente_falla_igual_y_master_intacto', actCc1 === true && !!eCc1 && eCc1.canales === '3-4'
-    && eCc1.aviso === 'No se encontró la salida «Salida falsa». Cue apagado; el master sigue igual.' && eCc1.activo.A === false
+    && eCc1.aviso === 'No se encontró la salida «Salida falsa». Audífonos apagados; el master sigue igual.' && eCc1.activo.A === false
     && cc1.creados === 2 && cc1.estados[0] === 'running' && cc1.estados[1] === 'closed' && cc1.sinks.length >= 1 && cc1.sinks.every((x) => x.i === 1)
     && cc1.master?.cuenta === 2 && cc1.master?.interp === 'speakers' && cc1.cue?.cuenta === 2 && cc1.cue?.interp === 'speakers' && cc1.diag === null
     && cc1.deck === 'sonando' && avCc1.p1 - avCc1.p0 > 0.5 && Math.abs((avCc1.p1 - avCc1.p0) - avCc1.pared) <= TOL_S && errores.length === errCc1,
   { cue: eCc1, cc1, avance: avCc1, errores: errores.slice(errCc1) });
   await p.locator(sel('A', '.dj-play')).click(); await esperarDeck('A', (d) => d.estado === 'pausa', 2000);
 
-  // ── cs (sub-paso e3a): «Audífonos (cue)», con el mediaDevices y el setSinkId FALSOS de los init scripts ──
+  // ── cs (sub-paso e3a): «Audífonos», con el mediaDevices y el setSinkId FALSOS de los init scripts ──
   // Los textos esperados se escriben acá, no se importan de cue.js: si el código cambia uno, el test lo ve.
   const TXT = {
     inactivo: 'Para mostrar los nombres de las salidas de audio, el navegador pide permiso de micrófono. No se graba nada: el micrófono se cierra al instante.',
     denegado: 'Permiso de micrófono denegado. Sin él, el navegador no muestra los nombres de las salidas. Puedes permitirlo desde el candado de la barra de direcciones.',
     sinMicro: 'No hay ningún micrófono conectado, y sin micrófono el navegador no muestra los nombres de las salidas.',
-    misma: 'Esa salida es la misma del master: el cue sonaría por los mismos altavoces.',
+    misma: 'Esa salida es la misma del master: la preescucha sonaría por los mismos altavoces.',
   };
   const OPCIONES = [['', 'Elige una salida…'], ['sb-0001', 'Altavoces (Sound Blaster AE-7) · la misma del master'], ['wave-0001', 'Headphones (Elgato Wave:XLR)'],
     ['hp-0001', 'Headphones'], ['hp-0002', 'Headphones (2)'], ['ddj-0001', 'Línea (2- DDJ-400) · la misma del master']];
@@ -1507,6 +1507,7 @@ try {
       avisoBotones: [...s.querySelectorAll('.dj-cue-aviso-ui button, .dj-cue-aviso-motor button')].map((b) => b.textContent),
       confirmacion: q('.dj-cue-confirmacion p'), avisoMotor: q('.dj-cue-aviso-motor p'), avisoUi: q('.dj-cue-aviso-ui p'),
       alertas: s.querySelectorAll('[role="alert"]').length, foco: document.activeElement?.tagName ?? null,
+      titulo: q('.dj-cue-titulo'), nombre: s.getAttribute('aria-label'),   // 3a-1b: el título y el nombre del panel
     };
   });
   // Un clic sólo si el control está: donde su AUSENCIA es lo que se prueba (una mutación no debe convertir el caso
@@ -1544,12 +1545,13 @@ try {
       cue: Math.round(document.querySelector('.dj-cue')?.getBoundingClientRect().height ?? 0) };
   });
 
-  // cs0: el bloque, la frase y el botón; al montar NO se pide el micrófono (0 getUserMedia) ni se enumera.
+  // cs0: el bloque, la frase y el botón; al montar NO se pide el micrófono (0 getUserMedia) ni se enumera. Desde 3a-1b,
+  // también el título y el nombre accesible del panel: «Audífonos» («Cue» queda para el CUE de transporte).
   await recargarCue(null);
   const u0 = await cueUi(), f0 = await fdEstado();
   REG.alto_inicial = await medirAlto();
   ok('cs0_bloque_frase_y_boton_sin_pedir', !!u0 && u0.lista === 'inactivo' && u0.textoLista === TXT.inactivo && u0.boton && u0.estado === 'sin-salida'
-    && u0.textoEstado === 'Sin salida de audífonos.' && u0.opciones.length === 0 && f0.gum.length === 0 && f0.enumeraciones === 0 && f0.oyentes === 1, { u0, f0 });
+    && u0.textoEstado === 'Sin salida de audífonos.' && u0.titulo === 'Audífonos' && u0.nombre === 'Audífonos' && u0.opciones.length === 0 && f0.gum.length === 0 && f0.enumeraciones === 0 && f0.oyentes === 1, { u0, f0 });
   // Para «master intacto» (cs9): A cargada y sonando; B cargada.
   await cargarEn('A', n1); await esperarDeck('A', (d) => d.estado === 'pausa');
   await cargarEn('B', n2); await esperarDeck('B', (d) => d.estado === 'pausa');
@@ -1618,7 +1620,7 @@ try {
   { q10, q10a, q10b, u10a: u10a.textoEstado, u10b: u10b.textoEstado });
   REG.alto_en_sesion = await medirAlto();
   // cs12: el alto de la biblioteca (djrev/dj.css desde 0a C4, .dj-lista-scroll = calc(100vh − 859px), medido en este mismo estado:
-  // decks cargados con su registro, «Mezcla» y «Audífonos (cue)» con una salida lista, el aviso de 3-4 y, desde e3b,
+  // decks cargados con su registro, «Mezcla» y «Audífonos» con una salida lista, el aviso de 3-4 y, desde e3b,
   // la fila de volumen y desfase; 1a T4b: la Mezcla con las dos tiras de perillas, en una fila a 1280, y X medido = 815, era
   // 807; 3a-1: el botón de audífonos bajo cada tira, X medido = 859). Desde 3a-1 se mide a 1280×1200 y no a 1080: a 1080
   // la lista pediría 1080 − 859 = 221 px y manda su mínimo de 240 (D13: la página scrollea hasta 3b), así que ahí el caso
@@ -1688,7 +1690,7 @@ try {
   const q9 = await cueCtx();
   const av9 = await avance('A');
   const d9a = await deck('A');
-  ok('cs9_error_del_motor_y_master_intacto', u9.estado === 'error' && u9.avisoMotor === 'No se encontró la salida «Headphones (2)». Cue apagado; el master sigue igual.'
+  ok('cs9_error_del_motor_y_master_intacto', u9.estado === 'error' && u9.avisoMotor === 'No se encontró la salida «Headphones (2)». Audífonos apagados; el master sigue igual.'
     && u9.contexto === '0' && u9.textoEstado === null && u9.alertas === 1 && q9.cue?.state === 'closed' && q9.master === 'running' && q9.sinksMaster === 0
     && d9a.estado === 'sonando' && av9.p1 - av9.p0 > 0.5 && Math.abs((av9.p1 - av9.p0) - av9.pared) <= TOL_S && JSON.stringify(await valoresUi()) === JSON.stringify(mezcla9),
   { u9, q9, av9 });
@@ -1712,7 +1714,7 @@ try {
   await p.evaluate(() => window.__fd.quitar('hp-0001'));
   const u7 = await esperarCue((u) => u.estado === 'sin-salida') ?? await cueUi();
   const q7 = await cueCtx(), f7b = await fdEstado();
-  ok('cs7_devicechange_con_contexto_quita_y_avisa', u7.estado === 'sin-salida' && u7.avisoUi === 'La salida de audífonos «Headphones» no está conectada. Cue apagado.'
+  ok('cs7_devicechange_con_contexto_quita_y_avisa', u7.estado === 'sin-salida' && u7.avisoUi === 'La salida de audífonos «Headphones» no está conectada. Audífonos apagados.'
     && u7.alertas === 1 && q7.cue?.state === 'closed' && !u7.opciones.some(([id]) => id === 'hp-0001') && f7b.enumeraciones - f7.enumeraciones >= 1 && f7b.gum.length === f7.gum.length,
   { u7: { estado: u7.estado, avisoUi: u7.avisoUi, alertas: u7.alertas, opciones: u7.opciones.map(([id]) => id) }, q7: q7.cue, enumeraciones: f7b.enumeraciones - f7.enumeraciones });
   // cs7b: con el cue en 'error', desaparecer la salida NO duplica el aviso: queda sólo el del motor.
@@ -1725,7 +1727,7 @@ try {
   await esperarCue((u) => !u.opciones.some(([id]) => id === 'hp-0002'));
   await sleep(300);
   const u7b = await cueUi();
-  ok('cs7b_devicechange_en_error_sin_duplicar', u7b.estado === 'error' && u7b.salida === 'hp-0002' && u7b.avisoMotor === 'No se encontró la salida «Headphones (2)». Cue apagado; el master sigue igual.'
+  ok('cs7b_devicechange_en_error_sin_duplicar', u7b.estado === 'error' && u7b.salida === 'hp-0002' && u7b.avisoMotor === 'No se encontró la salida «Headphones (2)». Audífonos apagados; el master sigue igual.'
     && u7b.avisoUi === null && u7b.alertas === 1, { u7b });
   await clicSiHay('.dj-cue-quitar');
   await p.evaluate(() => window.__fd.poner('hp-0002'));
@@ -1734,11 +1736,11 @@ try {
   // ── ce (sub-paso e3b): botones «Cue», volumen y desfase; la salida que vuelve (i.1) y la pista DDJ (i.2) ──
   // Estado de entrada: A y B cargadas y en pausa, sin salida de cue, la lista completa. Los textos van escritos acá.
   const TXT_E = {
-    sin: 'Elige la salida de audífonos en «Audífonos (cue)»', err: 'La salida falló: quítala o elige otra',
-    vacio: 'Cue activo: carga una canción y dale play para oírla en los audífonos.',
-    pausa: 'Cue activo: dale play para preescuchar. En esta versión el cue no suena en pausa: baja el volumen del deck o el crossfader para que no salga por el master.',
+    sin: 'Elige la salida de audífonos en «Audífonos»', err: 'La salida falló: quítala o elige otra',
+    vacio: 'Audífonos activos: carga una canción y dale play para oírla en los audífonos.',
+    pausa: 'Audífonos activos: dale play para preescuchar. En esta versión la preescucha no suena en pausa: baja el volumen del deck o el crossfader para que no salga por el master.',
     pista: 'Parece una mezcladora DJ: sus audífonos suelen ir por los canales 3-4.',
-    noEncontro2: 'No se encontró la salida «Headphones (2)». Cue apagado; el master sigue igual.',
+    noEncontro2: 'No se encontró la salida «Headphones (2)». Audífonos apagados; el master sigue igual.',
   };
   // 3a-1: el botón de audífonos de cada lado vive bajo su tira (.dj-canal-a / -b de la Mezcla), con su nota o su motivo
   // debajo; data-cue sigue en el deck. Red: si hay más de un .dj-audifonos de ese lado en la página, o alguno dentro de
@@ -1806,15 +1808,15 @@ try {
     const s2 = await fuentesCue();
     await p.locator(aud('A')).click();
     const b2 = await botones(), a2 = await ajustes(), u2 = await cueUi(), s2b = await fuentesCue();
-    ok('ce2_cue_a_en_pausa_con_nota_y_sin_fuente', b2.A.pressed === 'true' && b2.A.cue === '1' && b2.A.nota === TXT_E.pausa && b2.A.foco && b2.B.pressed === 'false' && b2.B.nota === null
-      && a2.activo === 'A' && u2.textoEstado === 'Listo: «Headphones (Elgato Wave:XLR)» · canales 1-2 · cue A.' && s2b.n === s2.n, { b2, activo: a2.activo, estado: u2.textoEstado, s2: s2.n, s2b: s2b.n });
+    ok('ce2_cue_a_en_pausa_con_nota_y_sin_fuente', b2.A?.pressed === 'true' && b2.A?.cue === '1' && b2.A?.nota === TXT_E.pausa && b2.A?.foco && b2.B?.pressed === 'false' && b2.B?.nota === null
+      && a2.activo === 'A' && u2.textoEstado === 'Listo: «Headphones (Elgato Wave:XLR)» · canales 1-2 · audífonos A.' && s2b.n === s2.n, { b2, activo: a2.activo, estado: u2.textoEstado, s2: s2.n, s2b: s2b.n });
 
     // ce3: play en A → UNA fuente de cue con el MISMO buffer del master, y la nota se va.
     await p.locator(sel('A', '.dj-play')).click(); await esperarDeck('A', (d) => d.estado === 'sonando', 2000);
     const s3 = await esperar(async () => { const s = await fuentesCue(); return s.n >= s2.n + 1 ? s : null; }, 2000) ?? await fuentesCue();
     await sleep(150);
     const s3b = await fuentesCue(), b3 = await botones();
-    ok('ce3_play_crea_la_fuente_de_cue_y_quita_la_nota', s3b.n === s2.n + 1 && s3.mismoBuffer && b3.A.nota === null && b3.A.pressed === 'true', { s2: s2.n, s3b, nota: b3.A.nota });
+    ok('ce3_play_crea_la_fuente_de_cue_y_quita_la_nota', s3b.n === s2.n + 1 && s3.mismoBuffer && b3.A?.nota === null && b3.A?.pressed === 'true', { s2: s2.n, s3b, nota: b3.A?.nota });
 
     // ct1 (1a T3, la tira de canal replicada en el cue): con A sonando y su cue activo, |H(f)| del trim a cueX en el contexto
     // de CUE (window.__ac.respuestaCue) = la del mismo canal del master (trim → vol), a la misma tasa (44 100 los dos):
@@ -1897,15 +1899,15 @@ try {
     ok('ct1_cue_respuesta_analitica_igual_al_master', [ct0, ctIzq, ctDer].every((x) => !x.error && x.n === 2 && x.dif <= 1e-6 && x.tasas[0] === 44100 && x.tasas[1] === 44100)
       && ctIzq.lpCue < 2000 && ctIzq.hpCue > 100 && ctDer.lpCue === 22050 && ctDer.hpCue === 2 && ct0.lpCue === 22050 && ct0.hpCue === 2, { ct0, ctIzq, ctDer });
 
-    // ce4: los dos cues a la vez: «cue A y B»; Cue B en pausa no crea fuente; play en B, una.
+    // ce4: los dos cues a la vez: «audífonos A y B»; Cue B en pausa no crea fuente; play en B, una.
     const s4 = await fuentesCue();
     await p.locator(aud('B')).click();
     const b4 = await botones(), a4 = await ajustes(), u4 = await cueUi(), s4b = await fuentesCue();
     await p.locator(sel('B', '.dj-play')).click(); await esperarDeck('B', (d) => d.estado === 'sonando', 2000); await sleep(150);
     const s4c = await fuentesCue();
     await p.locator(sel('B', '.dj-play')).click(); await esperarDeck('B', (d) => d.estado === 'pausa', 2000);
-    ok('ce4_cue_a_y_b_a_la_vez', b4.A.pressed === 'true' && b4.B.pressed === 'true' && a4.activo === 'AB' && b4.B.nota === TXT_E.pausa
-      && u4.textoEstado === 'Listo: «Headphones (Elgato Wave:XLR)» · canales 1-2 · cue A y B.' && s4b.n === s4.n && s4c.n === s4.n + 1 && s4c.mismoBuffer,
+    ok('ce4_cue_a_y_b_a_la_vez', b4.A?.pressed === 'true' && b4.B?.pressed === 'true' && a4.activo === 'AB' && b4.B?.nota === TXT_E.pausa
+      && u4.textoEstado === 'Listo: «Headphones (Elgato Wave:XLR)» · canales 1-2 · audífonos A y B.' && s4b.n === s4.n && s4c.n === s4.n + 1 && s4c.mismoBuffer,
     { b4, activo: a4.activo, estado: u4.textoEstado, s4: s4.n, s4b: s4b.n, s4c });
 
     // ce5 (ajuste del prompt): CARGAR OTRA PISTA en A con su cue activo y A sonando → el cue SIGUE activo (botón y
@@ -1916,7 +1918,7 @@ try {
     const b5 = await botones(), a5 = await ajustes(), s5b = await fuentesCue();
     await p.locator(sel('A', '.dj-play')).click(); await esperarDeck('A', (d) => d.estado === 'sonando', 2000); await sleep(150);
     const s5c = await fuentesCue();
-    ok('ce5_cargar_otra_pista_conserva_el_cue', b5.A.pressed === 'true' && b5.A.nota === TXT_E.pausa && a5.activo === 'AB' && s5b.n === s5.n && s5c.n === s5.n + 1 && s5c.mismoBuffer,
+    ok('ce5_cargar_otra_pista_conserva_el_cue', b5.A?.pressed === 'true' && b5.A?.nota === TXT_E.pausa && a5.activo === 'AB' && s5b.n === s5.n && s5c.n === s5.n + 1 && s5c.mismoBuffer,
       { b5: b5.A, activo: a5.activo, s5: s5.n, s5b: s5b.n, s5c });
 
     // ce6: el volumen llega al motor como v (el motor aplica v²): 0,25 → 0,25; doble clic → 0,50.
@@ -2009,10 +2011,10 @@ try {
     const dA1 = await deck('A');
     await p.evaluate(() => document.activeElement?.blur());
     REG.espacio_sobre_play = { antes: dA0.estado, despues: dA1.estado };
-    ok('ce10_teclas_en_cue_y_controles', b10a.A.pressed === 'true' && b10b.A.pressed === 'true' && b10c.A.pressed === 'true' && a10c.desfase === a10a.desfase
-      && b10d.A.pressed === 'false' && b10e.A.pressed === 'true' && e10b.plays === e10a.plays && e10b.fullscreen === false && e10b.ruta === '/dj' && e10b.cola === e10a.cola
+    ok('ce10_teclas_en_cue_y_controles', b10a.A?.pressed === 'true' && b10b.A?.pressed === 'true' && b10c.A?.pressed === 'true' && a10c.desfase === a10a.desfase
+      && b10d.A?.pressed === 'false' && b10e.A?.pressed === 'true' && e10b.plays === e10a.plays && e10b.fullscreen === false && e10b.ruta === '/dj' && e10b.cola === e10a.cola
       && a10b.volumen === a10a.volumen && a10b.desfase === a10a.desfase,
-    { pressed: [b10a.A.pressed, b10b.A.pressed, b10c.A.pressed, b10d.A.pressed, b10e.A.pressed], plays: e10b.plays - e10a.plays, fullscreen: e10b.fullscreen, espacioPlay: REG.espacio_sobre_play });
+    { pressed: [b10a.A?.pressed, b10b.A?.pressed, b10c.A?.pressed, b10d.A?.pressed, b10e.A?.pressed], plays: e10b.plays - e10a.plays, fullscreen: e10b.fullscreen, espacioPlay: REG.espacio_sobre_play });
 
     // ce11: «Usar» con OTRA salida y los dos cues activos → siguen activos (el motor los conserva) y la línea lo dice;
     // «Quitar» → los dos apagados y deshabilitados, sin volumen ni desfase en pantalla.
@@ -2022,12 +2024,12 @@ try {
     await clicSiHay('.dj-cue-quitar');
     await esperarCue((u) => u.estado === 'sin-salida');
     const b11b = await botones(), a11b = await ajustes();
-    ok('ce11_cambiar_salida_conserva_y_quitar_apaga', b11a.A.pressed === 'true' && b11a.B.pressed === 'true' && a11a.activo === 'AB' && u11a.textoEstado === 'Listo: «Headphones» · canales 1-2 · cue A y B.'
-      && ['A', 'B'].every((l) => b11b[l].pressed === 'false' && b11b[l].disabled === true && b11b[l].title === TXT_E.sin && b11b[l].nota === null) && a11b.activo === '' && a11b.hay === false,
+    ok('ce11_cambiar_salida_conserva_y_quitar_apaga', b11a.A?.pressed === 'true' && b11a.B?.pressed === 'true' && a11a.activo === 'AB' && u11a.textoEstado === 'Listo: «Headphones» · canales 1-2 · audífonos A y B.'
+      && ['A', 'B'].every((l) => b11b[l]?.pressed === 'false' && b11b[l].disabled === true && b11b[l].title === TXT_E.sin && b11b[l].nota === null) && a11b.activo === '' && a11b.hay === false,
     { b11a, a11a: a11a.activo, estado: u11a.textoEstado, b11b, a11b: [a11b.activo, a11b.hay] });
 
     // ce14 (i.1, decisión 2 de e4a): la salida desaparece con el cue A activo → apagado y deshabilitado, aviso de la página;
-    // VUELVE con el MISMO id → se rearma SOLA, sin abrir: el aviso se quita, «Volvió «X». Cue listo (apagado).», el motor
+    // VUELVE con el MISMO id → se rearma SOLA, sin abrir: el aviso se quita, «Volvió «X». Audífonos listos (apagados).», el motor
     // con la salida en 'lista' SIN contexto (ni setSinkId ni contexto de cue nuevos) y los cues apagados (Cue habilitado).
     await usar('wave-0001', '1-2');
     await esperarCue((u) => u.salida === 'wave-0001' && u.estado === 'lista' && u.contexto === '1');
@@ -2039,10 +2041,10 @@ try {
     const u14b = await esperarCue((u) => u.salida === 'wave-0001' && u.estado === 'lista') ?? await cueUi();
     await sleep(200);
     const a14b = await ajustes(), q14b = await cueCtx(), b14b = await botones();
-    ok('ce14_volvio_mismo_id_se_rearma_sin_abrir', u14a.avisoUi === 'La salida de audífonos «Headphones (Elgato Wave:XLR)» no está conectada. Cue apagado.' && b14a.A.pressed === 'false' && b14a.A.disabled === true
-      && u14b.avisoUi === null && a14b.volvio === 'Volvió «Headphones (Elgato Wave:XLR)». Cue listo (apagado).' && u14b.sel === 'wave-0001' && u14b.estado === 'lista' && u14b.salida === 'wave-0001'
+    ok('ce14_volvio_mismo_id_se_rearma_sin_abrir', u14a.avisoUi === 'La salida de audífonos «Headphones (Elgato Wave:XLR)» no está conectada. Audífonos apagados.' && b14a.A?.pressed === 'false' && b14a.A?.disabled === true
+      && u14b.avisoUi === null && a14b.volvio === 'Volvió «Headphones (Elgato Wave:XLR)». Audífonos listos (apagados).' && u14b.sel === 'wave-0001' && u14b.estado === 'lista' && u14b.salida === 'wave-0001'
       && u14b.contexto === '0' && u14b.alertas === 0 && q14b.sinks.length === q14.sinks.length && q14b.cues === q14.cues && a14b.activo === ''
-      && ['A', 'B'].every((l) => b14b[l].disabled === false && b14b[l].pressed === 'false'),
+      && ['A', 'B'].every((l) => b14b[l]?.disabled === false && b14b[l].pressed === 'false'),
     { u14a: u14a.avisoUi, u14b: { avisoUi: u14b.avisoUi, sel: u14b.sel, estado: u14b.estado, contexto: u14b.contexto, alertas: u14b.alertas }, volvio: a14b.volvio, activo: a14b.activo,
       sinks: q14b.sinks.length - q14.sinks.length, cues: q14b.cues - q14.cues, b14b });
 
@@ -2058,7 +2060,7 @@ try {
     await sleep(200);
     const a15b = await ajustes(), q15b = await cueCtx();
     ok('ce15_volvio_quita_el_error_y_se_rearma', u15a.estado === 'error' && u15a.avisoMotor === TXT_E.noEncontro2 && u15b.estado === 'lista' && u15b.salida === 'hp-0002' && u15b.contexto === '0'
-      && u15b.avisoMotor === null && u15b.alertas === 0 && a15b.volvio === 'Volvió «Headphones (2)». Cue listo (apagado).' && u15b.sel === 'hp-0002'
+      && u15b.avisoMotor === null && u15b.alertas === 0 && a15b.volvio === 'Volvió «Headphones (2)». Audífonos listos (apagados).' && u15b.sel === 'hp-0002'
       && q15b.sinks.length === q15.sinks.length && q15b.cues === q15.cues,
     { u15a: [u15a.estado, u15a.avisoMotor], u15b: [u15b.estado, u15b.contexto, u15b.avisoMotor, u15b.sel, u15b.alertas], volvio: a15b.volvio, sinks: q15b.sinks.length - q15.sinks.length });
 
@@ -2094,7 +2096,7 @@ try {
     // de .main-content, .main-content no scrollea en horizontal y los controles de cada deck no salen de su tarjeta.
     await usar('wave-0001', '1-2');
     await esperarCue((u) => u.salida === 'wave-0001' && u.estado === 'lista' && u.contexto === '1');
-    for (const l of ['A', 'B']) if ((await botones())[l].pressed !== 'true') await p.locator(aud(l)).click();
+    for (const l of ['A', 'B']) { const bl = (await botones())[l]; if (bl && bl.pressed !== 'true') await p.locator(aud(l)).click(); }   // 3a-1b: sin botón, el caso cae, la suite sigue
     if ((await deck('A')).estado === 'sonando') { await p.locator(sel('A', '.dj-play')).click(); await esperarDeck('A', (d) => d.estado === 'pausa', 2000); }
     const medirAncho = () => p.evaluate(() => {
       const sc = document.querySelector('.main-content'), pg = document.querySelector('.dj-page');
@@ -2142,7 +2144,7 @@ try {
     await esperarCue((u) => u.salida === 'wave-0001' && u.estado === 'lista' && u.contexto === '1');
     await p.locator(aud('A')).click();
     const b18 = await botones();
-    ok('ce18_cue_con_el_deck_vacio_nota', b18.A.pressed === 'true' && b18.A.nota === TXT_E.vacio && b18.B.pressed === 'false' && b18.B.nota === null, { b18 });
+    ok('ce18_cue_con_el_deck_vacio_nota', b18.A?.pressed === 'true' && b18.A?.nota === TXT_E.vacio && b18.B?.pressed === 'false' && b18.B?.nota === null, { b18 });
     await clicSiHay('.dj-cue-quitar');
   }
 
@@ -2170,9 +2172,9 @@ try {
     const TXT_R = {
       ambigua: 'Hay más de una salida llamada «Headphones». Elige cuál y pulsa «Usar».',
       ausente: `La salida de audífonos guardada «${WAVE}» no está conectada. Conéctala o elige otra.`,
-      volvioLista: `Volvió «${WAVE}». Cue listo (apagado).`,
+      volvioLista: `Volvió «${WAVE}». Audífonos listos (apagados).`,
       volvioUsar: `«${WAVE}» volvió: pulsa «Usar» para activarla.`,
-      sinAbrir: `«${WAVE}» · canales 1-2. Se abre al cargar una pista o al activar un cue.`,
+      sinAbrir: `«${WAVE}» · canales 1-2. Se abre al cargar una pista o al activar la preescucha.`,
     };
     const G = (actual, salidas = []) => JSON.stringify({ v: 1, actual, salidas });
     // Recarga /dj con lo guardado (el texto tal cual; null = sin la clave), la config del mediaDevices falso y la del
@@ -2196,7 +2198,7 @@ try {
     const u1 = await cueUi(), q1 = await cueCtx(), a1 = await ajustes(), b1 = await botones();
     ok('cr1_restaura_sin_abrir_nada', u1.salida === 'wave-0001' && u1.estado === 'lista' && u1.contexto === '0' && u1.sel === 'wave-0001' && u1.radio === '1-2' && u1.canales === '1-2'
       && u1.textoEstado === TXT_R.sinAbrir && u1.alertas === 0 && nada(q1) && a1.volumen === 0.5 && a1.desfase === 17 && a1.activo === ''
-      && ['A', 'B'].every((l) => b1[l].pressed === 'false' && b1[l].disabled === false),
+      && ['A', 'B'].every((l) => b1[l]?.pressed === 'false' && b1[l].disabled === false),
     { u1: [u1.salida, u1.estado, u1.contexto, u1.sel, u1.radio, u1.textoEstado, u1.alertas], q1, a1: [a1.volumen, a1.desfase, a1.activo], b1 });
 
     // cr2: el PRIMER «Cargar» abre la salida restaurada: UN setSinkId (al id guardado) y UN contexto de cue; el segundo
@@ -2233,7 +2235,7 @@ try {
       { u4: [u4.avisoUi, u4.estado, u4.sel], q4, igual: s4 === g4 });
 
     // cr5: guardada pero DESENCHUFADA al abrir → aviso y lo guardado idéntico; vuelve con el MISMO id → se rearma sola sin
-    // abrir (decisión 2): 'lista' sin contexto, «Volvió… Cue listo (apagado).», cues apagados; lo guardado sigue igual.
+    // abrir (decisión 2): 'lista' sin contexto, «Volvió… Audífonos listos (apagados).», cues apagados; lo guardado sigue igual.
     const g5 = G({ id: 'wave-0001', nombre: WAVE, canales: '1-2' });
     await recargarCr(g5, { permiso: 'granted', quitados: ['wave-0001'] });
     const u5a = await esperarCue((u) => u.lista === 'lista' && !!u.avisoUi) ?? await cueUi();
@@ -2244,7 +2246,7 @@ try {
     const a5 = await ajustes(), q5b = await cueCtx(), b5 = await botones(), s5b = await guardadoAhora();
     ok('cr5_ausente_avisa_conserva_y_se_rearma_al_volver', u5a.avisoUi === TXT_R.ausente && u5a.estado === 'sin-salida' && u5a.salida === '' && s5a === g5 && nada(q5a)
       && u5b.avisoUi === null && u5b.contexto === '0' && u5b.sel === 'wave-0001' && a5.volvio === TXT_R.volvioLista && nada(q5b) && a5.activo === ''
-      && ['A', 'B'].every((l) => b5[l].pressed === 'false') && s5b === g5,
+      && ['A', 'B'].every((l) => b5[l]?.pressed === 'false') && s5b === g5,
     { u5a: [u5a.avisoUi, u5a.estado], u5b: [u5b.avisoUi, u5b.contexto, u5b.sel], volvio: a5.volvio, q5a, q5b, igual: [s5a === g5, s5b === g5] });
 
     // cr5b: se desenchufa y vuelve con OTRO id y el mismo nombre crudo (único) → no se rearma: preseleccionada y «pulsa
@@ -2348,16 +2350,16 @@ try {
     await esperarCue((u) => u.lista === 'lista' && u.salida === 'wave-0001');
     await sleep(250);
     const u12 = await cueUi(), a12 = await ajustes(), b12 = await botones(), q12 = await cueCtx();
-    ok('cr12_cue_encendido_y_volumen_no_se_restauran', b12a.A.pressed === 'true' && a12a.volumen === 0.8 && typeof s12 === 'string' && !/activo|volumen/.test(s12)
-      && u12.salida === 'wave-0001' && u12.contexto === '0' && a12.activo === '' && a12.volumen === 0.5 && ['A', 'B'].every((l) => b12[l].pressed === 'false') && nada(q12),
-    { antes: [b12a.A.pressed, a12a.volumen], s12, despues: [a12.activo, a12.volumen, b12.A.pressed, b12.B.pressed], q12 });
+    ok('cr12_cue_encendido_y_volumen_no_se_restauran', b12a.A?.pressed === 'true' && a12a.volumen === 0.8 && typeof s12 === 'string' && !/activo|volumen/.test(s12)
+      && u12.salida === 'wave-0001' && u12.contexto === '0' && a12.activo === '' && a12.volumen === 0.5 && ['A', 'B'].every((l) => b12[l]?.pressed === 'false') && nada(q12),
+    { antes: [b12a.A?.pressed, a12a.volumen], s12, despues: [a12.activo, a12.volumen, b12.A?.pressed, b12.B?.pressed], q12 });
 
     // cr13 (e4b): con el Cue deshabilitado, el MOTIVO visible bajo los controles de cada deck, unido al botón con
     // aria-describedby (el elemento existe en el MISMO deck y dice lo mismo), en los tres casos: sin salida, la salida en
     // 'error', y la que falta (recién desconectada y guardada ausente al abrir), con su nombre visible. Nunca motivo y nota
     // a la vez. Con el Cue habilitado: sin motivo y sin aria-describedby (la nota de V1 sigue).
-    const TXT_M = { sin: 'Para usar Cue, elige una salida de audífonos abajo, en «Audífonos (cue)».',
-      err: 'Cue no disponible: la salida de audífonos falló. Quítala o elige otra.', aus: `Cue no disponible: conecta «${WAVE}» o elige otra salida.` };
+    const TXT_M = { sin: 'Para usar los audífonos, elige una salida abajo, en «Audífonos».',
+      err: 'Audífonos no disponibles: la salida falló. Quítala o elige otra.', aus: `Audífonos no disponibles: conecta «${WAVE}» o elige otra salida.` };
     const conMotivo = (b, txt) => ['A', 'B'].every((l) => b[l]?.disabled === true && b[l].motivo === txt && b[l].desc === txt && b[l].describedby === `dj-deck-cue-motivo-${l}` && b[l].nota === null);
     await recargarCr(null);
     await esperarCue((u) => u.lista === 'lista'); await sleep(200);
@@ -2379,7 +2381,7 @@ try {
     const b13e = await botones();
     ok('cr13_motivo_visible_con_cue_deshabilitado', conMotivo(b13a, TXT_M.sin) && conMotivo(b13b, TXT_M.err) && conMotivo(b13d, TXT_M.aus) && conMotivo(b13e, TXT_M.aus)
       && ['A', 'B'].every((l) => b13c[l]?.disabled === false && b13c[l].motivo === null && b13c[l].describedby === null && b13c[l].desc === null)
-      && b13c.A.nota === TXT_E.vacio && b13c.A.pressed === 'true' && b13d.A.pressed === 'false' && u13d.quitar && u13e.quitar && u13e.estado === 'sin-salida',
+      && b13c.A?.nota === TXT_E.vacio && b13c.A?.pressed === 'true' && b13d.A?.pressed === 'false' && u13d.quitar && u13e.quitar && u13e.estado === 'sin-salida',
     { b13a: b13a.A, b13b: b13b.A, b13c: [b13c.A, b13c.B], b13d: b13d.A, b13e: b13e.A, quitar: [u13d.quitar, u13e.quitar] });
 
     // cr14 (e4b): UN solo botón que olvida. Desconexión → su aviso sólo tiene «Cerrar» y la fila ofrece «Quitar salida»;
@@ -2481,12 +2483,12 @@ try {
     await usar('ddj-0001', '3-4');
     const u10f = await esperarCue((u) => u.estado === 'error') ?? await cueUi();
     const q10f = await cueCtx(), b10f = await botones(), a10f = await ajustes(), av10 = await avance('A'), d10 = await deck('A'), g10 = await leido();
-    ok('cs10b_con_2_canales_rechaza_34', u10p.contexto === '1' && b10p.A.pressed === 'true' && q10p.cue?.max === 2 && q10p.cue.state === 'running'
-      && u10f.estado === 'error' && u10f.avisoMotor === 'La salida «Línea (2- DDJ-400)» no tiene canales 3-4. Cue apagado; el master sigue igual.' && u10f.alertas === 1 && u10f.contexto === '0'
-      && q10f.cue?.state === 'closed' && q10f.cue.cuenta === 2 && q10f.cues === q10p.cues && a10f.activo === '' && ['A', 'B'].every((l) => b10f[l].pressed === 'false' && b10f[l].disabled)
+    ok('cs10b_con_2_canales_rechaza_34', u10p.contexto === '1' && b10p.A?.pressed === 'true' && q10p.cue?.max === 2 && q10p.cue.state === 'running'
+      && u10f.estado === 'error' && u10f.avisoMotor === 'La salida «Línea (2- DDJ-400)» no tiene canales 3-4. Audífonos apagados; el master sigue igual.' && u10f.alertas === 1 && u10f.contexto === '0'
+      && q10f.cue?.state === 'closed' && q10f.cue.cuenta === 2 && q10f.cues === q10p.cues && a10f.activo === '' && ['A', 'B'].every((l) => b10f[l]?.pressed === 'false' && b10f[l].disabled)
       && q10f.master === 'running' && q10f.sinksMaster === 0 && d10.estado === 'sonando' && av10.p1 - av10.p0 > 0.5 && Math.abs((av10.p1 - av10.p0) - av10.pared) <= TOL_S
       && JSON.stringify(await valoresUi()) === JSON.stringify(m10p) && g10?.actual?.id === 'hp-0001',
-    { u10p: [u10p.salida, u10p.estado, u10p.contexto], q10p, u10f: [u10f.estado, u10f.avisoMotor, u10f.alertas, u10f.contexto], q10f, b10f: [b10f.A.pressed, b10f.A.disabled], activo: a10f.activo, av10, deckA: d10.estado, guardado: g10?.actual });
+    { u10p: [u10p.salida, u10p.estado, u10p.contexto], q10p, u10f: [u10f.estado, u10f.avisoMotor, u10f.alertas, u10f.contexto], q10f, b10f: [b10f.A?.pressed, b10f.A?.disabled], activo: a10f.activo, av10, deckA: d10.estado, guardado: g10?.actual });
     await p.locator(sel('A', '.dj-play')).click(); await esperarDeck('A', (d) => d.estado === 'pausa', 2000);
 
     await recargarCr(null, { permiso: 'granted' }, null);   // sin bloqueo y sin nada guardado
