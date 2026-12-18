@@ -74,10 +74,10 @@
 .dj-play { min-width: 76px; }
 .dj-deck-estado { margin-left: auto; color: var(--dj-text-muted, #888888); font-size: 13px; }
 .dj-deck-registro { margin: 0; color: var(--dj-text-muted, #888888); font-size: 12px; font-variant-numeric: tabular-nums; }
-/* Sub-paso e3b: el boton "Cue" de cada deck. Activo = la identidad del deck (la letra A/B): fondo accent-dim,
-   borde y texto accent. Inactivo, el .dj-btn de siempre; deshabilitado, su opacity. La nota del limite de V1
-   va con el gris del registro. Sin colores nuevos ni animacion. */
-.dj-cue-btn[aria-pressed="true"] { background: var(--dj-accent-dim, #7c3aed33); border-color: var(--dj-accent, #a78bfa); color: var(--dj-accent, #a78bfa); }
+/* Sub-paso e3b: el boton de AUDIFONOS de cada lado (desde 3a-1, bajo su tira en la Mezcla). Activo = la identidad del
+   deck (la letra A/B): fondo accent-dim, borde y texto accent. Inactivo, el .dj-btn de siempre; deshabilitado, su
+   opacity. La nota del limite de V1 va con el gris del registro. Sin colores nuevos ni animacion. */
+.dj-audifonos[aria-pressed="true"] { background: var(--dj-accent-dim, #7c3aed33); border-color: var(--dj-accent, #a78bfa); color: var(--dj-accent, #a78bfa); }
 .dj-deck-cue-nota, .dj-deck-cue-motivo { margin: 0; color: var(--dj-text-muted, #888888); font-size: 12px; }
 .dj-deck-aviso, .dj-cue-aviso {
   padding: 10px 12px;
@@ -121,8 +121,16 @@
   grid-template-areas: "ta va xf vb tb";
 }
 .dj-mezcla-controles[data-fila="tres"] { grid-template-areas: "ta ta ta ta ta ta" "tb tb tb tb tb tb" "va va xf xf vb vb"; }
-.dj-mezcla-controles > .dj-tira-a { grid-area: ta; }
-.dj-mezcla-controles > .dj-tira-b { grid-area: tb; }
+.dj-mezcla-controles > .dj-canal-a { grid-area: ta; }
+.dj-mezcla-controles > .dj-canal-b { grid-area: tb; }
+/* 3a-1: el canal = la tira y, debajo, el boton de audifonos con su nota o su motivo, centrados. La nota y el motivo no
+   aportan ancho propio (width 0 y min-width 100%): en la fila unica la columna del canal es "auto" y un texto largo la
+   ensancharia a costa de los faders; asi se parten dentro del ancho de la tira. */
+.dj-canal { display: flex; flex-direction: column; align-items: center; gap: 8px; min-width: 0; }
+/* El canal es mas alto que un fader: en la fila unica los faders (Volumen A, Crossfader, Volumen B) se estirarian a su
+   alto. Arriba, alineados con los nombres de las perillas. */
+.dj-mezcla-controles > .dj-control { align-self: start; }
+.dj-canal > .dj-deck-cue-nota, .dj-canal > .dj-deck-cue-motivo { align-self: stretch; width: 0; min-width: 100%; text-align: center; }
 .dj-mezcla-controles > .dj-vol-a { grid-area: va; }
 .dj-mezcla-controles > .dj-crossfader { grid-area: xf; }
 .dj-mezcla-controles > .dj-vol-b { grid-area: vb; }
@@ -215,11 +223,12 @@
 .dj-biblioteca-nota { color: var(--dj-text-muted, #888888); font-size: 14px; }
 .dj-lista-scroll {
   margin-top: 10px;
-  /* 815: medido con dj-func (cs12) a 1280 px de ancho, con los decks cargados (con su registro), "Mezcla" (desde
-     1a T4b con las dos tiras de perillas, en una fila a ese ancho) y "Audifonos (cue)" con una salida lista, el aviso
-     de 3-4 y la fila de volumen y desfase (e3b): es lo que ocupa la pagina fuera de la lista. Era 807 con el slider
-     "Filtro" unico. Sin las notas de cue de los decks. */
-  height: max(240px, calc(100vh - 815px));
+  /* 859: medido con dj-func (cs12) a 1280 px de ancho, con los decks cargados (con su registro), "Mezcla" (desde
+     1a T4b con las dos tiras de perillas, en una fila a ese ancho; desde 3a-1 con el boton de audifonos bajo cada
+     tira, +44) y "Audifonos (cue)" con una salida lista, el aviso de 3-4 y la fila de volumen y desfase (e3b): es lo
+     que ocupa la pagina fuera de la lista. Era 807 con el slider "Filtro" unico y 815 antes de 3a-1. Sin las notas de
+     cue. */
+  height: max(240px, calc(100vh - 859px));
   overflow-y: auto;
   border: 1px solid var(--dj-border, #2c2c2c);
   border-radius: 10px;

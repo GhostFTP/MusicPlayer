@@ -664,6 +664,7 @@ try {
   if (normales.length < 3 || !larga || !hires || !pesada) throw new Error(`faltan pistas de prueba: normales=${normales.length} larga=${!!larga} hires=${!!hires} pesada=${!!pesada}`);
   const [n1, n2, n3] = normales;
   const sel = (lado, s) => `.dj-deck[data-lado="${lado}"] ${s}`;
+  const aud = (lado) => `.dj-mezcla .dj-audifonos[data-lado="${lado}"]`;   // 3a-1: el botón de audífonos, bajo su tira
   const deck = (lado) => p.evaluate(({ lado }) => {
     const d = document.querySelector(`.dj-deck[data-lado="${lado}"]`);
     if (!d) return null;
@@ -1616,18 +1617,44 @@ try {
     && q10a.sinks.length === q10.sinks.length && q10b.sinks.length === q10.sinks.length && q10a.cues === q10.cues && q10b.cues === q10.cues,
   { q10, q10a, q10b, u10a: u10a.textoEstado, u10b: u10b.textoEstado });
   REG.alto_en_sesion = await medirAlto();
-  // cs12: el alto de la biblioteca (djrev/dj.css desde 0a C4, .dj-lista-scroll = calc(100vh − 815px), medido en este mismo estado:
+  // cs12: el alto de la biblioteca (djrev/dj.css desde 0a C4, .dj-lista-scroll = calc(100vh − 859px), medido en este mismo estado:
   // decks cargados con su registro, «Mezcla» y «Audífonos (cue)» con una salida lista, el aviso de 3-4 y, desde e3b,
   // la fila de volumen y desfase; 1a T4b: la Mezcla con las dos tiras de perillas, en una fila a 1280, y X medido = 815, era
-  // 807). A 1280×1080 la lista mide 1080 − 815 = 265 px, la página no scrollea por fuera y debajo de la lista sólo
+  // 807; 3a-1: el botón de audífonos bajo cada tira, X medido = 859). Desde 3a-1 se mide a 1280×1200 y no a 1080: a 1080
+  // la lista pediría 1080 − 859 = 221 px y manda su mínimo de 240 (D13: la página scrollea hasta 3b), así que ahí el caso
+  // no podría afirmar las dos cosas. A 1280×1200 la lista mide 1200 − 859 = 341 px, la página no scrollea por fuera y
+  // debajo de la lista sólo
   // quedan los paddings de abajo (el hueco a 800 px de alto, donde la lista está en su mínimo y la página
   // desborda, es el mismo: lo que hay debajo de la lista no depende del alto).
-  await p.setViewportSize({ width: 1280, height: 1080 }); await sleep(300);
+  await p.setViewportSize({ width: 1280, height: 1200 }); await sleep(300);
   const alto12 = await medirAlto();
   await p.setViewportSize({ width: 1280, height: 800 }); await sleep(300);
   const pie = REG.alto_en_sesion ? REG.alto_en_sesion.scrollH - (REG.alto_en_sesion.clientH - REG.alto_en_sesion.hueco) : null;   // lo que hay debajo de la lista, a 800
-  ok('cs12_biblioteca_llena_el_alto_sin_scroll_exterior', !!alto12 && alto12.lista === 1080 - 815 && alto12.scrollH <= alto12.clientH && pie !== null && Math.abs(alto12.hueco - pie) <= 1,
+  ok('cs12_biblioteca_llena_el_alto_sin_scroll_exterior', !!alto12 && alto12.lista === 1200 - 859 && alto12.scrollH <= alto12.clientH && pie !== null && Math.abs(alto12.hueco - pie) <= 1,
     { alto12, pie });
+
+  // cs12b (rebanada 1, 3a-1): en la fila ÚNICA de la Mezcla (1280×800, data-fila="una") Volumen A, Crossfader y Volumen B
+  // conservan su alto PROPIO y no se estiran al del canal (la tira + el botón de audífonos + su nota), que desde 3a-1 es
+  // más alto que ellos: lo asegura `.dj-mezcla-controles > .dj-control { align-self: start }` (dj.css). El alto propio se
+  // mide en vivo, forzando align-self: start inline un instante y devolviendo el style como estaba (±1 px). Ancla de
+  // piso-4: el Crossfader medía 53 en dos filas (1024×768), donde es el más alto de su fila y no se estira; piso-4 no
+  // tiene el alto propio de Volumen A/B (salían estirados: 61 en una fila, 53 en dos).
+  const faders12 = await p.evaluate(() => {
+    const g = document.querySelector('.dj-mezcla-controles');
+    const cs = ['.dj-vol-a', '.dj-crossfader', '.dj-vol-b'].map((s) => g?.querySelector(':scope > ' + s) ?? null);
+    const canal = g?.querySelector(':scope > .dj-canal-a') ?? null;
+    if (!g || !canal || cs.some((c) => !c)) return null;
+    const alto = (e) => Math.round(e.getBoundingClientRect().height * 100) / 100;
+    const real = cs.map(alto);
+    const antes = cs.map((c) => c.getAttribute('style'));
+    cs.forEach((c) => { c.style.alignSelf = 'start'; });
+    const propio = cs.map(alto);
+    cs.forEach((c, i) => { if (antes[i] === null) c.removeAttribute('style'); else c.setAttribute('style', antes[i]); });
+    return { fila: g.dataset.fila ?? null, real, propio, canal: alto(canal) };
+  });
+  ok('cs12b_mezcla_una_fila_faders_con_su_alto', !!faders12 && faders12.fila === 'una'
+    && faders12.real.every((h, i) => Math.abs(h - faders12.propio[i]) <= 1) && Math.abs(faders12.real[1] - 53) <= 1
+    && faders12.real.every((h) => h < faders12.canal - 1), { faders12 });
 
   // cs6: con el foco en el selector, M, F, flechas y Espacio (y elegir otra opción) NO cambian la salida del
   // motor ni disparan atajos (ni play del reproductor normal ni pantalla completa); en los botones de opción,
@@ -1713,13 +1740,18 @@ try {
     pista: 'Parece una mezcladora DJ: sus audífonos suelen ir por los canales 3-4.',
     noEncontro2: 'No se encontró la salida «Headphones (2)». Cue apagado; el master sigue igual.',
   };
+  // 3a-1: el botón de audífonos de cada lado vive bajo su tira (.dj-canal-a / -b de la Mezcla), con su nota o su motivo
+  // debajo; data-cue sigue en el deck. Red: si hay más de un .dj-audifonos de ese lado en la página, o alguno dentro de
+  // un deck, el lado sale null (y todo caso que lo lea cae).
   const botones = () => p.evaluate(() => Object.fromEntries(['A', 'B'].map((l) => {
     const d = document.querySelector(`.dj-deck[data-lado="${l}"]`);
-    const b = d?.querySelector('.dj-cue-btn');
-    return [l, b ? { pressed: b.getAttribute('aria-pressed'), disabled: b.disabled, title: b.title, cue: d.dataset.cue,
-      nota: d.querySelector('.dj-deck-cue-nota')?.textContent ?? null, foco: document.activeElement === b,
-      motivo: d.querySelector('.dj-deck-cue-motivo')?.textContent ?? null, describedby: b.getAttribute('aria-describedby'),
-      desc: b.getAttribute('aria-describedby') ? (d.querySelector('#' + CSS.escape(b.getAttribute('aria-describedby')))?.textContent ?? '(sin elemento)') : null } : null];
+    const c = document.querySelector(`.dj-mezcla .dj-canal-${l.toLowerCase()}`);
+    const todos = document.querySelectorAll(`.dj-audifonos[data-lado="${l}"]`);
+    const b = todos.length === 1 && !document.querySelector('.dj-deck .dj-audifonos, .dj-deck .dj-cue-btn') ? c?.querySelector(`.dj-audifonos[data-lado="${l}"]`) : null;
+    return [l, b && d ? { pressed: b.getAttribute('aria-pressed'), disabled: b.disabled, title: b.title, cue: d.dataset.cue,
+      nota: c.querySelector('.dj-deck-cue-nota')?.textContent ?? null, foco: document.activeElement === b,
+      motivo: c.querySelector('.dj-deck-cue-motivo')?.textContent ?? null, describedby: b.getAttribute('aria-describedby'),
+      desc: b.getAttribute('aria-describedby') ? (c.querySelector('#' + CSS.escape(b.getAttribute('aria-describedby')))?.textContent ?? '(sin elemento)') : null } : null];
   })));
   const ajustes = () => p.evaluate(() => {
     const s = document.querySelector('.dj-cue');
@@ -1772,7 +1804,7 @@ try {
     // ce2: Cue A con A en pausa → activo (aria-pressed, data-cue, la línea de estado), la nota de V1 y NINGUNA fuente de
     // cue (en pausa no hay); el foco queda en el botón (sin blur).
     const s2 = await fuentesCue();
-    await p.locator(sel('A', '.dj-cue-btn')).click();
+    await p.locator(aud('A')).click();
     const b2 = await botones(), a2 = await ajustes(), u2 = await cueUi(), s2b = await fuentesCue();
     ok('ce2_cue_a_en_pausa_con_nota_y_sin_fuente', b2.A.pressed === 'true' && b2.A.cue === '1' && b2.A.nota === TXT_E.pausa && b2.A.foco && b2.B.pressed === 'false' && b2.B.nota === null
       && a2.activo === 'A' && u2.textoEstado === 'Listo: «Headphones (Elgato Wave:XLR)» · canales 1-2 · cue A.' && s2b.n === s2.n, { b2, activo: a2.activo, estado: u2.textoEstado, s2: s2.n, s2b: s2b.n });
@@ -1800,7 +1832,7 @@ try {
       while ((m.currentTime < t0 + 0.3 || g.c.currentTime < c0 + 0.3) && performance.now() - w0 < 3000) await new Promise((res) => setTimeout(res, 20));
       return { master: r.leer(), cue: r.leerCue() };
     });
-    await p.locator(sel('B', '.dj-cue-btn')).click();
+    await p.locator(aud('B')).click();
     await p.locator(sel('B', '.dj-play')).click(); await esperarDeck('B', (d) => d.estado === 'sonando', 2000);
     await p.locator(sel('A', '.dj-play')).click(); await esperarDeck('A', (d) => d.estado === 'pausa', 2000);
     await p.locator(sel('A', '.dj-play')).click(); await esperarDeck('A', (d) => d.estado === 'sonando', 2000);
@@ -1837,7 +1869,7 @@ try {
     REG.pc_al_centro = { master: difCanal(lCentro.master, esperadoCanal({})), cue: difCanal(lCentro.cue, esperadoCanal({})) };
     // Vuelta al estado de ce3: B en pausa y sin cue (ce4 lo prende), A sonando con su cue.
     await p.locator(sel('B', '.dj-play')).click(); await esperarDeck('B', (d) => d.estado === 'pausa', 2000);
-    await p.locator(sel('B', '.dj-cue-btn')).click();
+    await p.locator(aud('B')).click();
     await p.evaluate(() => document.activeElement?.blur());
 
     const FRc = Array.from({ length: 31 }, (_, i) => 20 * Math.pow(1000, i / 30));
@@ -1867,7 +1899,7 @@ try {
 
     // ce4: los dos cues a la vez: «cue A y B»; Cue B en pausa no crea fuente; play en B, una.
     const s4 = await fuentesCue();
-    await p.locator(sel('B', '.dj-cue-btn')).click();
+    await p.locator(aud('B')).click();
     const b4 = await botones(), a4 = await ajustes(), u4 = await cueUi(), s4b = await fuentesCue();
     await p.locator(sel('B', '.dj-play')).click(); await esperarDeck('B', (d) => d.estado === 'sonando', 2000); await sleep(150);
     const s4c = await fuentesCue();
@@ -1959,7 +1991,7 @@ try {
     // tampoco hacen nada; Enter SÍ (dos veces: vuelve). M y F sobre volumen y desfase: tapadas (ni mix ni pantalla
     // completa), sin cambiar valores. Registro: Espacio sobre Play de A (el mismo filtro).
     const e10a = await estado(), a10a = await ajustes(), b10a = await botones();
-    await p.locator(sel('A', '.dj-cue-btn')).focus();
+    await p.locator(aud('A')).focus();
     await p.keyboard.press('Space'); await sleep(150);
     const b10b = await botones();
     for (const k of ['ArrowRight', 'ArrowLeft', 'KeyM', 'KeyF']) { await p.keyboard.press(k); await sleep(120); }
@@ -1999,7 +2031,7 @@ try {
     // con la salida en 'lista' SIN contexto (ni setSinkId ni contexto de cue nuevos) y los cues apagados (Cue habilitado).
     await usar('wave-0001', '1-2');
     await esperarCue((u) => u.salida === 'wave-0001' && u.estado === 'lista' && u.contexto === '1');
-    await p.locator(sel('A', '.dj-cue-btn')).click();
+    await p.locator(aud('A')).click();
     await p.evaluate(() => window.__fd.quitar('wave-0001'));
     const u14a = await esperarCue((u) => u.estado === 'sin-salida' && !!u.avisoUi) ?? await cueUi();
     const b14a = await botones(), q14 = await cueCtx();
@@ -2062,7 +2094,7 @@ try {
     // de .main-content, .main-content no scrollea en horizontal y los controles de cada deck no salen de su tarjeta.
     await usar('wave-0001', '1-2');
     await esperarCue((u) => u.salida === 'wave-0001' && u.estado === 'lista' && u.contexto === '1');
-    for (const l of ['A', 'B']) if ((await botones())[l].pressed !== 'true') await p.locator(sel(l, '.dj-cue-btn')).click();
+    for (const l of ['A', 'B']) if ((await botones())[l].pressed !== 'true') await p.locator(aud(l)).click();
     if ((await deck('A')).estado === 'sonando') { await p.locator(sel('A', '.dj-play')).click(); await esperarDeck('A', (d) => d.estado === 'pausa', 2000); }
     const medirAncho = () => p.evaluate(() => {
       const sc = document.querySelector('.main-content'), pg = document.querySelector('.dj-page');
@@ -2108,7 +2140,7 @@ try {
     await esperarCue((u) => u.lista === 'lista');
     await usar('wave-0001', '1-2');
     await esperarCue((u) => u.salida === 'wave-0001' && u.estado === 'lista' && u.contexto === '1');
-    await p.locator(sel('A', '.dj-cue-btn')).click();
+    await p.locator(aud('A')).click();
     const b18 = await botones();
     ok('ce18_cue_con_el_deck_vacio_nota', b18.A.pressed === 'true' && b18.A.nota === TXT_E.vacio && b18.B.pressed === 'false' && b18.B.nota === null, { b18 });
     await clicSiHay('.dj-cue-quitar');
@@ -2308,7 +2340,7 @@ try {
     // apagados y el volumen en 0,50; en lo guardado no aparecen.
     await usar('wave-0001', '1-2');
     await esperarCue((u) => u.salida === 'wave-0001' && u.contexto === '1');
-    await p.locator(sel('A', '.dj-cue-btn')).click();
+    await p.locator(aud('A')).click();
     await moverCue('.dj-cue-vol input', 0.8);
     await esperar(async () => ((await ajustes()).volumen === 0.8 ? true : null), 1500);
     const a12a = await ajustes(), b12a = await botones(), s12 = await guardadoAhora();
@@ -2334,7 +2366,7 @@ try {
     const b13b = await botones();
     await clicSiHay('.dj-cue-quitar'); await esperarCue((u) => u.estado === 'sin-salida');
     await usar('wave-0001', '1-2'); await esperarCue((u) => u.salida === 'wave-0001' && u.estado === 'lista' && u.contexto === '1');
-    await p.locator(sel('A', '.dj-cue-btn')).click();
+    await p.locator(aud('A')).click();
     const b13c = await botones();
     await p.evaluate(() => window.__fd.quitar('wave-0001'));
     const u13d = await esperarCue((u) => u.estado === 'sin-salida' && !!u.avisoUi) ?? await cueUi();
@@ -2406,7 +2438,7 @@ try {
     { desfases: [a15a.desfase, a15b.desfase, a15c.desfase], textos: [a15b.desTxt, a15c.desTxt], s15 });
     await cargarEn('A', n1); await esperarDeck('A', (d) => d.estado === 'pausa');
     await p.locator(sel('A', '.dj-play')).click(); await esperarDeck('A', (d) => d.estado === 'sonando', 2000);
-    await p.locator(sel('A', '.dj-cue-btn')).click();
+    await p.locator(aud('A')).click();
     await esperar(async () => ((await fuentesCue()).n >= 1 ? true : null), 2000);
     await sleep(300);
     const f15a = await fuentesCue(), q15a = await cueCtx();
@@ -2443,7 +2475,7 @@ try {
     await usar('hp-0001', '1-2');
     const u10p = await esperarCue((u) => u.salida === 'hp-0001' && u.estado === 'lista' && u.contexto === '1') ?? await cueUi();
     await p.locator(sel('A', '.dj-play')).click(); await esperarDeck('A', (d) => d.estado === 'sonando', 2000);
-    await p.locator(sel('A', '.dj-cue-btn')).click();
+    await p.locator(aud('A')).click();
     await esperar(async () => ((await fuentesCue()).n >= 1 ? true : null), 2000);
     const b10p = await botones(), q10p = await cueCtx(), m10p = await valoresUi();
     await usar('ddj-0001', '3-4');

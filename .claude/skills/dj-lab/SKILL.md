@@ -37,7 +37,7 @@ con hardware y prototipos: `sonorarev-dj-audio`. Esta skill no las repite.
   mostrar; `almacen` (`leer`/`escribir`/`borrar` con claves LÓGICAS, `'cue'`…; el proveedor elige el nombre real); y
   `anfitrion`, opcional (`alActivar`, `alDesactivar`, `insignia`; `portada` reservada). La consola no le cree:
   envuelve el almacén con `almacenSeguro` (`proveedor.js:52`) y los ganchos con `llamarGancho` (`proveedor.js:70`).
-  Con `ocupado` no monta nada, y no hay AudioContext (`ConsolaDj.jsx:415`).
+  Con `ocupado` no monta nada, y no hay AudioContext (`ConsolaDj.jsx:432`).
 - **La guarda** (`.claude/tools/snap/perf/frontera-djrev.mjs`; la corre dj-unit; falla cerrada). Lee cada archivo con
   el esbuild del worktree, sin comentarios (`frontera-djrev.mjs:76`; la misma dependencia que trae vite, ninguna nueva).
   Extrae cada `import`, `export … from`, `import()` y `new URL(…, import.meta.url)`. Da FALLA si:
@@ -87,7 +87,7 @@ con hardware y prototipos: `sonorarev-dj-audio`. Esta skill no las repite.
   - Lo construye `construir.mjs`, con el vite y el plugin de React del worktree, hacia `djrev-arnes/salida/`
     (`construir.mjs:22`). Esa carpeta la ignora el `.gitignore` de la carpeta. Nunca escribe en `music-client/dist`,
     que es lo que sirve el 4310.
-  - dj-func lo sirve con `ctx.route` desde un origen falso, sin abrir puertos (`dj-func.mjs:2529`). Lo que no sea de
+  - dj-func lo sirve con `ctx.route` desde un origen falso, sin abrir puertos (`dj-func.mjs:2561`). Lo que no sea de
     ese origen se aborta y se anota.
   - **Base propia (0a C6):** `djrev-arnes/index.html` trae lo mínimo que DJRev hereda del anfitrión: el reset `*`,
     `font-family` y `color-scheme: dark`, fondo y color del body, la fuente heredada de los controles, el slider con la
@@ -99,8 +99,8 @@ con hardware y prototipos: `sonorarev-dj-audio`. Esta skill no las repite.
     - `ar1`: carga por `proveedor.bajar` y suena.
     - `ar2`: ninguna petición ni WebSocket sale del origen falso.
     - `ar3`: el bundle no trae nada de SonoraRev: ningún módulo de `src/` fuera de `djrev/`, ni `sonorarev`, `/api/`,
-      `/stream/`, `Bearer` o `djCue` (`dj-func.mjs:2613`).
-    - `ar4` (`dj-func.mjs:2615`, caso `dj-func.mjs:2662`): con las dos pistas cargadas, a 1280 px los dos decks en la
+      `/stream/`, `Bearer` o `djCue` (`dj-func.mjs:2645`).
+    - `ar4` (`dj-func.mjs:2647`, caso `dj-func.mjs:2694`): con las dos pistas cargadas, a 1280 px los dos decks en la
       misma fila, sin scroll horizontal (documento y `.dj-page`), ningún elemento fuera de `.dj-page`, fondo del deck =
       respaldo de `--dj-surface` y texto del botón play = respaldo de `--dj-text`; a 1024 px otra vez el layout.
       **No depende de la base:** sin el reset o sin `color-scheme` sigue pasando (G4/G5).
@@ -112,7 +112,7 @@ con hardware y prototipos: `sonorarev-dj-audio`. Esta skill no las repite.
 | `music-client/src/dj/DjPage.jsx` | La página `/dj` de SonoraRev: convivencia con el reproductor normal y la radio, teclas tapadas; monta `<ConsolaDjRev>` (importado de `djrev/index.js`) con su proveedor (la pausa son sus ganchos `alActivar`/`alDesactivar`; la radio es `ocupado`). |
 | `music-client/src/dj/proveedorSonoraRev.js` | (0c2) SonoraRev como proveedor de DJRev: `bajar` (el fetch a `/stream` con Bearer, `clasificarRespuesta` y `leerCuerpo`, salidos de `carga.js` tal cual), `/api/tracks` → `PistaDj` (clave `id:` + id: el listado no trae `audio_md5`), el almacén (`cue` → `djCue`, lo demás → `djrev:sonorarev:<k>`; desde 0c3, sobre su propia copia `crearAlmacenLocal`). Puro y sin imports de `djrev/`: lo prueba dj-unit. |
 | `music-client/src/djrev/index.js` · `proveedor.js` | (0c2) La API pública (`ConsolaDjRev` y los ayudantes del contrato: la única puerta del anfitrión) y el contrato del proveedor (`validarProveedor`, `almacenSeguro`, `llamarGancho`; puro). |
-| `music-client/src/djrev/ConsolaDj.jsx` | (0c2) `ConsolaDj` (crea el motor, `cargar`, `alternarCue`), `Deck` (botón Cue y su motivo), `MezclaDj`. Salió de DjPage tal cual. Desde 1a T4b, `MezclaDj` = tira A, Volumen A, Crossfader, Volumen B, tira B (`TiraDj`: 5 perillas por canal, cada una a SU setter, `ConsolaDj.jsx:319`); el slider «Filtro» único ya no está; desde 1a T5 tampoco el MIDI llama `fijarFiltro`, y desde 1a T6 el motor ya no lo tiene. Una, dos o tres filas según el ancho PROPIO de la Mezcla (`data-fila`, escrito sobre el nodo por un `ResizeObserver`; umbrales `ConsolaDj.jsx:329` y `ConsolaDj.jsx:332`). Al final, `ConsolaDjRev`: valida el proveedor, no monta nada con `ocupado` y llama los ganchos del anfitrión. |
+| `music-client/src/djrev/ConsolaDj.jsx` | (0c2) `ConsolaDj` (crea el motor, `cargar`, `alternarCue`), `Deck`, `MezclaDj`; desde la rebanada 1, 3a-1, `CanalDj` (la tira de un lado y, debajo, su botón «Audífonos A» / «Audífonos B» con la nota o el motivo). Salió de DjPage tal cual. Desde 1a T4b, `MezclaDj` = tira A, Volumen A, Crossfader, Volumen B, tira B (`TiraDj`: 5 perillas por canal, cada una a SU setter, `ConsolaDj.jsx:308`); el slider «Filtro» único ya no está; desde 1a T5 tampoco el MIDI llama `fijarFiltro`, y desde 1a T6 el motor ya no lo tiene. Una, dos o tres filas según el ancho PROPIO de la Mezcla (`data-fila`, escrito sobre el nodo por un `ResizeObserver`; umbrales `ConsolaDj.jsx:318` y `ConsolaDj.jsx:321`). Al final, `ConsolaDjRev`: valida el proveedor, no monta nada con `ocupado` y llama los ganchos del anfitrión. |
 | `music-client/src/djrev/BibliotecaDj.jsx` · `formato.js` · `util/*.js` | (0c2) La Biblioteca de la consola; `mmss`/`khz` (y `num` desde 1a T4a; `ControlDj.jsx` lo reexporta); COPIAS de `useListFilter`, `useWindowedRows` y `foldForSearch` (djrev/ no importa nada de SonoraRev). |
 | `music-client/src/components/DjDiferido.jsx` | (p0) Fuera de `src/dj/` a propósito: carga DjPage con `lazy` (su chunk se pide al abrir `/dj` por primera vez), «Cargando el Modo DJ…» a los 300 ms, `ErrorDj` si el chunk no llega (aviso + «Recargar», y `PausaSinDj` pausa lo que sonaba, salvo con radio) y la lectura de `?diag=1`, que pasa a DjPage como prop `diag`. No importa NADA de `src/dj/` ni de `src/djrev/`: lo metería en la entrada. |
 | `music-client/src/djrev/CueDj.jsx` | «Audífonos (cue)»: lista de salidas, «Usar»/«Quitar salida», avisos, la salida que falta y vuelve, volumen y desfase, recordar en el almacén del proveedor. |
@@ -145,8 +145,8 @@ con hardware y prototipos: `sonorarev-dj-audio`. Esta skill no las repite.
    master), `fijarSalidaCue(…, { abrir: true })` (`motor.js:628`), `fijarCue` (`motor.js:673`) y `abrirSalidaCue`
    (`motor.js:666`). Sólo se llaman desde clics:
    - `asegurarContexto` y `abrirSalidaCue` en `cargar` (`ConsolaDj.jsx:111`, `ConsolaDj.jsx:115`), que llaman los botones
-     «A»/«B» y «Cargar igual» (`BibliotecaDj.jsx:47`, `BibliotecaDj.jsx:48`, `ConsolaDj.jsx:291`);
-   - `fijarCue` en `alternarCue` (`ConsolaDj.jsx:145`), desde el botón Cue (`ConsolaDj.jsx:268`);
+     «A»/«B» y «Cargar igual» (`BibliotecaDj.jsx:47`, `BibliotecaDj.jsx:48`, `ConsolaDj.jsx:280`);
+   - `fijarCue` en `alternarCue` (`ConsolaDj.jsx:145`), desde el botón «Audífonos A» / «Audífonos B» de la Mezcla (`ConsolaDj.jsx:351`);
    - `abrir: true` en `aplicar` (`CueDj.jsx:248`), que sólo llaman `usar` y `usarIgual` (`CueDj.jsx:262`,
      `CueDj.jsx:270`), desde «Usar» y «Usarla igual» (`CueDj.jsx:356`, `CueDj.jsx:394`).
    - Restaurar al montar y rearmar la que vuelve llaman `fijarSalidaCue` SIN `abrir` (`CueDj.jsx:222`,
@@ -172,7 +172,7 @@ con hardware y prototipos: `sonorarev-dj-audio`. Esta skill no las repite.
    `rampaCanal` (`motor.js:261`) lleva el master si está vivo y el cue si tiene nodos, encendido o apagado, con la tasa
    y el reloj de cada uno (`motor.js:268`). planCue, K y el desfase no se compensan: el retardo del aislador (~2,2 ms a
    60 Hz, render) es el mismo en los dos caminos. Lo prueban `motor_cue_canal_topologia` (`dj-unit.mjs:911`), la tasa
-   propia (`dj-unit.mjs:965`) y la respuesta analítica del cue igual a la del master (`dj-func.mjs:1865`).
+   propia (`dj-unit.mjs:965`) y la respuesta analítica del cue igual a la del master (`dj-func.mjs:1897`).
 
 ## 2. Canales
 
@@ -194,9 +194,9 @@ el 2026-11-14, 2 el 2026-12-01) y con menos de 4 el motor rechaza '3-4': dj-func
 Desde m0 las suites de navegador lo FINGEN sólo en los contextos de CUE (los creados con `sinkId`): 4 por defecto
 (`dj-falsos.mjs:59`), u otro número con `{ canales: n }` en `__fdCfg`; `channelCount` acepta hasta ese número y, si
 no, lanza `IndexSizeError` como el nativo (`dj-falsos.mjs:75`). El master no se toca. El falso está DOS veces y se
-cambian juntas: `simularCanales` al final de dj-func (`dj-func.mjs:2686`, instalado en `dj-func.mjs:300`) y su copia
+cambian juntas: `simularCanales` al final de dj-func (`dj-func.mjs:2718`, instalado en `dj-func.mjs:300`) y su copia
 `instalarCanales` para la matriz (`dj-falsos.mjs:56`–`57`). El fallo `'sin-canales-3-4'` en la página lo cubre
-`cs10b_con_2_canales_rechaza_34` (`dj-func.mjs:2452`): con 2 canales y el Cue A sonando por 1-2, «Usar» con 3-4 da el
+`cs10b_con_2_canales_rechaza_34` (`dj-func.mjs:2484`): con 2 canales y el Cue A sonando por 1-2, «Usar» con 3-4 da el
 aviso exacto, cierra el contexto de cue, apaga y deshabilita los Cue, deja el master intacto y no pisa lo guardado.
 cs4, cs10 y cs12 ya no dependen de la tarjeta. **No prueba** el `maxChannelCount` real de ninguna salida: eso sigue
 siendo de Edge con la DDJ-400.
@@ -238,12 +238,13 @@ siendo de Edge con la DDJ-400.
    `'rearmar'` (`cue.js:522`; página `CueDj.jsx:156`, `CueDj.jsx:160`, aviso «Cue listo (apagado)»
    `CueDj.jsx:161`). Con '1-2' y ahora del master → la confirmación.
 3. **Con OTRO id y el mismo nombre crudo** se preselecciona y se pide «Usar» (`CueDj.jsx:167`).
-4. **El botón Cue de cada deck** se habilita sólo con el cue en `'abriendo'` o `'lista'` (`estadoBotonCue`,
-   `cue.js:278`, `cue.js:279`). Deshabilitado, su motivo se ve en una línea bajo los controles del deck
-   (`ConsolaDj.jsx:274`, unida al botón con `aria-describedby`, `ConsolaDj.jsx:266`). El motivo lo decide
-   `estadoBotonCue(cueEstado, cueFalta)` (`ConsolaDj.jsx:228`), en este orden:
+4. **El botón de audífonos de cada lado** («Audífonos A» / «Audífonos B»; desde la rebanada 1, 3a-1 vive bajo la tira de su
+   canal en la Mezcla, ya no en el deck, que conserva `data-cue`) se habilita sólo con el cue en `'abriendo'` o `'lista'` (`estadoBotonCue`,
+   `cue.js:278`, `cue.js:279`). Deshabilitado, su motivo se ve en una línea bajo ese botón
+   (`ConsolaDj.jsx:355`, unida al botón con `aria-describedby`, `ConsolaDj.jsx:349`). El motivo lo decide
+   `estadoBotonCue(cueEstado, cueFalta)` (`ConsolaDj.jsx:342`), en este orden:
    - **Con la que falta** (la guardada ausente al abrir o la recién desconectada: CueDj sube su nombre visible con
-     `alFaltar`, `CueDj.jsx:108`, y la página se lo pasa a cada deck como `cueFalta`, `ConsolaDj.jsx:177`):
+     `alFaltar`, `CueDj.jsx:108`, y la página se lo pasa a la Mezcla como `cueFalta`, `ConsolaDj.jsx:181`, que lo reparte a cada canal):
      `Cue no disponible: conecta «X» o elige otra salida.`, con X = ese nombre (`motivoCueAusente`, `cue.js:277`).
      Gana sobre `'error'` y sobre sin salida (`cue.js:280`). **Éste es el motivo que la regla exige:** con la que
      falta, mostrar cualquiera de los otros dos no la cumple.
@@ -257,7 +258,7 @@ siendo de Edge con la DDJ-400.
 1. **Espacio, ←, →, M y F se tapan** con un `keydown` en fase de CAPTURA (`DjPage.jsx:65`, `DjPage.jsx:128`,
    `DjPage.jsx:130`): los atajos globales miran `e.defaultPrevented` y se callan.
 2. **Espacio sobre un botón NO lo activa, a propósito; Enter sí** (`DjPage.jsx:56`; Enter no está en el conjunto,
-   `DjPage.jsx:65`). Lo fija dj-func ce10 (`dj-func.mjs:1958`, `dj-func.mjs:1959`). Decisión de diseño: no se cambia.
+   `DjPage.jsx:65`). Lo fija dj-func ce10 (`dj-func.mjs:1990`, `dj-func.mjs:1991`). Decisión de diseño: no se cambia.
 3. **Sobre un `<input type="range">` pasan Espacio y flechas** (son del control); M y F se siguen tapando
    (`DjPage.jsx:67`, `DjPage.jsx:123`, `DjPage.jsx:124`). En campos de texto y `select` no se tapa nada
    (`DjPage.jsx:125`); con Ctrl, Alt o Meta tampoco (`DjPage.jsx:121`).
@@ -265,10 +266,10 @@ siendo de Edge con la DDJ-400.
 5. **Las perillas (1a T4b) no son un `<input type="range">`**: son un `div` con `role="slider"`, así que la captura les tapa
    Espacio, ← y → como a cualquier otro elemento; su `onKeyDown` las sigue leyendo (`preventDefault` no corta la
    propagación). Espacio y Enter no las mueven (Espacio lleva `preventDefault`, `PerillaDj.jsx:80`). Lo fija dj-func p2
-   (`dj-func.mjs:1011`).
+   (`dj-func.mjs:1012`).
 6. **Sin React por cuadro al arrastrar una perilla**: cada cuadro escribe el giro y el `aria-*` sobre el nodo y llama al
-   setter EN SILENCIO (`ConsolaDj.jsx:341`; la suscripción a `avisar` se calla, `ConsolaDj.jsx:54`); React se entera una
-   vez, al soltar (`PerillaDj.jsx:66`). Lo fija dj-func p3 con el contador de commits (`dj-func.mjs:1041`).
+   setter EN SILENCIO (`ConsolaDj.jsx:330`; la suscripción a `avisar` se calla, `ConsolaDj.jsx:54`); React se entera una
+   vez, al soltar (`PerillaDj.jsx:66`). Lo fija dj-func p3 con el contador de commits (`dj-func.mjs:1042`).
 
 ## 6. Alcance
 
@@ -278,7 +279,7 @@ siendo de Edge con la DDJ-400.
 2. **Tope de 900 s por pista** (`MAX_SEG`, `carga.js:12`).
 3. **Contexto a 44 100 Hz** (`TASA_DJ`, `motor.js:93`), el del master y el del cue (`motor.js:385`).
 4. **Con radio activa** `/dj` muestra «Sal de la radio para usar el Modo DJ» y no monta la consola
-   (`DjPage.jsx:149`; `ocupado`, `ConsolaDj.jsx:415`), ni pausa nada (`ConsolaDj.jsx:411`: con `ocupado` no se llama `alActivar`).
+   (`DjPage.jsx:149`; `ocupado`, `ConsolaDj.jsx:432`), ni pausa nada (`ConsolaDj.jsx:428`: con `ocupado` no se llama `alActivar`).
 5. **Sin radio, el reproductor normal no suena encima del DJ (f1).** `FrenoDj` (`Layout.jsx:347`), un componente sin UI
    montado con `activo = djActivo` (`Layout.jsx:281`; la misma condición que oculta la barra), lo pausa en cuanto
    `isPlaying` PASA a true, venga de donde venga (una fila de la cola, la tecla multimedia play o siguiente vía
@@ -308,7 +309,7 @@ siendo de Edge con la DDJ-400.
 
 - **El flag de autoplay es de la suite, no del runner:** dj-func lanza Chromium con
   `--autoplay-policy=no-user-gesture-required` (`tablet-util.mjs:26`, en `.claude/tools/snap/perf/`). Un
-  contexto sin gesto NO queda `'suspended'` ahí: «no se abrió nada» se mide **contando** (`dj-func.mjs:2134`).
+  contexto sin gesto NO queda `'suspended'` ahí: «no se abrió nada» se mide **contando** (`dj-func.mjs:2166`).
 - **StrictMode no se ejercita:** la app lo monta (`main.jsx:10`) pero el runner usa el build de producción
   (`vite preview`, `regresion.mjs:377`), sin doble montaje.
 - **`mutar.mjs`** (`.claude/tools/snap/perf/`): `node mutar.mjs mutaciones/<sub-paso>.mjs [--ids A,B] [--revisar]`
@@ -378,9 +379,9 @@ producción. No lee la base real: la biblioteca son 40 pistas fijas servidas con
 **Cómo correrla**
 - `node regresion.mjs --solo dj-matriz` (`--solo` sólo acepta nombres del baseline, `regresion.mjs:296`; el build
   corre igual salvo `--sin-build`, `regresion.mjs:365`). Con `MUSIC_DB_PATH` si el worktree no tiene base.
-- **Capturas** para revisión humana: `DJ_MATRIZ_CAPTURAS=1` (`dj-matriz.mjs:148`) guarda PNG del viewport en
+- **Capturas** para revisión humana: `DJ_MATRIZ_CAPTURAS=1` (`dj-matriz.mjs:149`) guarda PNG del viewport en
   `.claude/tools/snap/shots/dj-matriz/<fecha-hora>/`, sólo si `git check-ignore` confirma que la carpeta está ignorada
-  (`dj-matriz.mjs:159`); por defecto un subconjunto, con `DJ_MATRIZ_CAPTURAS_TODAS=1` todo (`dj-matriz.mjs:150`). Sin
+  (`dj-matriz.mjs:160`); por defecto un subconjunto, con `DJ_MATRIZ_CAPTURAS_TODAS=1` todo (`dj-matriz.mjs:151`). Sin
   la variable no se escribe nada. **Hojas de contacto:** `node dj-hojas.mjs <carpeta>` (una hoja por estado) y
   `node dj-hojas.mjs --comparar <limpio> <otra>` (`dj-hojas.mjs:5`, `dj-hojas.mjs:7`).
 - **Identidad en pantalla (0a C2)**, para cambios que NO deben verse (mover CSS, tokens…):
@@ -410,36 +411,36 @@ producción. No lee la base real: la biblioteca son 40 pistas fijas servidas con
 - **Controles:** `node mutar.mjs mutaciones/h5.mjs --suites dj-matriz` (sección 7).
 
 **Ventanas** (con ratón): 900×800, 1024×768, 1280×800, 1366×768, 1440×900 y 1920×1080 sin cola
-(`dj-matriz.mjs:107`); con la cola abierta cuentan 1280×800, 1366×768, 1440×900 y 1920×1080 (`dj-matriz.mjs:108`);
-900×800 y 1024×768 con cola sólo se registran (`dj-matriz.mjs:109`). La tablet (820×1180 y 1180×820, dedo emulado)
-sólo va al registro, con E1, E3 y E10 (`dj-matriz.mjs:452`, `dj-matriz.mjs:453`).
+(`dj-matriz.mjs:108`); con la cola abierta cuentan 1280×800, 1366×768, 1440×900 y 1920×1080 (`dj-matriz.mjs:109`);
+900×800 y 1024×768 con cola sólo se registran (`dj-matriz.mjs:110`). La tablet (820×1180 y 1180×820, dedo emulado)
+sólo va al registro, con E1, E3 y E10 (`dj-matriz.mjs:454`, `dj-matriz.mjs:455`).
 
 **Estados** (cada uno armado por la interfaz y AFIRMADO antes y después de recorrer las ventanas: si no se alcanza,
-falla `<estado>_alcanzado` y no se mide nada, `dj-matriz.mjs:503`):
-E1 sin salida (`dj-matriz.mjs:361`) · E2 salida lista con decks vacíos (`dj-matriz.mjs:362`) · E3 dos pistas cargadas
-y Cue en A (`dj-matriz.mjs:364`) · E4 la salida guardada que falta (`dj-matriz.mjs:367`) · E5 lo mismo con un nombre de
-120 caracteres (`dj-matriz.mjs:370`) · E7a la biblioteca bajada hasta el fondo (`dj-matriz.mjs:373`) · E7b búsqueda
-con resultados (`dj-matriz.mjs:377`) · E7c «Nada coincide» (`dj-matriz.mjs:379`) · E8 error del motor
-(`dj-matriz.mjs:381`) · E9 la confirmación «Usarla igual» sin confirmar (`dj-matriz.mjs:383`) · E10 la DDJ con 3-4,
-los dos decks cargados y los dos Cue encendidos (`dj-matriz.mjs:385`).
+falla `<estado>_alcanzado` y no se mide nada, `dj-matriz.mjs:505`):
+E1 sin salida (`dj-matriz.mjs:363`) · E2 salida lista con decks vacíos (`dj-matriz.mjs:364`) · E3 dos pistas cargadas
+y Cue en A (`dj-matriz.mjs:366`) · E4 la salida guardada que falta (`dj-matriz.mjs:369`) · E5 lo mismo con un nombre de
+120 caracteres (`dj-matriz.mjs:372`) · E7a la biblioteca bajada hasta el fondo (`dj-matriz.mjs:375`) · E7b búsqueda
+con resultados (`dj-matriz.mjs:379`) · E7c «Nada coincide» (`dj-matriz.mjs:381`) · E8 error del motor
+(`dj-matriz.mjs:383`) · E9 la confirmación «Usarla igual» sin confirmar (`dj-matriz.mjs:385`) · E10 la DDJ con 3-4,
+los dos decks cargados y los dos Cue encendidos (`dj-matriz.mjs:387`).
 
 **Las 7 métricas**, un caso por celda. Cada una exige además la medida estable (dos frames y dos medidas iguales,
-`dj-matriz.mjs:282`, `dj-matriz.mjs:287`):
+`dj-matriz.mjs:283`, `dj-matriz.mjs:288`):
 
 | Caso | Falla si | Línea |
 |---|---|---|
-| `sin_scroll_horizontal` | `.main-content` o el documento tienen `scrollWidth > clientWidth`. | `dj-matriz.mjs:437` |
-| `nada_fuera_del_area` | un descendiente de `.dj-page` se sale del contenido de `.main-content` más de 0,5 px. | `dj-matriz.mjs:201`, `dj-matriz.mjs:438` |
-| `sin_solapes` | dos HERMANOS visibles se cruzan más de 0,5 px de ancho Y de alto. No se mira dentro de un control (`dj-matriz.mjs:212`) ni a los hijos absolute/fixed (`dj-matriz.mjs:219`). | `dj-matriz.mjs:226`, `dj-matriz.mjs:442` |
-| `sin_texto_cortado` | con overflow ≠ visible, el contenido pasa la caja en más de 1 px y no hay `text-overflow: ellipsis`. Con ellipsis sólo se registra; el eje que scrollea no cuenta. | `dj-matriz.mjs:238`, `dj-matriz.mjs:443` |
-| `objetivos_24px` | un control visible y habilitado (no range; desde 1a T4b, también `[role=slider]`, `dj-matriz.mjs:246`) mide menos de 24×24 px, o los medidos no cuadran con los contados aparte. | `dj-matriz.mjs:252`, `dj-matriz.mjs:444` |
-| `sin_colapsados` | un control visible por CSS tiene caja de menos de 1 px. | `dj-matriz.mjs:262`, `dj-matriz.mjs:446` |
-| `decks_a_la_vista` | sin cola y con 768 px de alto o más: con el scroll arriba, un deck no entra entero en lo visible. Es la promesa de `dj.css:18`–`20`. | `dj-matriz.mjs:448` |
+| `sin_scroll_horizontal` | `.main-content` o el documento tienen `scrollWidth > clientWidth`. | `dj-matriz.mjs:439` |
+| `nada_fuera_del_area` | un descendiente de `.dj-page` se sale del contenido de `.main-content` más de 0,5 px. | `dj-matriz.mjs:202`, `dj-matriz.mjs:440` |
+| `sin_solapes` | dos HERMANOS visibles se cruzan más de 0,5 px de ancho Y de alto. No se mira dentro de un control (`dj-matriz.mjs:213`) ni a los hijos absolute/fixed (`dj-matriz.mjs:220`). | `dj-matriz.mjs:227`, `dj-matriz.mjs:444` |
+| `sin_texto_cortado` | con overflow ≠ visible, el contenido pasa la caja en más de 1 px y no hay `text-overflow: ellipsis`. Con ellipsis sólo se registra; el eje que scrollea no cuenta. | `dj-matriz.mjs:239`, `dj-matriz.mjs:445` |
+| `objetivos_24px` | un control visible y habilitado (no range; desde 1a T4b, también `[role=slider]`, `dj-matriz.mjs:247`) mide menos de 24×24 px, o los medidos no cuadran con los contados aparte. | `dj-matriz.mjs:253`, `dj-matriz.mjs:446` |
+| `sin_colapsados` | un control visible por CSS tiene caja de menos de 1 px. | `dj-matriz.mjs:263`, `dj-matriz.mjs:448` |
+| `decks_a_la_vista` | sin cola y con 768 px de alto o más: con el scroll arriba, un deck no entra entero en lo visible. Es la promesa de `dj.css:18`–`20`. | `dj-matriz.mjs:450` |
 
 **Qué NO mide:** el sonido ni el `setSinkId` real (`dj-falsos.mjs:42`); Edge ni nada que no sea Chromium
-(`tablet-util.mjs:26`); el dedo real (la tablet arma con el clic de Playwright, `dj-matriz.mjs:509`); el texto
+(`tablet-util.mjs:26`); el dedo real (la tablet arma con el clic de Playwright, `dj-matriz.mjs:511`); el texto
 dentro de un `select` o de un botón [no verificado: lo mostró el experimento D2 de h5e, sin línea]; solapes entre
-elementos que no son hermanos (sólo se comparan hijos de un mismo contenedor, `dj-matriz.mjs:219`).
+elementos que no son hermanos (sólo se comparan hijos de un mismo contenedor, `dj-matriz.mjs:220`).
 
 **Controles** (`mutaciones/h5.mjs`), todos con `--suites dj-matriz`:
 - D1, la biblioteca con 1200 px de ancho (`h5.mjs:22`): DETECTADA (scroll y fuera del área).
@@ -449,24 +450,24 @@ elementos que no son hermanos (sólo se comparan hijos de un mismo contenedor, `
 - D5, el título del deck sin ellipsis (`h5.mjs:66`): DETECTADA por texto cortado, con el título largo.
 - D6, los ±1 del desfase a 18 px de alto (`h5.mjs:77`): DETECTADA por objetivos.
 
-**Por qué D2 sobrevive:** el select y los canales tienen `min-width: 0` (`dj.css:174`–`177`, `dj.css:187`), así que con
+**Por qué D2 sobrevive:** el select y los canales tienen `min-width: 0` (`dj.css:182`–`185`, `dj.css:195`), así que con
 `nowrap` se encogen en vez de desbordar. En las ventanas que cuentan, la fila entra en una línea igual. Sólo degrada
-con la cola a 900 (que sólo se registra, `dj-matriz.mjs:109`) y en la tablet vertical, por debajo de 900, donde `/dj`
+con la cola a 900 (que sólo se registra, `dj-matriz.mjs:110`) y en la tablet vertical, por debajo de 900, donde `/dj`
 ya avisa «solo para escritorio» (`DjPage.jsx:147`, `main.css:6869`–`6870`): en las dos queda un select más angosto
 que su texto. Eso está fuera de lo que V1 promete [no verificado: medidas de h5e, sin línea].
 
 **Hallazgo H1, aceptado para V1:** los dos radios de «Canales» miden 13×13 px, el tamaño del navegador
-(`dj-matriz.mjs:117`, `dj-matriz.mjs:118`). En la matriz van como CONOCIDO, con su evidencia exacta. Se acepta porque
+(`dj-matriz.mjs:118`, `dj-matriz.mjs:119`). En la matriz van como CONOCIDO, con su evidencia exacta. Se acepta porque
 V1 es sólo para escritorio con ratón (`DjPage.jsx:147`) y WCAG 2.5.8 exime los controles cuyo tamaño pone el
 navegador [no verificado: criterio externo, y la aceptación es una decisión de Oscar en h5f, sin línea]. **Se reabre
 si `/dj` pasa a soportar tablet o táctil.**
 
-**CONOCIDOS y ARREGLADO** (lista en `dj-matriz.mjs:116`):
+**CONOCIDOS y ARREGLADO** (lista en `dj-matriz.mjs:117`):
 - Un caso que falla y está en la lista sale CONOCIDO y cuenta como pasado. Si la entrada trae `evidencia`, sólo cuando
-  TODA la evidencia del caso está en ella; algo más hace FALLAR la celda (`dj-matriz.mjs:551`).
-- Un CONOCIDO que ahora pasa sale ARREGLADO y FALLA, para obligar a quitar la entrada (`dj-matriz.mjs:552`).
-- Una entrada sin caso falla (`dj-matriz.mjs:553`).
-- `DJ_MATRIZ_CONOCIDOS` suma entradas sólo en una corrida, para probar el mecanismo (`dj-matriz.mjs:123`).
+  TODA la evidencia del caso está en ella; algo más hace FALLAR la celda (`dj-matriz.mjs:553`).
+- Un CONOCIDO que ahora pasa sale ARREGLADO y FALLA, para obligar a quitar la entrada (`dj-matriz.mjs:554`).
+- Una entrada sin caso falla (`dj-matriz.mjs:555`).
+- `DJ_MATRIZ_CONOCIDOS` suma entradas sólo en una corrida, para probar el mecanismo (`dj-matriz.mjs:124`).
 - Un fallo nuevo en limpio NO se tapa con un umbral: va a la lista con su id (H2…), su evidencia y su motivo, y se
   decide si se arregla, se acepta o se cambia la ventana.
 

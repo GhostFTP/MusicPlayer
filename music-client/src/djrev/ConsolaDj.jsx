@@ -174,18 +174,18 @@ function ConsolaDj({ diag, proveedor }) {
         {LADOS.map((lado) => (
           <Deck key={lado} lado={lado} deck={motor?.decks[lado] ?? null} estado={motor?.decks[lado].estado() ?? null}
             ui={ui[lado]} vistas={vistasRef.current} onCargar={cargar} onCancelar={cancelarAviso}
-            cueActivo={!!cue?.activo[lado]} cueEstado={cue?.estado ?? null} cueFalta={cueFalta} onCue={alternarCue} Insignia={Insignia} />
+            cueActivo={!!cue?.activo[lado]} Insignia={Insignia} />
         ))}
       </div>
       <MezclaDj motor={motor} refrescar={refrescar} enSilencio={enSilencio} midi={midi} onConectarMidi={conectarMidi}
-        conexion={midiRef.current} registro={perillasRef.current} />
+        conexion={midiRef.current} registro={perillasRef.current} cue={cue} cueFalta={cueFalta} onCue={alternarCue} />
       <CueDj motor={motor} refrescar={refrescar} alFaltar={setCueFalta} almacen={almacen} />
       <BibliotecaDj onCargar={cargar} biblioteca={proveedor.biblioteca} Insignia={Insignia} />
     </>
   );
 }
 
-function Deck({ lado, deck, estado, ui, vistas, onCargar, onCancelar, cueActivo, cueEstado, cueFalta, onCue, Insignia }) {
+function Deck({ lado, deck, estado, ui, vistas, onCargar, onCancelar, cueActivo, Insignia }) {
   const cargado = !!estado?.cargado;
   const pista = estado?.meta?.pista ?? null;
   const registro = estado?.meta?.registro ?? null;
@@ -223,11 +223,8 @@ function Deck({ lado, deck, estado, ui, vistas, onCargar, onCancelar, cueActivo,
     ? `Cargando${ui.cargando.pct != null ? ` ${ui.cargando.pct} %` : '…'}`
     : !cargado ? 'Vacío' : sonando ? 'Sonando' : 'En pausa';
   const dataEstado = ui.cargando ? 'cargando' : !cargado ? 'vacio' : sonando ? 'sonando' : 'pausa';
-  // Sub-paso e3b: el botón «Cue» (estadoBotonCue) y la nota del límite de V1 (sin fuente de cue en pausa). e4b: con el
-  // botón deshabilitado, el motivo en lugar de la nota (una sola línea bajo los controles).
-  const botonCue = estadoBotonCue(cueEstado, cueFalta);
-  const notaCue = botonCue.habilitado ? textoNotaCue({ activo: cueActivo, cargado, sonando }) : null;
-  const idMotivo = `dj-deck-cue-motivo-${lado}`;
+  // DJ-V2 rebanada 1, 3a-1: el botón de audífonos (antes «Cue», acá) vive bajo la tira de su canal en la Mezcla (CanalDj).
+  // data-cue se queda en el deck: dice si el lado está en los audífonos.
 
   return (
     <section className={`dj-deck dj-deck--${lado.toLowerCase()}`} data-lado={lado} data-estado={dataEstado} data-cue={cueActivo ? '1' : '0'} aria-label={`Deck ${lado}`}>
@@ -262,16 +259,8 @@ function Deck({ lado, deck, estado, ui, vistas, onCargar, onCancelar, cueActivo,
           aria-label={`Volver al inicio del deck ${lado}`} onClick={() => deck?.alInicio()}>
           Al inicio
         </button>
-        <button type="button" className="dj-btn dj-cue-btn" aria-pressed={cueActivo} disabled={!botonCue.habilitado}
-          aria-describedby={botonCue.motivo ? idMotivo : undefined}
-          aria-label={`Cue del deck ${lado}`} title={botonCue.titulo ?? `Preescuchar el deck ${lado} en los audífonos`}
-          onClick={() => onCue(lado)}>
-          Cue
-        </button>
         <span className="dj-deck-estado">{textoEstado}</span>
       </div>
-      {notaCue && <p className="dj-deck-cue-nota" role="status">{notaCue}</p>}
-      {botonCue.motivo && <p className="dj-deck-cue-motivo" id={idMotivo}>{botonCue.motivo}</p>}
 
       {registro && (
         <p className="dj-deck-registro"
@@ -345,6 +334,29 @@ function TiraDj({ lado, m, con, enSilencio, motor, refrescar, conexion, registro
   );
 }
 
+// DJ-V2 rebanada 1, 3a-1: el canal = la tira y, debajo, el botón de AUDÍFONOS de ese lado (sub-paso e3b: estadoBotonCue)
+// con la nota del límite de V1 (sin fuente de cue en pausa) o, con el botón deshabilitado, el motivo (e4b) en su lugar.
+// Ocupa el área ta / tb del grid de .dj-mezcla-controles (el cálculo de una, dos o tres filas no cambia). La conducta es
+// la de antes: onCue(lado) alterna el cue a audífonos de ESE lado.
+function CanalDj({ lado, cueActivo, cueEstado, cueFalta, cargado, sonando, onCue, ...tira }) {
+  const botonCue = estadoBotonCue(cueEstado, cueFalta);
+  const notaCue = botonCue.habilitado ? textoNotaCue({ activo: cueActivo, cargado, sonando }) : null;
+  const idMotivo = `dj-deck-cue-motivo-${lado}`;
+  return (
+    <div className={`dj-canal dj-canal-${lado.toLowerCase()}`}>
+      <TiraDj lado={lado} {...tira} />
+      <button type="button" className="dj-btn dj-audifonos" data-lado={lado} aria-pressed={cueActivo} disabled={!botonCue.habilitado}
+        aria-describedby={botonCue.motivo ? idMotivo : undefined}
+        title={botonCue.titulo ?? `Preescuchar el deck ${lado} en los audífonos`}
+        onClick={() => onCue(lado)}>
+        {`Audífonos ${lado}`}
+      </button>
+      {notaCue && <p className="dj-deck-cue-nota" role="status">{notaCue}</p>}
+      {botonCue.motivo && <p className="dj-deck-cue-motivo" id={idMotivo}>{botonCue.motivo}</p>}
+    </div>
+  );
+}
+
 // Estado de la conexión MIDI → texto corto. El botón sólo sale cuando hace falta un clic.
 const TEXTO_MIDI = {
   'sin-soporte': 'Este navegador no tiene Web MIDI',
@@ -357,8 +369,13 @@ const TEXTO_MIDI = {
 };
 const CON_BOTON = new Set(['inactivo', 'denegado', 'error']);
 
-function MezclaDj({ motor, refrescar, enSilencio, midi, onConectarMidi, conexion, registro }) {
+function MezclaDj({ motor, refrescar, enSilencio, midi, onConectarMidi, conexion, registro, cue, cueFalta, onCue }) {
   const m = motor?.mezcla() ?? MEZCLA_INICIAL;
+  const canal = (lado) => {
+    const e = motor?.decks[lado].estado() ?? null;
+    return { lado, m, con, enSilencio, motor, refrescar, conexion, registro, cueActivo: !!cue?.activo[lado], cueEstado: cue?.estado ?? null,
+      cueFalta, cargado: !!e?.cargado, sonando: !!e?.sonando, onCue };
+  };
   // Con el ratón: el setter y el render en el MISMO evento (ver la cabecera: el <input> es controlado).
   const con = (fijar) => (v) => { if (motor && fijar(motor, v)) refrescar(); };
   const textoMidi = midi.estado === 'conectado' ? `Conectado: ${midi.nombre}` : TEXTO_MIDI[midi.estado] ?? '';
@@ -385,14 +402,14 @@ function MezclaDj({ motor, refrescar, enSilencio, midi, onConectarMidi, conexion
         </div>
       </div>
       <div className="dj-mezcla-controles" ref={controlesRef}>
-        <TiraDj lado="A" m={m} con={con} enSilencio={enSilencio} motor={motor} refrescar={refrescar} conexion={conexion} registro={registro} />
+        <CanalDj {...canal('A')} />
         <ControlDj clase="dj-vol-a" etiqueta="Volumen A" min={0} max={1} valor={m.volumen.A} porDefecto={1}
           texto={num(m.volumen.A)} onCambio={con((mo, v) => mo.fijarVolumen('A', v))} />
         <ControlDj clase="dj-crossfader" etiqueta="Crossfader" min={0} max={1} valor={m.crossfader} porDefecto={0.5}
           texto={num(m.crossfader)} extremos={['A', 'B']} onCambio={con((mo, v) => mo.fijarCrossfader(v))} />
         <ControlDj clase="dj-vol-b" etiqueta="Volumen B" min={0} max={1} valor={m.volumen.B} porDefecto={1}
           texto={num(m.volumen.B)} onCambio={con((mo, v) => mo.fijarVolumen('B', v))} />
-        <TiraDj lado="B" m={m} con={con} enSilencio={enSilencio} motor={motor} refrescar={refrescar} conexion={conexion} registro={registro} />
+        <CanalDj {...canal('B')} />
       </div>
     </section>
   );

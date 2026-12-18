@@ -16,7 +16,8 @@
 //     filas que hay en /dj (leídos en DjPage.jsx, CueDj.jsx, ControlDj.jsx, djrev/dj.css y el bloque del anfitrion de main.css:6843-6887; todos se revisan solos,
 //     porque se recorren TODOS): .dj-page, .section-header › .lib-heading › .lib-headtext, .dj-decks, .dj-deck y sus hijos
 //     .dj-deck-cabeza (lado, pista, chip), .dj-deck-pista (título, artista), .dj-deck-tiempos, .dj-deck-controles
-//     (Play, Al inicio, Cue, estado), .dj-deck-aviso y .dj-deck-aviso-acciones; .dj-mezcla, .dj-mezcla-cabeza, .dj-midi,
+//     (Play, Al inicio, estado), .dj-deck-aviso y .dj-deck-aviso-acciones; .dj-mezcla, .dj-mezcla-cabeza, .dj-midi,
+//     .dj-canal (desde 3a-1: la tira, el boton de audifonos y su nota o su motivo),
 //     .dj-mezcla-controles, .dj-control / .dj-cue-control, .dj-control-cabeza, .dj-control-extremos; .dj-cue,
 //     .dj-cue-cabeza, .dj-cue-fila, .dj-cue-canales (leyenda flotante y las dos etiquetas), .dj-cue-ajustes,
 //     .dj-cue-desfase-caja, .dj-cue-pasos, .dj-cue-aviso; .dj-biblioteca, .dj-lista (filas y espaciadoras), .dj-fila,
@@ -41,7 +42,7 @@
 //   · decks_a_la_vista (sólo ventanas SIN cola y de 768 px de alto o más): la PROMESA literal de djrev/dj.css:18-20,
 //     «La lista de la biblioteca scrollea en su PROPIA caja (.dj-lista-scroll, el scroller de useWindowedRows): los
 //     decks quedan siempre a la vista.» → con el scroll de .main-content arriba, los dos .dj-deck enteros dentro de lo
-//     visible de .main-content. djrev/dj.css:217-221 (el 815; era 807 antes de 1a T4b) no promete nada visible: es la medida de cs12 (dj-func), que
+//     visible de .main-content. djrev/dj.css:217-221 (el 859 desde 3a-1; 815 antes, y 807 antes de 1a T4b) no promete nada visible: es la medida de cs12 (dj-func), que
 //     no se duplica; acá sólo se REGISTRAN el scroll vertical de .main-content (scrollV) y la X fuera de la lista
 //     (la fórmula de medirAlto, dj-func.mjs:1454-1465).
 //   Antes de medir cada celda, el scroll de .main-content se pone arriba (el clic de Playwright al armar el estado lo
@@ -300,9 +301,10 @@ const foto = () => p.evaluate(() => {
   const q = (x) => s?.querySelector(x)?.textContent ?? null;
   const decks = Object.fromEntries(['A', 'B'].map((l) => {
     const d = document.querySelector(`.dj-deck[data-lado="${l}"]`);
+    const c = document.querySelector(`.dj-mezcla .dj-canal-${l.toLowerCase()}`);   // 3a-1: la nota y el motivo, bajo su tira
     return [l, d ? { estado: d.dataset.estado, cue: d.dataset.cue, titulo: d.querySelector('.dj-deck-titulo')?.textContent ?? null,
-      artista: d.querySelector('.dj-deck-artista')?.textContent ?? null, motivo: d.querySelector('.dj-deck-cue-motivo')?.textContent ?? null,
-      nota: d.querySelector('.dj-deck-cue-nota')?.textContent ?? null } : null];
+      artista: d.querySelector('.dj-deck-artista')?.textContent ?? null, motivo: c?.querySelector('.dj-deck-cue-motivo')?.textContent ?? null,
+      nota: c?.querySelector('.dj-deck-cue-nota')?.textContent ?? null } : null];
   }));
   const ls = document.querySelector('.dj-lista-scroll');
   const filas = [...document.querySelectorAll('.dj-fila')];
@@ -350,7 +352,7 @@ const cargarEn = async (lado, pista) => {
   await p.locator('.dj-buscar').fill('');
   await esperarFoto((f) => f.lib.query === '' && f.lib.primera === String(PISTAS[0].id));
 };
-const cueEn = async (lado) => { await p.locator(sel(lado, '.dj-cue-btn')).click(); await esperarFoto((f) => f.decks[lado]?.cue === '1', 3000); };
+const cueEn = async (lado) => { await p.locator(`.dj-mezcla .dj-audifonos[data-lado="${lado}"]`).click(); await esperarFoto((f) => f.decks[lado]?.cue === '1', 3000); };
 
 // Cada estado: cómo se arma (después de visita()) y qué tiene que verse para aceptarlo. `visita` = sus storages.
 const ambos = (f, k, v) => ['A', 'B'].every((l) => f.decks[l]?.[k] === v);
