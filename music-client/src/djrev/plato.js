@@ -1,5 +1,5 @@
 // MODO DJ · las cuentas del plato de un deck (DJ-V2 rebanada 1, sub-paso 1). PURO: no importa nada; sin Math.random,
-// Date ni performance (lo prueba dj-unit con node). Todavía no lo importa nadie: el plato las usa en un sub-paso posterior.
+// Date ni performance (lo prueba dj-unit con node). Lo importa ConsolaDj.jsx desde 3a-3 (el plato de cada deck).
 //   · anguloPlato: el giro de la marca, derivado de la POSICIÓN de la pista (nunca del reloj): el mismo seek da el mismo
 //     ángulo y una pista en pausa no gira. A RPM_PLATO, 200 grados por segundo.
 //   · fraccionProgreso / offsetAnillo: el anillo de progreso exterior (stroke-dashoffset del círculo SVG).

@@ -15,7 +15,8 @@
 //     intersecta en más de 0,5 px de ancho Y de alto; se reporta el par de clases, los px y el contenedor. Contenedores de
 //     filas que hay en /dj (leídos en DjPage.jsx, CueDj.jsx, ControlDj.jsx, djrev/dj.css y el bloque del anfitrion de main.css:6843-6887; todos se revisan solos,
 //     porque se recorren TODOS): .dj-page, .section-header › .lib-heading › .lib-headtext, .dj-decks, .dj-deck y sus hijos
-//     .dj-deck-cabeza (lado, pista, chip), .dj-deck-pista (título, artista), .dj-deck-tiempos, .dj-deck-controles
+//     .dj-deck-cabeza (lado, pista, chip), .dj-deck-pista (título, artista), .dj-plato (desde 3a-3: el SVG y .dj-deck-tiempos,
+//     las dos capas absolutas: exclusión 2), .dj-deck-tiempos, .dj-deck-controles
 //     (CUE, Play, estado; desde 3a-2 sin «Al inicio»), .dj-deck-aviso y .dj-deck-aviso-acciones; .dj-mezcla, .dj-mezcla-cabeza, .dj-midi,
 //     .dj-canal (desde 3a-1: la tira, el boton de audifonos y su nota o su motivo),
 //     .dj-mezcla-controles, .dj-control / .dj-cue-control, .dj-control-cabeza, .dj-control-extremos; .dj-cue,
@@ -27,6 +28,11 @@
 //       2. los hijos con position absolute o fixed: son capas que se apoyan encima a propósito (no participan del flujo).
 //       3. los pulgares de los range: viven en el shadow DOM del <input> y no son hijos de nadie (no se recorren).
 //       4. lo no visible (arriba): no puede tapar a nadie.
+//       6. (2026-12-19, 3a-3) los descendientes de un <svg aria-hidden="true">, el propio svg incluido como contenedor: es un
+//          dibujo decorativo y sus trazos se superponen a propósito (el plato de un deck son 7: aro, anillo, disco, tres
+//          ranuras y la marca). SÓLO con aria-hidden="true": un svg sin esa marca se revisa como cualquier contenedor. El
+//          svg frente a sus hermanos HTML se sigue revisando (en el plato ya lo excluye la 2, por ser absoluto). (El 5 es
+//          la exclusión de sin_texto_cortado, abajo.)
 //   · sin_texto_cortado: cada elemento visible de .dj-page con overflow ≠ visible cuyo contenido no entra
 //     (scrollWidth > clientWidth + 1 o scrollHeight > clientHeight + 1). FALLA si su text-overflow no es ellipsis
 //     (texto perdido sin aviso); con ellipsis sólo se REGISTRA (conElipsis: clase, texto y px; en V1 se aceptan los
@@ -42,7 +48,7 @@
 //   · decks_a_la_vista (sólo ventanas SIN cola y de 768 px de alto o más): la PROMESA literal de djrev/dj.css:18-20,
 //     «La lista de la biblioteca scrollea en su PROPIA caja (.dj-lista-scroll, el scroller de useWindowedRows): los
 //     decks quedan siempre a la vista.» → con el scroll de .main-content arriba, los dos .dj-deck enteros dentro de lo
-//     visible de .main-content. djrev/dj.css:217-221 (el 859 desde 3a-1; 815 antes, y 807 antes de 1a T4b) no promete nada visible: es la medida de cs12 (dj-func), que
+//     visible de .main-content. djrev/dj.css:217-221 (el 1082 desde 3a-3; 859 desde 3a-1, 815 antes y 807 antes de 1a T4b) no promete nada visible: es la medida de cs12 (dj-func), que
 //     no se duplica; acá sólo se REGISTRAN el scroll vertical de .main-content (scrollV) y la X fuera de la lista
 //     (la fórmula de medirAlto, dj-func.mjs:1454-1465).
 //   Antes de medir cada celda, el scroll de .main-content se pone arriba (el clic de Playwright al armar el estado lo
@@ -211,12 +217,15 @@ const medir = () => {
   const todos = [pg, ...pg.querySelectorAll('*')];
   // Exclusión 1 de los solapes: dentro de un control no se buscan solapes (ver la cabecera). Dentro de medir: corre en la página.
   const EXCL_CONTENEDOR = 'button, select, option, a, [role="button"], input';
+  // Exclusión 6 (2026-12-19, 3a-3): el interior de un svg decorativo (aria-hidden="true"), ver la cabecera.
+  const EXCL_DIBUJO = 'svg[aria-hidden="true"]';
 
   // (A) SOLAPES entre hermanos visibles de cada contenedor (ver la cabecera: contenedores y exclusiones).
   const solapes = [];
   let contenedores = 0;
   for (const c of todos) {
     if (c.matches(EXCL_CONTENEDOR)) continue;   // exclusión 1: el contenido de un control (texto e íconos de un botón…)
+    if (c.closest(EXCL_DIBUJO)) continue;       // exclusión 6: los trazos de un dibujo decorativo (el svg y lo de adentro)
     const hijos = [...c.children].filter((h) => vis(h) && !['absolute', 'fixed'].includes(getComputedStyle(h).position));   // exclusión 2
     if (hijos.length < 2) continue;
     contenedores++;

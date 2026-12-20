@@ -10,6 +10,7 @@ import BibliotecaDj from './BibliotecaDj.jsx';
 import { mmss, khz } from './formato.js';
 import { validarProveedor, almacenSeguro, llamarGancho } from './proveedor.js';
 import { crearTransporte } from './transporte.js';
+import { RPM_PLATO, anguloPlato, offsetAnillo, debeEscribirAnillo } from './plato.js';
 
 // DJRev / la consola del Modo DJ: el motor, los dos decks, la Mezcla, el cue y la Biblioteca (DJ-V2 0c2: sale de
 // dj/DjPage.jsx tal cual; la cabecera de esa pagina sigue explicando su conducta). Lo del anfitrion llega por el
@@ -36,6 +37,13 @@ function cortarCue(c, sinClick = false) {
   return habia;
 }
 const TITULO_CUE_TRANSPORTE = 'Mantén apretado para escuchar desde el punto cue; al soltar, vuelve a él';
+
+// 3a-3: la geometría del plato (PlatoDj), en unidades del viewBox (240 = el plato a su ancho máximo, 1 unidad = 1 px).
+// El anillo de progreso es un círculo de radio PLATO_R; su stroke-dashoffset va de PLATO_CIRC (nada reproducido) a 0.
+const PLATO_C = 120;
+const PLATO_R = 114;
+const PLATO_CIRC = 2 * Math.PI * PLATO_R;
+const PLATO_RANURAS = [92, 80, 68];
 
 function ConsolaDj({ diag, proveedor }) {
   const proveedorRef = useRef(proveedor);
@@ -99,7 +107,7 @@ function ConsolaDj({ diag, proveedor }) {
     //   const s = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audiooutput');
     //   await __djCue.fijarSalidaCue(s[1].deviceId, s[1].label); __djCue.fijarCue('A', true); __djCue.diag();
     // Con la DDJ-400 (audífonos en los canales 3-4): __djCue.fijarSalidaCue(id, nombre, { canales: '3-4' }).
-    // Abrir la salida sin activar un cue (e3a): __djCue.fijarSalidaCue(id, nombre, { canales: '3-4', abrir: true }).
+    // Abrir la salida sin encender los audífonos de ningún lado (e3a): __djCue.fijarSalidaCue(id, nombre, { canales: '3-4', abrir: true }).
     const expuestoCue = diag ? {
       fijarSalidaCue: (deviceId, nombre, opciones) => m.fijarSalidaCue(deviceId, nombre, opciones),
       fijarCue: (lado, activo) => m.fijarCue(lado, activo),
@@ -176,16 +184,24 @@ function ConsolaDj({ diag, proveedor }) {
   const cancelarAviso = useCallback((lado) => ponerUi(lado, { aviso: null, confirmar: null }), [ponerUi]);
   // 3a-2: PLAY pasa por el transporte (R6/R7): con CUE apretado deja sonando al soltar (D6); si no, play o pausa como antes.
   const tocarPlay = useCallback((lado) => { transportesRef.current[lado]?.t.play(); }, []);
-  // Sub-paso e3b: el botón «Cue» de un deck. Dentro del clic (el primer cue puede crear el contexto de cue).
+  // Sub-paso e3b (desde 3a-1, «Audífonos A/B» bajo la tira de su canal): enciende o apaga los audífonos de ese lado.
+  // Dentro del clic (el primero puede crear el contexto de cue).
   const alternarCue = useCallback((lado) => {
     const m = motorRef.current;
     if (m && m.fijarCue(lado, !m.cue().activo[lado])) refrescar();
   }, [refrescar]);
 
-  // Tiempo de los decks: un rAF mientras la consola está montada, escribiendo sólo si cambió.
-  const vistasRef = useRef({ A: null, B: null });   // { tiempo, rango, arrastrando, ultimo, ultimoTxt }
+  // Tiempo de los decks: un rAF mientras la consola está montada, escribiendo sólo si cambió. Desde 3a-3 el MISMO cuadro
+  // escribe el plato (la marca y el anillo), por ref y sin React.
+  // { tiempo, rango, arrastrando, ultimo, ultimoTxt, marca, anillo, ultimoAng, ultimoOff, dur }
+  const vistasRef = useRef({ A: null, B: null });
   useEffect(() => {
     let id = 0;
+    // 3a-3 (D14/D23): con movimiento reducido la marca queda fija en 0 grados y el anillo sigue (es el progreso).
+    const mq = typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+    let quieto = !!mq?.matches;
+    const alMovimiento = (e) => { quieto = e.matches; };
+    mq?.addEventListener?.('change', alMovimiento);
     const paso = () => {
       const m = motorRef.current;
       for (const lado of LADOS) {
@@ -195,11 +211,20 @@ function ConsolaDj({ diag, proveedor }) {
         const txt = mmss(pos);
         if (txt !== v.ultimoTxt) { v.tiempo.textContent = txt; v.ultimoTxt = txt; }
         if (!v.arrastrando && pos !== v.ultimo) { v.rango.value = String(pos); v.ultimo = pos; }
+        // El giro sale de la POSICIÓN (plato.js), nunca del reloj: en pausa no cambia y un seek lo mueve con ella.
+        if (v.marca) {
+          const ang = quieto ? 0 : Math.round(anguloPlato(pos, RPM_PLATO) * 100) / 100;
+          if (ang !== v.ultimoAng) { v.marca.setAttribute('transform', `rotate(${ang} ${PLATO_C} ${PLATO_C})`); v.ultimoAng = ang; }
+        }
+        if (v.anillo) {
+          const off = offsetAnillo(pos, v.dur, PLATO_CIRC);
+          if (debeEscribirAnillo(off, v.ultimoOff)) { v.anillo.setAttribute('stroke-dashoffset', off.toFixed(2)); v.ultimoOff = off; }
+        }
       }
       id = requestAnimationFrame(paso);
     };
     id = requestAnimationFrame(paso);
-    return () => cancelAnimationFrame(id);
+    return () => { cancelAnimationFrame(id); mq?.removeEventListener?.('change', alMovimiento); };
   }, []);
 
   const motor = motorRef.current;
@@ -224,7 +249,8 @@ function ConsolaDj({ diag, proveedor }) {
 }
 
 // 3a-2: el botón CUE de transporte (D18: momentáneo, apretar y soltar; sin aria-pressed, data-apretado="1" mientras
-// está apretado). Puntero principal con captura, o Enter sin repetición; Espacio no hace nada (D15: el host ya lo tapa).
+// está apretado). Puntero principal con captura, o Enter sin repetición; Espacio no hace nada (D15): desde 3a-3 el botón
+// tapa él mismo su keydown y su keyup, sin depender de que el host tape el click nativo que sigue a soltar Espacio.
 // Soltar, pointercancel, perder la captura o el foco: se suelta una sola vez por gesto (cortarCue). El click sólo actúa
 // sin un gesto antes (D17: la tecnología asistiva activa el botón sin puntero ni teclado) y es un toque rápido.
 function CueTransporte({ lado, c, cargado, refrescar }) {
@@ -244,12 +270,16 @@ function CueTransporte({ lado, c, cargado, refrescar }) {
       onPointerCancel={() => soltar('puntero', true)}
       onLostPointerCapture={() => soltar('puntero', false)}
       onKeyDown={(e) => {
-        if (e.key !== 'Enter' || !c) return;   // D15: Espacio (y cualquier otra tecla) no hace nada acá
+        if (e.key === ' ') { e.preventDefault(); return; }   // D15: Espacio no aprieta ni activa el botón
+        if (e.key !== 'Enter' || !c) return;   // cualquier otra tecla no hace nada acá
         e.preventDefault();                     // sin el click que Enter sintetiza en un botón
         if (e.repeat || c.gesto) return;
         apretar('enter');
       }}
-      onKeyUp={(e) => { if (e.key === 'Enter') soltar('enter', false); }}
+      onKeyUp={(e) => {
+        if (e.key === ' ') { e.preventDefault(); return; }   // sin el click nativo que sigue a soltar Espacio
+        if (e.key === 'Enter') soltar('enter', false);
+      }}
       onBlur={() => { if (c?.gesto) soltar(c.gesto, false); }}
       onClick={() => {
         if (!c) return;
@@ -262,6 +292,30 @@ function CueTransporte({ lado, c, cargado, refrescar }) {
   );
 }
 
+// 3a-3: el PLATO de un deck (D9: min(240px, 100%), cuadrado, centrado). Decorativo (D22: el SVG va aria-hidden; el progreso
+// lo dicen la barra de posición y los tiempos): un aro de fondo, el anillo de progreso (su color es el del deck, en dj.css),
+// el disco con tres ranuras y la marca que gira. El anillo y la marca los escribe el rAF de la consola por ref (refAnillo,
+// refMarca): React sólo pinta su estado inicial, que no cambia entre renders. Los tiempos van al centro (children).
+function PlatoDj({ vista, children }) {
+  const refAnillo = useCallback((el) => { vista.anillo = el; vista.ultimoOff = null; }, [vista]);
+  const refMarca = useCallback((el) => { vista.marca = el; vista.ultimoAng = null; }, [vista]);
+  return (
+    <div className="dj-plato">
+      <svg className="dj-plato-svg" viewBox={`0 0 ${2 * PLATO_C} ${2 * PLATO_C}`} aria-hidden="true" focusable="false">
+        <circle className="dj-plato-aro" cx={PLATO_C} cy={PLATO_C} r={PLATO_R} strokeWidth="6" />
+        <circle className="dj-plato-anillo" cx={PLATO_C} cy={PLATO_C} r={PLATO_R} strokeWidth="6" ref={refAnillo}
+          strokeDasharray={PLATO_CIRC.toFixed(2)} strokeDashoffset={PLATO_CIRC.toFixed(2)} transform={`rotate(-90 ${PLATO_C} ${PLATO_C})`} />
+        <circle className="dj-plato-disco" cx={PLATO_C} cy={PLATO_C} r="104" />
+        {PLATO_RANURAS.map((r) => <circle key={r} className="dj-plato-ranura" cx={PLATO_C} cy={PLATO_C} r={r} strokeWidth="1" />)}
+        <g ref={refMarca} transform={`rotate(0 ${PLATO_C} ${PLATO_C})`}>
+          <line className="dj-plato-marca" x1={PLATO_C} y1="22" x2={PLATO_C} y2="54" strokeWidth="4" />
+        </g>
+      </svg>
+      {children}
+    </div>
+  );
+}
+
 function Deck({ lado, deck, estado, ui, vistas, onCargar, onCancelar, cueActivo, Insignia, transporte, onPlay, refrescar }) {
   const cargado = !!estado?.cargado;
   const pista = estado?.meta?.pista ?? null;
@@ -269,8 +323,10 @@ function Deck({ lado, deck, estado, ui, vistas, onCargar, onCancelar, cueActivo,
   const duracion = estado?.duracion ?? 0;
   const sonando = !!estado?.sonando;
 
-  // Refs por callback: el rAF de la consola escribe en estos nodos.
-  const vista = (vistas[lado] ??= { tiempo: null, rango: null, arrastrando: false, ultimo: null, ultimoTxt: null });
+  // Refs por callback: el rAF de la consola escribe en estos nodos. `dur`: la duración que usa el anillo del plato.
+  const vista = (vistas[lado] ??= { tiempo: null, rango: null, arrastrando: false, ultimo: null, ultimoTxt: null,
+    marca: null, anillo: null, ultimoAng: null, ultimoOff: null, dur: 0 });
+  vista.dur = duracion;
   const refTiempo = useCallback((el) => { vista.tiempo = el; vista.ultimoTxt = null; }, [vista]);
   const refRango = useCallback((el) => { vista.rango = el; vista.ultimo = null; }, [vista]);
 
@@ -314,10 +370,13 @@ function Deck({ lado, deck, estado, ui, vistas, onCargar, onCancelar, cueActivo,
         {pista && Insignia && <Insignia pista={pista} />}
       </div>
 
-      <div className="dj-deck-tiempos">
-        <span className="dj-deck-transcurrido" ref={refTiempo}>0:00</span>
-        <span className="dj-deck-duracion">{mmss(duracion)}</span>
-      </div>
+      {/* 3a-3 (D21): los tiempos, los MISMOS elementos de siempre, al centro del plato; la barra de posición sigue abajo. */}
+      <PlatoDj vista={vista}>
+        <div className="dj-deck-tiempos">
+          <span className="dj-deck-transcurrido" ref={refTiempo}>0:00</span>
+          <span className="dj-deck-duracion">{mmss(duracion)}</span>
+        </div>
+      </PlatoDj>
       <input
         type="range" className="dj-deck-seek" ref={refRango}
         min="0" max={cargado ? duracion : 0} step="any" defaultValue="0"

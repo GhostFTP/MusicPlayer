@@ -8,8 +8,9 @@ import {
 } from './motor/cue.js';
 import ControlDj, { num } from './ControlDj.jsx';
 
-// MODO DJ · «Audífonos (cue)» (sub-paso e3a): elegir la salida de audífonos y sus canales. Sub-paso e3b: el
-// volumen y el desfase del cue (los botones «Cue» están en cada deck, DjPage.jsx). Sub-paso e4a: recuerda la salida,
+// MODO DJ · «Audífonos» (sub-paso e3a; hasta 3a-1b, «Audífonos (cue)»): elegir la salida de audífonos y sus canales.
+// Sub-paso e3b: el volumen y el desfase del cue (los botones «Audífonos A/B» están bajo la tira de cada canal, en la
+// Mezcla de ConsolaDj.jsx). Sub-paso e4a: recuerda la salida,
 // sus canales y el desfase de cada salida entre recargas (localStorage, ver RECORDAR abajo y el esquema en cue.js).
 //  · El estado del cue es del MOTOR: se lee motor.cue() en cada render (la consola se re-renderiza con los
 //    avisos del motor) y la UI no guarda copia. Lo único local: la salida y los canales marcados en los

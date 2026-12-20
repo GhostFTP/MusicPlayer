@@ -57,8 +57,8 @@
 //     Recién entonces se crean los nodos. Si setSinkId falla, el contexto queda en 'none' (mudo) y se
 //     cierra: nunca suena por la salida predeterminada, que es la del master. (Un contexto creado SIN
 //     sinkId que falla setSinkId se queda en la predeterminada: medido en Chromium, ver cue.js.)
-//   · SINCRONÍA: cada fuente de cue se crea con planCue (cue.js) en play, seek, «Al inicio», al activar
-//     el cue, al cambiar el desfase o la salida y cuando el contexto de cue vuelve a 'running'. NUNCA en
+//   · SINCRONÍA: cada fuente de cue se crea con planCue (cue.js) en play y seek (también los del CUE de
+//     transporte), al encender los audífonos de un lado, al cambiar el desfase o la salida y cuando el contexto de cue vuelve a 'running'. NUNCA en
 //     continuo (recrear la fuente se oye). Deck en pausa o terminado → sin fuente de cue.
 //   · FALLOS (setSinkId que rechaza, no llega a 'running', 'error', sinkchange que no se pidió, 'closed'
 //     inesperado): el cue se apaga, su contexto se cierra, estado 'error' con un aviso (textoAviso) y el
@@ -614,7 +614,7 @@ export function crearMotor({ sampleRate = TASA_DJ, latencyHint = 'interactive', 
     // ── Cue a audífonos (sub-paso e2; ver la cabecera). Nada de esto lanza ni toca el master.
     // La salida de audífonos: un deviceId (string no vacío) y su nombre (para los avisos); null = sin
     // audífonos (cierra el contexto de cue y apaga los cues). Con el contexto de cue abierto, cambia la
-    // salida con setSinkId y resincroniza; sin contexto sólo la guarda (se abre al activar un cue).
+    // salida con setSinkId y resincroniza; sin contexto sólo la guarda (se abre al encender los audífonos de un lado).
     // → Promise<{ ok, error? }> que NUNCA rechaza: error = el name del error, 'valor-invalido',
     // 'cerrado', 'reemplazada' (otra llamada más nueva ganó) o 'sin-canales-3-4'.
     // `opciones` (e2c): undefined, null o { canales: '1-2' | '3-4', abrir: boolean } (validarCanales; sin

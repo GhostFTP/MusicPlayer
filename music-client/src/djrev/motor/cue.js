@@ -234,7 +234,7 @@ export function textoListaSalidas(estado, nombreError) {
 }
 
 // La línea de estado del cue (motor.cue()). `conContexto`: si el motor ya abrió el contexto de cue
-// (motor.contextoCue()); 'lista' sin contexto = elegida, se abre al cargar una pista o al activar un cue (e4b: el
+// (motor.contextoCue()); 'lista' sin contexto = elegida, se abre al cargar una pista o al encender los audífonos de un lado (e4b: el
 // texto; desde e4a también la abre el primer «Cargar»). 'error' → null: el
 // aviso del motor se muestra aparte, tal cual. Estado desconocido → null.
 // e3b: `activo` ({ A, B } de motor.cue()) suma los cues activos a la línea de 'lista' («· audífonos A y B»); sin

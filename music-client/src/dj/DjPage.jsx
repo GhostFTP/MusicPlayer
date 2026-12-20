@@ -13,11 +13,12 @@ import { crearProveedorSonoraRev } from './proveedorSonoraRev.js';
 // (motor/carga.js). Sub-paso c: la sección «Mezcla» (volumen de cada deck, crossfader y filtro) con el
 // ratón; los valores viven en el motor. Sub-paso d: el DDJ-400 por Web MIDI (motor/midi.js) mueve esos
 // mismos valores, directo a los setters del motor, sin pasar por React. Sub-paso e3a: la sección
-// «Audífonos (cue)» (CueDj.jsx) elige la salida de audífonos y sus canales. Sub-paso e3b: el botón «Cue» de
-// cada deck (motor.fijarCue; deshabilitado sin salida y en 'error'; con el deck vacío o en pausa, una nota:
-// en V1 el cue sólo suena con el deck sonando) y, en «Audífonos (cue)», el volumen y el desfase. El control
-// deslizante de la Mezcla y del cue es ControlDj.jsx. Sub-paso e4b: con el Cue deshabilitado, un renglón visible bajo
-// los controles del deck dice POR QUÉ (estadoBotonCue().motivo, unido al botón con aria-describedby): sin salida, la
+// «Audífonos» (hasta 3a-1b, «Audífonos (cue)»; CueDj.jsx) elige la salida de audífonos y sus canales. Sub-paso e3b: el
+// botón de audífonos de cada lado (motor.fijarCue; desde 3a-1 es «Audífonos A/B», bajo la tira de su canal en la Mezcla;
+// deshabilitado sin salida y en 'error'; con el deck vacío o en pausa, una nota: en V1 el cue sólo suena con el deck
+// sonando) y, en «Audífonos», el volumen y el desfase. El CUE de transporte de cada deck (3a-2) es otra cosa. El control
+// deslizante de la Mezcla y del cue es ControlDj.jsx. Sub-paso e4b: con ese botón deshabilitado, un renglón visible bajo
+// él dice POR QUÉ (estadoBotonCue().motivo, unido al botón con aria-describedby): sin salida, la
 // salida en 'error', o la que falta («conecta "X"»; CueDj avisa con alFaltar cuál es, el motor no lo sabe). Sale en
 // lugar de la nota de V1, nunca las dos. Nada de esto toca PlayerContext.
 //  · DJ-V2 0c2 (frontera DJRev): la consola, los decks, la Mezcla y la Biblioteca viven en djrev/ (ConsolaDj.jsx y
@@ -36,7 +37,7 @@ import { crearProveedorSonoraRev } from './proveedorSonoraRev.js';
 //    { canales: '3-4' }) manda el cue a los canales 3-4 (el jack de audífonos de la DDJ-400); sin
 //    opciones, por los 1-2 como siempre. Desde e3a, { abrir: true } (lo que usa el «Usar» de CueDj)
 //    abre el contexto de cue al elegir la salida, sin activar ningún cue; sin `abrir`, perezoso como
-//    antes (se abre al activar un cue). `abrir` que no es booleano → 'valor-invalido'.
+//    antes (se abre al encender los audífonos de un lado). `abrir` que no es booleano → 'valor-invalido'.
 //
 //  · Radio activa (fase distinta de 'sin-radio'): la página sólo pide salir de la radio y NO toma
 //    nada (no pausa, no tapa teclas, NO monta la consola → no crea AudioContext). La barra del
@@ -52,7 +53,7 @@ import { crearProveedorSonoraRev } from './proveedorSonoraRev.js';
 //    Espacio y las flechas son del control (los atajos ya ignoran los <input>), pero M y F se siguen
 //    tapando, porque
 //    useVideoFullscreenShortcut NO excluye los range y la F abriría la pantalla completa del
-//    reproductor normal. Los botones (Play, «Al inicio», «Cue», los ±1 del desfase) no son campos: con el
+//    reproductor normal. Los botones (CUE y Play de cada deck, «Audífonos A/B», los ±1 del desfase) no son campos: con el
 //    foco en uno, las cinco se tapan (Espacio incluido: no lo activa, lo mide dj-func ce10) y Enter sí lo
 //    activa. No se les hace blur.
 //  · Sin radio, si el reproductor normal EMPIEZA a sonar estando acá (una fila de la cola, la tecla multimedia), lo

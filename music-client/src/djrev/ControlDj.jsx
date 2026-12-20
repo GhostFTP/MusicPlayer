@@ -1,5 +1,5 @@
 // MODO DJ · un control deslizante con su nombre, su valor y (opcional) los extremos. Salió TAL CUAL de
-// DjPage.jsx (era ControlMezcla, sub-paso c) en el sub-paso e3b, para que «Audífonos (cue)» (CueDj.jsx) use
+// DjPage.jsx (era ControlMezcla, sub-paso c) en el sub-paso e3b, para que el panel «Audífonos» (CueDj.jsx) use
 // el mismo: la Mezcla lo usa sin ninguna de las props nuevas y su DOM no cambia.
 //  · El <input> es CONTROLADO (value = valor): el setter y el render van en el mismo evento.
 //  · Doble clic: onCambio(porDefecto); con `onPorDefecto`, ésa en su lugar (el desfase la aplica al instante).

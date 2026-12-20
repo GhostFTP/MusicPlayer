@@ -50,13 +50,34 @@
 .dj-deck-titulo, .dj-deck-artista { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dj-deck-titulo { font-weight: 600; }
 .dj-deck-artista { color: var(--dj-text-muted, #888888); font-size: 13px; }
+/* 3a-3: el PLATO de cada deck (PlatoDj): min(240px, 100%), cuadrado y centrado; el SVG lo llena. El anillo de progreso
+   y la etiqueta de la letra llevan el color del deck, LITERAL (D10: un token --dj-* haria crecer el CSS inicial) y en
+   ningun otro lugar (D8): A verde #22c55e, B azul #60a5fa (D24, reemplaza a D11; ninguno es el de un chip de calidad). El resto
+   del plato usa los tonos de siempre. Sin animaciones CSS: el giro de la marca y el anillo los escribe el rAF de la
+   consola, que respeta prefers-reduced-motion (la marca queda en 0 grados; el anillo sigue). */
+.dj-plato { position: relative; width: min(240px, 100%); aspect-ratio: 1; margin: 0 auto; }
+.dj-plato-svg { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
+.dj-plato-aro, .dj-plato-anillo, .dj-plato-ranura { fill: none; }
+.dj-plato-aro { stroke: var(--dj-border, #2c2c2c); }
+.dj-plato-disco { fill: var(--dj-surface-hover, #2a2a2a); }
+.dj-plato-ranura { stroke: var(--dj-surface, #1a1a1a); }
+.dj-plato-marca { stroke: var(--dj-text-muted, #888888); stroke-linecap: round; }
+.dj-deck--a .dj-plato-anillo { stroke: #22c55e; }
+.dj-deck--b .dj-plato-anillo { stroke: #60a5fa; }
+.dj-deck--a .dj-deck-lado { background: rgba(34, 197, 94, .14); color: #22c55e; }
+.dj-deck--b .dj-deck-lado { background: rgba(96, 165, 250, .14); color: #60a5fa; }
+/* D21: el transcurrido y la duracion, los mismos elementos de antes, al centro del disco (encima del SVG). Con la cola
+   abierta a 900 o 1024 el plato baja a ~136 px y los dos siguen cabiendo (el disco interior mide ~118 px). */
 .dj-deck-tiempos {
-  display: flex; justify-content: space-between;
+  position: absolute; inset: 0;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
   font-variant-numeric: tabular-nums;
   font-size: 13px;
   color: var(--dj-text-time, #a8a8a8);
+  pointer-events: none;
 }
 .dj-deck-transcurrido { color: var(--dj-time-elapsed, #b7a3f5); }
+.dj-plato .dj-deck-transcurrido { font-size: 20px; font-weight: 600; }
 .dj-deck-seek { width: 100%; }
 .dj-deck-controles { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .dj-btn {
@@ -175,7 +196,7 @@
 .dj-control-rango { width: 100%; }
 .dj-control-extremos { display: flex; justify-content: space-between; color: var(--dj-text-muted, #888888); font-size: 12px; }
 
-/* Sub-paso e3a: "Audifonos (cue)", entre la mezcla y la biblioteca. El panel es el de .dj-mezcla y los
+/* Sub-paso e3a: la seccion "Audifonos", entre la mezcla y la biblioteca. El panel es el de .dj-mezcla y los
    avisos, el ambar de .dj-deck-aviso (los dos por selector agregado arriba). Una sola fila compacta
    (salida, canales, "Usar", "Quitar") que se parte sola cuando no entra. Sin colores nuevos ni animacion. */
 .dj-cue-cabeza { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 32px; margin-bottom: 8px; }
@@ -227,12 +248,12 @@
 .dj-biblioteca-nota { color: var(--dj-text-muted, #888888); font-size: 14px; }
 .dj-lista-scroll {
   margin-top: 10px;
-  /* 859: medido con dj-func (cs12) a 1280 px de ancho, con los decks cargados (con su registro), "Mezcla" (desde
-     1a T4b con las dos tiras de perillas, en una fila a ese ancho; desde 3a-1 con el boton de audifonos bajo cada
-     tira, +44) y "Audifonos (cue)" con una salida lista, el aviso de 3-4 y la fila de volumen y desfase (e3b): es lo
-     que ocupa la pagina fuera de la lista. Era 807 con el slider "Filtro" unico y 815 antes de 3a-1. Sin las notas de
-     cue. */
-  height: max(240px, calc(100vh - 859px));
+  /* 1082: medido con dj-func (cs12) a 1280x1400, con los decks cargados (con su registro y, desde 3a-3, el plato de
+     240 px), "Mezcla" (las dos tiras de perillas en una fila a ese ancho, con el boton de audifonos bajo cada tira) y
+     "Audifonos" con una salida lista, el aviso de 3-4 y la fila de volumen y desfase: es lo que ocupa la pagina fuera
+     de la lista. Sin las notas de cue. Por debajo de 1322 px de alto la lista queda en su minimo de 240 y la pagina
+     scrollea por fuera (D13, hasta 3b). */
+  height: max(240px, calc(100vh - 1082px));
   overflow-y: auto;
   border: 1px solid var(--dj-border, #2c2c2c);
   border-radius: 10px;

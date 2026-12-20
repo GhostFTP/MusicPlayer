@@ -100,6 +100,13 @@
 //         sin repetición (tp6); Espacio nada (tp7, D15); el click de respaldo (tp8, D17); pointercancel, foco y pestaña oculta
 //         sueltan (tp9); otra pista → punto 0 (tp10); sin «Al inicio» (tp11); el DOM (tp12). Los arranques de fuente se cuentan
 //         en el master (AudioBufferSourceNode.start): así se ve una doble acción que deja el deck en el mismo lugar.
+//   · pl  (DJ-V2 rebanada 1, 3a-3: el PLATO de cada deck, plato.js cableado en el rAF de la consola) con la posición fijada
+//         por la barra (nunca esperando reloj para afirmar un ángulo): tamaño y aria-hidden (pl1), el anillo contra
+//         offsetAnillo y su umbral (pl2), la marca contra anguloPlato en pausa (pl3) y sonando (pl4), movimiento reducido
+//         (pl5), los colores de deck (pl6), los tiempos reubicados (pl7) y otra pista → anillo y marca en 0 (pl8). Los
+//         valores esperados se calculan ACÁ (200 grados por segundo de posición; 2πr del círculo), no importando plato.js.
+//   · sp1 (3a-3, D15) Espacio sobre el CUE: el botón tapa su keyup (un oyente en document.body, que corre después de
+//         React, lo ve con defaultPrevented) y el Espacio real no lo activa (0 clicks, 0 arranques).
 // El audio es el WAV sintético de tablet-util (120 s). El play()/pause() nativo y history.back/go se
 // cuentan instrumentando los prototipos en la página.
 //
@@ -1116,6 +1123,180 @@ try {
   }
   ok('tp12_dom_cue_sin_aria_pressed_nombre_y_audifonos_igual', ['A', 'B'].every((l) => t12[l].n === 1 && t12[l].pressed === null && t12[l].title === TITULO_CUE && t12[l].texto === 'CUE'
     && t12[l].aud.n === 1 && t12[l].aud.pressed === 'false' && t12[l].aud.texto === `Audífonos ${l}`), t12);
+
+  // ── pl (3a-3): el plato. A con n1 en pausa (dur 120 s), B con n2 en pausa ──
+  // El ángulo esperado, escrito aparte: 100/3 rpm = 200 grados por segundo de POSICIÓN. difAng: la distancia en el círculo.
+  const angEsp = (pos) => (pos * 200) % 360;
+  const difAng = (a, b) => { const d = Math.abs(a - b) % 360; return Math.min(d, 360 - d); };
+  const TOL_ANILLO = 0.52;   // el umbral de escritura (0,5 unidades) + el redondeo a 2 decimales
+  // Todo en UNA evaluación: la posición (la barra) y el plato los escribe el MISMO cuadro del rAF.
+  const plato = (lado) => p.evaluate(({ lado }) => {
+    const d = document.querySelector(`.dj-deck[data-lado="${lado}"]`);
+    const pl = d?.querySelector('.dj-plato'), svg = pl?.querySelector('svg'), an = pl?.querySelector('.dj-plato-anillo');
+    const g = pl?.querySelector('.dj-plato-marca')?.parentNode, r = d?.querySelector('.dj-deck-seek');
+    if (!pl || !svg || !an || !g || !r) return null;
+    const m = /rotate\(\s*([-\d.e]+)/.exec(g.getAttribute('transform') ?? '');
+    const q = pl.getBoundingClientRect(), cs = getComputedStyle(d);
+    return { pos: Number(r.value), dur: Number(r.max), ang: m ? Number(m[1]) : NaN, offTxt: an.getAttribute('stroke-dashoffset'),
+      off: Number(an.getAttribute('stroke-dashoffset')), circ: 2 * Math.PI * Number(an.getAttribute('r')), estado: d.dataset.estado,
+      ancho: Math.round(q.width * 100) / 100, alto: Math.round(q.height * 100) / 100, centro: Math.round((q.left + q.width / 2 - (d.getBoundingClientRect().left + d.getBoundingClientRect().width / 2)) * 100) / 100,
+      contenido: Math.round((d.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)) * 100) / 100, oculto: svg.getAttribute('aria-hidden') };
+  }, { lado });
+  const platoTras = async (lado) => { await pintado(); return plato(lado); };
+  const tiemposEnPlato = () => p.evaluate(() => ['A', 'B'].map((l) => {
+    const d = document.querySelector(`.dj-deck[data-lado="${l}"]`), pl = d?.querySelector('.dj-plato');
+    const t = pl?.querySelector('.dj-deck-transcurrido'), u = pl?.querySelector('.dj-deck-duracion');
+    if (!pl || !t || !u) return null;
+    const P = pl.getBoundingClientRect(), T = t.getBoundingClientRect(), U = u.getBoundingClientRect();
+    const dentro = (x) => x.width > 0 && x.left >= P.left && x.right <= P.right && x.top >= P.top && x.bottom <= P.bottom;
+    return { dentro: dentro(T) && dentro(U), separados: T.bottom <= U.top + 0.5, anchoT: Math.round(T.width), anchoPlato: Math.round(P.width) };
+  }));
+
+  // pl1 (D9, D22): cada deck con UN plato cuadrado de min(240px, ancho de su contenido), centrado, con el SVG aria-hidden; los
+  // tiempos caben dentro y no se pisan. A 1280×800 y 900×800 y con la cola abierta a 1280×800 y a 900×800 (ahí el deck es el más
+  // angosto: el registro de dj-matriz lo da entre 168 y 230 px).
+  const pp1 = {};
+  const medirPp1 = async (k) => { await sleep(300); pp1[k] = { A: await platoTras('A'), B: await platoTras('B'), n: await p.locator('.dj-plato').count(), t: await tiemposEnPlato() }; };
+  await medirPp1('1280');
+  await p.setViewportSize({ width: 900, height: 800 }); await medirPp1('900');
+  await p.evaluate(() => document.querySelector('.player-bar .queue-btn')?.click());
+  await esperar(() => p.evaluate(() => !!document.querySelector('.layout > .queue-panel')), 2000);
+  await medirPp1('cola_900');
+  await p.setViewportSize({ width: 1280, height: 800 }); await medirPp1('cola_1280');
+  const colaPp1 = await p.evaluate(() => !!document.querySelector('.layout > .queue-panel'));
+  await p.evaluate(() => document.querySelector('.player-bar .queue-btn')?.click());
+  await esperar(() => p.evaluate(() => !document.querySelector('.layout > .queue-panel')), 2000);
+  await sleep(300);
+  const pp1ok = (x) => !!x && x.ancho <= 240 && x.ancho <= x.contenido + 0.5 && Math.abs(x.ancho - Math.min(240, x.contenido)) <= 0.5
+    && Math.abs(x.ancho - x.alto) <= 0.5 && Math.abs(x.centro) <= 0.5 && x.oculto === 'true';
+  ok('pl1_plato_cuadrado_min_240_centrado_y_oculto', colaPp1 && Object.values(pp1).every((v) => v.n === 2 && pp1ok(v.A) && pp1ok(v.B) && v.t.every((t) => t && t.dentro && t.separados))
+    && pp1.cola_900.A.ancho < 240,
+  Object.fromEntries(Object.entries(pp1).map(([k, v]) => [k, { n: v.n, A: v.A && { ancho: v.A.ancho, alto: v.A.alto, contenido: v.A.contenido, centro: v.A.centro, oculto: v.A.oculto },
+    B: v.B && { ancho: v.B.ancho, contenido: v.B.contenido }, t: v.t }])));
+
+  // pl2: el anillo. A la mitad, offset = 2πr·0,5; en 0, 2πr; al final, 0 (± el umbral). Un cambio de 0,3 unidades NO lo
+  // reescribe (el texto del atributo queda idéntico); uno de 1 unidad, sí.
+  await fijar('A', 60); const a2m = await platoTras('A');
+  await fijar('A', 0); const a2c = await platoTras('A');
+  const dur2 = a2c?.dur ?? 0;
+  await fijar('A', dur2); const a2f = await platoTras('A');
+  await fijar('A', dur2 / 2); const a2h = await platoTras('A');
+  const paso = (u) => (u * dur2) / (a2h?.circ || 1);   // segundos que mueven el anillo `u` unidades
+  await fijar('A', dur2 / 2 + paso(0.3)); const a2s = await platoTras('A');
+  await fijar('A', dur2 / 2 + paso(1)); const a2g = await platoTras('A');
+  const offEsp = (x) => x.circ * (1 - x.pos / x.dur);
+  ok('pl2_anillo_sigue_offsetAnillo_y_su_umbral', !!a2m && !!a2c && !!a2f && !!a2h && !!a2s && !!a2g && dur2 > 0
+    && Math.abs(a2h.off - a2h.circ * 0.5) <= TOL_ANILLO && Math.abs(a2c.off - a2c.circ) <= TOL_ANILLO && Math.abs(a2f.off) <= TOL_ANILLO
+    && Math.abs(a2m.off - offEsp(a2m)) <= TOL_ANILLO && a2s.offTxt === a2h.offTxt && a2s.pos !== a2h.pos && a2g.offTxt !== a2h.offTxt && Math.abs(a2g.off - offEsp(a2g)) <= TOL_ANILLO,
+  { circ: a2h?.circ, mitad: a2h && [a2h.pos, a2h.off], cero: a2c && [a2c.pos, a2c.off], fin: a2f && [a2f.pos, a2f.off], m60: a2m && [a2m.pos, a2m.off],
+    umbral03: a2s && [a2s.pos, a2s.offTxt], umbral1: a2g && [a2g.pos, a2g.offTxt] });
+
+  // pl3: la marca. Tras un seek a 37,3 s (7460 grados → 260), el ángulo es el de la posición (± 0,5); en pausa no cambia en
+  // 500 ms (el atributo queda idéntico); otro seek, a 12,3 s (2460 → 300), la mueve con él.
+  await fijar('A', 37.3); const a3a = await platoTras('A');
+  await sleep(500); const a3b = await platoTras('A');
+  await fijar('A', 12.3); const a3c = await platoTras('A');
+  ok('pl3_marca_sigue_la_posicion_y_quieta_en_pausa', !!a3a && !!a3b && !!a3c && a3a.estado === 'pausa' && a3b.estado === 'pausa'
+    && difAng(a3a.ang, angEsp(a3a.pos)) <= 0.5 && a3b.ang === a3a.ang && a3b.pos === a3a.pos && difAng(a3c.ang, angEsp(a3c.pos)) <= 0.5 && a3c.ang !== a3a.ang,
+  { a: a3a && [a3a.pos, a3a.ang], b: a3b && [a3b.pos, a3b.ang], c: a3c && [a3c.pos, a3c.ang] });
+
+  // pl4: sonando, cada lectura cuadra con su POSICIÓN y lo que giró entre dos lecturas es lo que avanzó la posición × 200
+  // (mod 360), no lo que pasó en el reloj de pared.
+  await fijar('A', 10); await tocarPlay('A', 'sonando'); await sleep(300);
+  const a4a = await platoTras('A'); await sleep(700); const a4b = await platoTras('A');
+  await tocarPlay('A', 'pausa');
+  const giro4 = a4a && a4b ? ((a4b.ang - a4a.ang) % 360 + 360) % 360 : NaN, esp4 = a4a && a4b ? (((a4b.pos - a4a.pos) * 200) % 360 + 360) % 360 : NaN;
+  ok('pl4_sonando_el_giro_sigue_a_la_posicion', !!a4a && !!a4b && a4a.estado === 'sonando' && a4b.pos - a4a.pos > 0.4
+    && difAng(a4a.ang, angEsp(a4a.pos)) <= 0.5 && difAng(a4b.ang, angEsp(a4b.pos)) <= 0.5 && difAng(giro4, esp4) <= 1,
+  { a: a4a && [a4a.pos, a4a.ang, a4a.estado], b: a4b && [a4b.pos, a4b.ang], giro: giro4, esperado: esp4 });
+
+  // pl5 (D23): con prefers-reduced-motion: reduce la marca queda en 0 aunque suene y el anillo SÍ avanza; al volver a
+  // no-preference (el mismo montaje: el oyente de matchMedia) la marca vuelve a seguir la posición.
+  await p.emulateMedia({ reducedMotion: 'reduce' });
+  await fijar('A', 20); await tocarPlay('A', 'sonando'); await sleep(400);
+  const a5a = await platoTras('A'); await sleep(600); const a5b = await platoTras('A');
+  await p.emulateMedia({ reducedMotion: 'no-preference' }); await sleep(200);
+  const a5c = await platoTras('A'); await sleep(300); const a5d = await platoTras('A');
+  await tocarPlay('A', 'pausa');
+  ok('pl5_movimiento_reducido_marca_fija_anillo_sigue', !!a5a && !!a5b && !!a5c && !!a5d && a5a.estado === 'sonando' && a5b.estado === 'sonando'
+    && a5a.ang === 0 && a5b.ang === 0 && a5b.off < a5a.off - 0.5 && Math.abs(a5b.off - offEsp(a5b)) <= TOL_ANILLO
+    && difAng(a5c.ang, angEsp(a5c.pos)) <= 0.5 && difAng(a5d.ang, angEsp(a5d.pos)) <= 0.5 && a5d.ang !== a5c.ang,
+  { reducido: [a5a && [a5a.pos, a5a.ang, a5a.off], a5b && [a5b.pos, a5b.ang, a5b.off]], vuelve: [a5c && [a5c.pos, a5c.ang], a5d && [a5d.pos, a5d.ang]] });
+
+  // pl6 (D8, D10, D24): el anillo de A es #22c55e y el de B #60a5fa (estilo calculado), la letra del deck lleva su color, y
+  // ningún otro elemento del deck usa ninguno de los dos (color, fondo, bordes, contorno, stroke ni fill).
+  const p6 = await p.evaluate(() => {
+    const COL = { A: 'rgb(34, 197, 94)', B: 'rgb(96, 165, 250)' }, MARCAS = ['34, 197, 94', '96, 165, 250'];
+    const PROPS = ['color', 'backgroundColor', 'borderTopColor', 'borderRightColor', 'borderBottomColor', 'borderLeftColor', 'outlineColor', 'stroke', 'fill'];
+    return Object.fromEntries(['A', 'B'].map((l) => {
+      const d = document.querySelector(`.dj-deck[data-lado="${l}"]`), an = d?.querySelector('.dj-plato-anillo'), et = d?.querySelector('.dj-deck-lado');
+      if (!d || !an || !et) return [l, null];
+      const otros = [d, ...d.querySelectorAll('*')].filter((e) => e !== an && e !== et && !et.contains(e)).flatMap((e) => {
+        const cs = getComputedStyle(e);
+        return PROPS.filter((k) => MARCAS.some((m) => String(cs[k]).includes(m))).map((k) => `${e.getAttribute('class') ?? e.tagName}:${k}`);
+      });
+      return [l, { anillo: getComputedStyle(an).stroke, etiqueta: getComputedStyle(et).color, esperado: COL[l], otros: otros.slice(0, 8), nOtros: otros.length }];
+    }));
+  });
+  ok('pl6_colores_de_deck_solo_en_anillo_y_etiqueta', ['A', 'B'].every((l) => p6[l] && p6[l].anillo === p6[l].esperado && p6[l].etiqueta === p6[l].esperado && p6[l].nOtros === 0), p6);
+
+  // pl7 (D21): los tiempos son los MISMOS nodos (uno de cada uno por deck, dentro del plato; el nodo marcado antes sigue ahí
+  // tras otro render) y se siguen escribiendo: el transcurrido con la posición y la duración con la pista.
+  await p.evaluate(() => { for (const l of ['A', 'B']) { const t = document.querySelector(`.dj-deck[data-lado="${l}"] .dj-deck-transcurrido`); if (t) t.__pl7 = l; } });
+  await fijar('A', 65); await fijar('B', 3);
+  const p7 = await p.evaluate(() => Object.fromEntries(['A', 'B'].map((l) => {
+    const d = document.querySelector(`.dj-deck[data-lado="${l}"]`);
+    const ts = d.querySelectorAll('.dj-deck-transcurrido'), us = d.querySelectorAll('.dj-deck-duracion'), cs = d.querySelectorAll('.dj-deck-tiempos');
+    const reloj = [...d.querySelectorAll('*')].filter((e) => e.children.length === 0 && /^\d+:\d\d$/.test(e.textContent.trim())).length;
+    return [l, { nT: ts.length, nU: us.length, nCaja: cs.length, enPlato: !!cs[0]?.closest('.dj-plato'), mismo: ts[0]?.__pl7 === l, reloj }];
+  })));
+  const d7a = await leerTras('A'), d7b = await leerTras('B');
+  const txt7 = await p.evaluate(() => ['A', 'B'].map((l) => document.querySelector(`.dj-deck[data-lado="${l}"] .dj-deck-transcurrido`)?.textContent));
+  const mmss7 = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+  ok('pl7_tiempos_reubicados_mismos_nodos_y_vivos', ['A', 'B'].every((l) => p7[l].nT === 1 && p7[l].nU === 1 && p7[l].nCaja === 1 && p7[l].enPlato && p7[l].mismo && p7[l].reloj === 2)
+    && txt7[0] === '1:05' && txt7[1] === '0:03' && d7a?.duracionTxt === mmss7(Number(await p.locator(sel('A', '.dj-deck-seek')).getAttribute('max'))) && !!d7b,
+  { p7, txt7, duracion: d7a?.duracionTxt });
+
+  // pl8: con A en 47,3 s (anillo avanzado, marca en 100 grados), cargar otra pista deja anillo en 0 (offset = 2πr) y marca en
+  // 0. Después A vuelve a n1, en pausa en 0. (Vaciar un deck no tiene camino en la página: no se mide.)
+  await fijar('A', 47.3); const a8a = await platoTras('A');
+  await cargarEn('A', n3);
+  await esperarDeck('A', (d) => d.estado === 'pausa' && d.titulo === n3.title);
+  const a8b = await platoTras('A');
+  ok('pl8_otra_pista_anillo_y_marca_en_0', !!a8a && !!a8b && a8a.off < a8a.circ - 10 && difAng(a8a.ang, 100) <= 0.5
+    && a8b.pos === 0 && Math.abs(a8b.off - a8b.circ) <= TOL_ANILLO && a8b.ang === 0,
+  { antes: a8a && [a8a.pos, a8a.ang, a8a.off], despues: a8b && [a8b.pos, a8b.ang, a8b.off, a8b.circ] });
+  await cargarEn('A', n1); await esperarDeck('A', (d) => d.estado === 'pausa' && d.titulo === n1.title);
+  await fijar('B', 0); await sleep(100);
+
+  // sp1 (3a-3, D15): Espacio sobre el CUE. El host tapa el keydown en captura (no sirve para medir al botón), pero NO el keyup:
+  // un keyup de Espacio cancelable despachado sobre el CUE llega a document.body (que corre después de React) con
+  // defaultPrevented. Con el Espacio REAL y el foco en el CUE: 0 clicks en el botón, 0 arranques, sin apretar ni moverse.
+  await fijar('A', 25); await sleep(100);
+  await p.evaluate((s) => {
+    window.__sp = { teclas: [], clicks: 0 };
+    window.__spTecla = (e) => { if (e.key === ' ') window.__sp.teclas.push([e.type, e.isTrusted, e.defaultPrevented]); };
+    document.body.addEventListener('keydown', window.__spTecla); document.body.addEventListener('keyup', window.__spTecla);
+    window.__spClick = () => { window.__sp.clicks++; };
+    document.querySelector(s)?.addEventListener('click', window.__spClick);
+  }, cueT('A'));
+  const sinte = await p.evaluate((s) => document.querySelector(s)?.dispatchEvent(new KeyboardEvent('keyup', { key: ' ', code: 'Space', bubbles: true, cancelable: true })), cueT('A'));
+  n0 = await arr();
+  const s1a = await leerTras('A');
+  await p.locator(cueT('A')).focus(); await p.keyboard.press('Space'); await sleep(250);
+  const s1b = await leerTras('A'), s1n = (await arr()) - n0, s1ap = await apretadoCue('A');
+  const sp = await p.evaluate((s) => {
+    document.body.removeEventListener('keydown', window.__spTecla); document.body.removeEventListener('keyup', window.__spTecla);
+    document.querySelector(s)?.removeEventListener('click', window.__spClick);
+    return window.__sp;
+  }, cueT('A'));
+  await p.evaluate(() => document.activeElement?.blur());
+  ok('sp1_espacio_sobre_cue_tapado_por_el_boton', sinte === false && JSON.stringify(sp.teclas[0]) === JSON.stringify(['keyup', false, true])
+    && sp.teclas.some((t) => t[0] === 'keyup' && t[1] === true && t[2] === true) && sp.clicks === 0 && s1n === 0 && s1ap === null
+    && !!s1a && !!s1b && s1b.estado === 'pausa' && s1b.pos === s1a.pos,
+  { despachado: sinte, teclas: sp.teclas, clicks: sp.clicks, arranques: s1n, apretado: s1ap, pos: [s1a?.pos, s1b?.pos] });
+  await fijar('A', 0); await sleep(100);
+
   await p.evaluate(() => { if (window.__tpStart) { AudioBufferSourceNode.prototype.start = window.__tpStart; delete window.__tpStart; } });
   await p.mouse.move(2, 2); await sleep(150);
 
@@ -1854,20 +2035,20 @@ try {
     && q10a.sinks.length === q10.sinks.length && q10b.sinks.length === q10.sinks.length && q10a.cues === q10.cues && q10b.cues === q10.cues,
   { q10, q10a, q10b, u10a: u10a.textoEstado, u10b: u10b.textoEstado });
   REG.alto_en_sesion = await medirAlto();
-  // cs12: el alto de la biblioteca (djrev/dj.css desde 0a C4, .dj-lista-scroll = calc(100vh − 859px), medido en este mismo estado:
-  // decks cargados con su registro, «Mezcla» y «Audífonos» con una salida lista, el aviso de 3-4 y, desde e3b,
+  // cs12: el alto de la biblioteca (djrev/dj.css desde 0a C4, .dj-lista-scroll = calc(100vh − 1082px), medido en este mismo
+  // estado: decks cargados con su registro, «Mezcla» y «Audífonos» con una salida lista, el aviso de 3-4 y, desde e3b,
   // la fila de volumen y desfase; 1a T4b: la Mezcla con las dos tiras de perillas, en una fila a 1280, y X medido = 815, era
-  // 807; 3a-1: el botón de audífonos bajo cada tira, X medido = 859). Desde 3a-1 se mide a 1280×1200 y no a 1080: a 1080
-  // la lista pediría 1080 − 859 = 221 px y manda su mínimo de 240 (D13: la página scrollea hasta 3b), así que ahí el caso
-  // no podría afirmar las dos cosas. A 1280×1200 la lista mide 1200 − 859 = 341 px, la página no scrollea por fuera y
-  // debajo de la lista sólo
-  // quedan los paddings de abajo (el hueco a 800 px de alto, donde la lista está en su mínimo y la página
-  // desborda, es el mismo: lo que hay debajo de la lista no depende del alto).
-  await p.setViewportSize({ width: 1280, height: 1200 }); await sleep(300);
+  // 807; 3a-1: el botón de audífonos bajo cada tira, X medido = 859; 3a-3: el plato de 240 px en cada deck, X medido = 1082).
+  // Desde 3a-3 se mide a 1280×1400 (antes 1200): a 1200 la lista pediría 1200 − 1082 = 118 px y manda su mínimo de 240 (D13:
+  // la página scrollea hasta 3b), así que ahí el caso no podría afirmar las dos cosas; el alto mínimo que sirve es
+  // 1082 + 240 = 1322, y 1400 deja margen. A 1280×1400 la lista mide 1400 − 1082 = 318 px, la página no scrollea por fuera
+  // y debajo de la lista sólo quedan los paddings de abajo (el hueco a 800 px de alto, donde la lista está en su mínimo y
+  // la página desborda, es el mismo: lo que hay debajo de la lista no depende del alto).
+  await p.setViewportSize({ width: 1280, height: 1400 }); await sleep(300);
   const alto12 = await medirAlto();
   await p.setViewportSize({ width: 1280, height: 800 }); await sleep(300);
   const pie = REG.alto_en_sesion ? REG.alto_en_sesion.scrollH - (REG.alto_en_sesion.clientH - REG.alto_en_sesion.hueco) : null;   // lo que hay debajo de la lista, a 800
-  ok('cs12_biblioteca_llena_el_alto_sin_scroll_exterior', !!alto12 && alto12.lista === 1200 - 859 && alto12.scrollH <= alto12.clientH && pie !== null && Math.abs(alto12.hueco - pie) <= 1,
+  ok('cs12_biblioteca_llena_el_alto_sin_scroll_exterior', !!alto12 && alto12.lista === 1400 - 1082 && alto12.scrollH <= alto12.clientH && pie !== null && Math.abs(alto12.hueco - pie) <= 1,
     { alto12, pie });
 
   // cs12b (rebanada 1, 3a-1): en la fila ÚNICA de la Mezcla (1280×800, data-fila="una") Volumen A, Crossfader y Volumen B

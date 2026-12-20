@@ -1,6 +1,6 @@
-// MODO DJ · transporte de un deck (DJ-V2 rebanada 1, sub-paso 1): la máquina CUE estilo CDJ. PURO: no importa nada, no
+// MODO DJ · transporte de un deck (DJ-V2 rebanada 1, sub-paso 1): la máquina del CUE de transporte. PURO: no importa nada, no
 // crea AudioContext, no escribe AudioParam, no usa Date ni performance (lo prueba dj-unit con node y un deck falso).
-// Todavía no lo importa nadie: la vista y el MIDI lo cablean en sub-pasos posteriores.
+// Lo importa ConsolaDj.jsx desde 3a-2 (el botón CUE y el PLAY de cada deck); el MIDI lo cablea en el sub-paso 4.
 //
 // NOMBRES: en el motor «cue» es el de AUDÍFONOS (fijarCue, cue(), estadoBotonCue). El punto de transporte se llama
 // `puntoCue` y vive SÓLO acá; no tiene nada que ver con el cue a audífonos.
