@@ -9,6 +9,7 @@ import { estadoBotonCue, textoNotaCue } from './motor/cue.js';
 import BibliotecaDj from './BibliotecaDj.jsx';
 import { mmss, khz } from './formato.js';
 import { validarProveedor, almacenSeguro, llamarGancho } from './proveedor.js';
+import { crearTransporte } from './transporte.js';
 
 // DJRev / la consola del Modo DJ: el motor, los dos decks, la Mezcla, el cue y la Biblioteca (DJ-V2 0c2: sale de
 // dj/DjPage.jsx tal cual; la cabecera de esa pagina sigue explicando su conducta). Lo del anfitrion llega por el
@@ -20,6 +21,21 @@ import { validarProveedor, almacenSeguro, llamarGancho } from './proveedor.js';
 
 const LADOS = ['A', 'B'];
 const DECK_VACIO = Object.freeze({ cargando: null, aviso: null, confirmar: null });
+
+// DJ-V2 rebanada 1, 3a-2: el CUE de transporte de un lado = su transporte (transporte.js) y el gesto del botón en curso
+// ('puntero', 'enter' o null). `tragarClick`: el click que llega detrás de un gesto de puntero ya se manejó (D17).
+const nuevoCue = (deck) => ({ t: crearTransporte(deck), gesto: null, tragarClick: false });
+// Corta el gesto en curso y suelta el CUE (cancelar = soltarCue sólo si estaba apretado: una vez por gesto). `sinClick`:
+// el gesto terminó sin un click detrás (pointercancel), no hay nada que tragar. true si había algo que soltar.
+function cortarCue(c, sinClick = false) {
+  if (!c) return false;
+  const habia = c.gesto !== null || c.t.estado().cueApretado;
+  c.gesto = null;
+  if (sinClick) c.tragarClick = false;
+  c.t.cancelar();
+  return habia;
+}
+const TITULO_CUE_TRANSPORTE = 'Mantén apretado para escuchar desde el punto cue; al soltar, vuelve a él';
 
 function ConsolaDj({ diag, proveedor }) {
   const proveedorRef = useRef(proveedor);
@@ -46,9 +62,20 @@ function ConsolaDj({ diag, proveedor }) {
   // 1a T5: cada PerillaDj montada deja acá su pintor ('lado:tipo' → (v, sinSync) => …). El MIDI de una perilla llama al
   // setter en silencio y después pinta ESA perilla con el valor que el motor ya tiene: 0 renders por mensaje.
   const perillasRef = useRef(new Map());
+  // 3a-2 (D19): un CUE de transporte por lado (nuevoCue) sobre el deck de ESTE motor. Vive en un ref para que el MIDI
+  // (sub-paso 4) use las mismas instancias. Con StrictMode el efecto corre dos veces: la limpieza cancela los suyos y el
+  // segundo montaje los reemplaza, así que nunca hay dos por deck.
+  const transportesRef = useRef({ A: null, B: null });
   useEffect(() => {
     const m = crearMotor();
     motorRef.current = m;
+    const transportes = { A: nuevoCue(m.decks.A), B: nuevoCue(m.decks.B) };
+    transportesRef.current = transportes;
+    // Ventana sin foco o pestaña oculta con un CUE apretado: se suelta (el pointerup o el keyup pueden no llegar nunca).
+    const soltarTodos = () => { let hubo = false; for (const lado of LADOS) hubo = cortarCue(transportes[lado]) || hubo; if (hubo) setVersion((v) => v + 1); };
+    const alOcultar = () => { if (document.visibilityState === 'hidden') soltarTodos(); };
+    window.addEventListener('blur', soltarTodos);
+    document.addEventListener('visibilitychange', alOcultar);
     let cuadro = 0;
     const quitar = m.suscribir(() => {
       if (silencioRef.current) return;
@@ -87,6 +114,10 @@ function ConsolaDj({ diag, proveedor }) {
     return () => {
       quitar();
       cancelAnimationFrame(cuadro);
+      window.removeEventListener('blur', soltarTodos);
+      document.removeEventListener('visibilitychange', alOcultar);
+      for (const lado of LADOS) cortarCue(transportes[lado]);   // antes de cerrar el motor: el deck todavía responde
+      if (transportesRef.current === transportes) transportesRef.current = { A: null, B: null };
       for (const lado of LADOS) { controles[lado]?.abort(); controles[lado] = null; }
       m.cerrar();          // también cierra la conexión MIDI (alCerrar)
       conexion.cerrar();   // idempotente
@@ -134,11 +165,17 @@ function ConsolaDj({ diag, proveedor }) {
     controlesRef.current[lado] = null;
     // Si falla, el deck queda EXACTAMENTE como estaba (lo cargado antes sigue ahí): sólo sale el aviso.
     if (!r.ok) { ponerUi(lado, { cargando: null, aviso: r.error.mensaje }); return; }
+    // 3a-2: otra pista en el deck: se corta un CUE en curso y el punto cue vuelve a 0 (reiniciar, R11 de transporte.js).
+    const cueLado = transportesRef.current[lado];
+    cortarCue(cueLado);
     m.decks[lado].cargarBuffer(r.buffer, { pista, registro: r.registro });
+    cueLado?.t.reiniciar();
     ponerUi(lado, { cargando: null, aviso: null });
   }, [ponerUi]);
 
   const cancelarAviso = useCallback((lado) => ponerUi(lado, { aviso: null, confirmar: null }), [ponerUi]);
+  // 3a-2: PLAY pasa por el transporte (R6/R7): con CUE apretado deja sonando al soltar (D6); si no, play o pausa como antes.
+  const tocarPlay = useCallback((lado) => { transportesRef.current[lado]?.t.play(); }, []);
   // Sub-paso e3b: el botón «Cue» de un deck. Dentro del clic (el primer cue puede crear el contexto de cue).
   const alternarCue = useCallback((lado) => {
     const m = motorRef.current;
@@ -174,7 +211,8 @@ function ConsolaDj({ diag, proveedor }) {
         {LADOS.map((lado) => (
           <Deck key={lado} lado={lado} deck={motor?.decks[lado] ?? null} estado={motor?.decks[lado].estado() ?? null}
             ui={ui[lado]} vistas={vistasRef.current} onCargar={cargar} onCancelar={cancelarAviso}
-            cueActivo={!!cue?.activo[lado]} Insignia={Insignia} />
+            cueActivo={!!cue?.activo[lado]} Insignia={Insignia}
+            transporte={transportesRef.current[lado]} onPlay={tocarPlay} refrescar={refrescar} />
         ))}
       </div>
       <MezclaDj motor={motor} refrescar={refrescar} enSilencio={enSilencio} midi={midi} onConectarMidi={conectarMidi}
@@ -185,7 +223,46 @@ function ConsolaDj({ diag, proveedor }) {
   );
 }
 
-function Deck({ lado, deck, estado, ui, vistas, onCargar, onCancelar, cueActivo, Insignia }) {
+// 3a-2: el botón CUE de transporte (D18: momentáneo, apretar y soltar; sin aria-pressed, data-apretado="1" mientras
+// está apretado). Puntero principal con captura, o Enter sin repetición; Espacio no hace nada (D15: el host ya lo tapa).
+// Soltar, pointercancel, perder la captura o el foco: se suelta una sola vez por gesto (cortarCue). El click sólo actúa
+// sin un gesto antes (D17: la tecnología asistiva activa el botón sin puntero ni teclado) y es un toque rápido.
+function CueTransporte({ lado, c, cargado, refrescar }) {
+  const apretar = (gesto) => { c.gesto = gesto; c.t.apretarCue(); refrescar(); };
+  const soltar = (gesto, sinClick) => { if (c?.gesto === gesto && cortarCue(c, sinClick)) refrescar(); };
+  return (
+    <button type="button" className="dj-btn dj-cue-transporte" data-lado={lado} disabled={!cargado || !c}
+      data-apretado={c?.t.estado().cueApretado ? '1' : undefined}
+      aria-label={`CUE del deck ${lado}`} title={TITULO_CUE_TRANSPORTE}
+      onPointerDown={(e) => {
+        if (!c || e.button !== 0 || c.gesto) return;
+        c.tragarClick = true;
+        try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* sin un puntero activo con ese id */ }
+        apretar('puntero');
+      }}
+      onPointerUp={() => soltar('puntero', false)}
+      onPointerCancel={() => soltar('puntero', true)}
+      onLostPointerCapture={() => soltar('puntero', false)}
+      onKeyDown={(e) => {
+        if (e.key !== 'Enter' || !c) return;   // D15: Espacio (y cualquier otra tecla) no hace nada acá
+        e.preventDefault();                     // sin el click que Enter sintetiza en un botón
+        if (e.repeat || c.gesto) return;
+        apretar('enter');
+      }}
+      onKeyUp={(e) => { if (e.key === 'Enter') soltar('enter', false); }}
+      onBlur={() => { if (c?.gesto) soltar(c.gesto, false); }}
+      onClick={() => {
+        if (!c) return;
+        if (c.tragarClick) { c.tragarClick = false; return; }
+        if (c.gesto) return;
+        c.t.apretarCue(); c.t.soltarCue(); refrescar();
+      }}>
+      CUE
+    </button>
+  );
+}
+
+function Deck({ lado, deck, estado, ui, vistas, onCargar, onCancelar, cueActivo, Insignia, transporte, onPlay, refrescar }) {
   const cargado = !!estado?.cargado;
   const pista = estado?.meta?.pista ?? null;
   const registro = estado?.meta?.registro ?? null;
@@ -250,14 +327,12 @@ function Deck({ lado, deck, estado, ui, vistas, onCargar, onCancelar, cueActivo,
       />
 
       <div className="dj-deck-controles">
+        {/* 3a-2: CUE a la izquierda de PLAY; «Al inicio» ya no está (D4: CUE con el punto cue en 0 hace lo mismo). */}
+        <CueTransporte lado={lado} c={transporte} cargado={cargado} refrescar={refrescar} />
         <button type="button" className="dj-btn dj-play" disabled={!cargado}
           aria-label={`${sonando ? 'Pausar' : 'Reproducir'} el deck ${lado}`}
-          onClick={() => (sonando ? deck?.pausa() : deck?.play())}>
+          onClick={() => onPlay(lado)}>
           {sonando ? 'Pausa' : 'Play'}
-        </button>
-        <button type="button" className="dj-btn dj-inicio" disabled={!cargado}
-          aria-label={`Volver al inicio del deck ${lado}`} onClick={() => deck?.alInicio()}>
-          Al inicio
         </button>
         <span className="dj-deck-estado">{textoEstado}</span>
       </div>

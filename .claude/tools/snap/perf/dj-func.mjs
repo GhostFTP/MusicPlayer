@@ -13,7 +13,7 @@
 //         44 100 Hz con latencyHint 'interactive' (m1d), y queda 'running'; cargar el WAV en A y en B
 //         muestra la duración y el registro (bytes, ms de bajada y de decodificación, sampleRate 44 100
 //         del buffer, canales, memoria) y pide /stream con Bearer, sin ?token=;
-//         play/pausa/seek/al inicio mueven la posición (tolerancia TOL_S, justificada abajo); en la
+//         play/pausa/seek mueven la posición y CUE sonando vuelve a 0 (m7, desde 3a-2; era «Al inicio») (tolerancia TOL_S, justificada abajo); en la
 //         barra de posición F y M se tapan y las flechas no; > 900 s avisa y no baja; 96 kHz avisa antes
 //         de bajar; la pista más larga (≤ 900 s) a la tasa del contexto (44 100) queda bajo 400 MB y se
 //         baja sin aviso de memoria (el aviso en sí lo prueba dj-unit con 96 000); 401 y HTML con 200 avisan sin tocar el deck ni dar error de página; salir de /dj
@@ -94,6 +94,12 @@
 //         vez, en un .js que no era del arranque (p0_2); con ese .js abortado, /dj avisa «No se pudo abrir el Modo DJ» y la
 //         barra lateral sigue, sin error de página (p0_3), y lo que sonaba queda en pausa (p0_4: con la barra oculta no habría
 //         cómo pararlo). Registro: ms hasta la página y hasta la pausa (p0_ms_primera_entrada).
+//   · tp  (DJ-V2 rebanada 1, 3a-2: el CUE de transporte, transporte.js cableado en ConsolaDj) con ratón, teclado y un click
+//         SINTÉTICO (element.click(), como la tecnología asistiva): en pausa suena y al soltar vuelve (tp1); sonando, se para en
+//         el punto (tp2); fija el punto (tp3); al final sólo salta (tp4); PLAY con CUE apretado sigue al soltar (tp5, D6); Enter
+//         sin repetición (tp6); Espacio nada (tp7, D15); el click de respaldo (tp8, D17); pointercancel, foco y pestaña oculta
+//         sueltan (tp9); otra pista → punto 0 (tp10); sin «Al inicio» (tp11); el DOM (tp12). Los arranques de fuente se cuentan
+//         en el master (AudioBufferSourceNode.start): así se ve una doble acción que deja el deck en el mismo lugar.
 // El audio es el WAV sintético de tablet-util (120 s). El play()/pause() nativo y history.back/go se
 // cuentan instrumentando los prototipos en la página.
 //
@@ -700,6 +706,17 @@ try {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, String(v));
     el.dispatchEvent(new Event('input', { bubbles: true }));
   }, { lado, v });
+  // 3a-2: el CUE de transporte de cada deck. Apretarlo con el RATÓN real (down, dos cuadros; up, dos cuadros).
+  const cueT = (lado) => sel(lado, '.dj-cue-transporte');
+  const cueApretar = async (lado) => {
+    const b = await p.locator(cueT(lado)).boundingBox();
+    await p.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await p.mouse.down(); await sleep(60);
+  };
+  const cueSoltar = async () => { await p.mouse.up(); await sleep(60); };
+  const apretadoCue = (lado) => p.evaluate((s) => document.querySelector(s)?.dataset.apretado ?? null, cueT(lado));
+  const cerca = (a, b) => typeof a === 'number' && Math.abs(a - b) < 0.01;
+  // El deck DESPUÉS de dos cuadros: la barra de posición la escribe el rAF de la consola, no el render de React.
+  const leerTras = async (lado) => { await p.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))); return deck(lado); };
 
   // ── Mezcla (sub-paso c): helpers ──
   // Los valores esperados se calculan ACÁ, con la fórmula escrita aparte (no importando mezcla.js): si la
@@ -771,6 +788,8 @@ try {
   await p.waitForSelector('.dj-fila', { timeout: 15000 }).catch(() => {});
   const a0 = await ac();
   ok('m0_sin_audiocontext_al_entrar', a0.creados === 0 && !!(await deck('A')) && (await deck('A')).estado === 'vacio', a0);
+  // tp11 (1.ª mitad, 3a-2): con los dos decks vacíos, los dos CUE de transporte están deshabilitados (como PLAY).
+  const cueVacio = await p.evaluate(() => ['A', 'B'].map((l) => { const d = document.querySelector(`.dj-deck[data-lado="${l}"]`); const c = d?.querySelectorAll('.dj-cue-transporte') ?? []; return { n: c.length, cue: c[0]?.disabled ?? null, play: d?.querySelector('.dj-play')?.disabled ?? null }; }));
   // cd0 (1.ª mitad): la consola montada SIN ?diag=1 no expone el cue. La 2.ª mitad, tras recargar /dj (abajo).
   const cd0a = await p.evaluate(() => ({ existe: '__djCue' in window, consola: !!document.querySelector('.dj-mezcla'), url: location.pathname + location.search }));
 
@@ -868,12 +887,14 @@ try {
   await esperarDeck('A', (d) => d.estado === 'sonando', 2000);
   const v3 = await avance('A');
   ok('m6_play_desde_60_avanza', v3.p0 >= 60 && v3.p0 < 60 + 2 * TOL_S + 0.5 && Math.abs((v3.p1 - v3.p0) - v3.pared) <= TOL_S, v3);
-  await p.locator(sel('A', '.dj-inicio')).click(); await sleep(100);
-  const ini = await deck('A');
-  // < 0,5 s: entre el clic y la lectura pasan los 100 ms de espera más dos idas y vueltas a la página;
-  // venía de ~61 s, así que sigue probando que volvió.
-  ok('m7_al_inicio_vuelve_a_cero_y_sigue_sonando', ini.pos < 0.5 && ini.estado === 'sonando', { pos: ini.pos, estado: ini.estado });
-  await p.locator(sel('A', '.dj-play')).click(); await esperarDeck('A', (d) => d.estado === 'pausa', 2000);
+  // m7 (3a-2, D4: «Al inicio» ya no está): con el punto cue en 0 (nadie lo fijó todavía), CUE con el deck sonando lo para
+  // y lo lleva a 0, exacto (seek en pausa); al soltar no cambia nada. Antes «Al inicio» volvía a 0 y seguía sonando.
+  await cueApretar('A');
+  const ini = await esperarDeck('A', (d) => d.estado === 'pausa', 2000) && await leerTras('A');
+  await cueSoltar();
+  const ini2 = await leerTras('A');
+  ok('m7_cue_sonando_con_punto_0_vuelve_a_cero_en_pausa', !!ini && ini.pos === 0 && ini2.pos === 0 && ini2.estado === 'pausa', { apretado: ini && { pos: ini.pos, estado: ini.estado }, suelto: { pos: ini2.pos, estado: ini2.estado } });
+  await p.mouse.move(2, 2);
 
   // F con el foco en la barra de posición: se tapa (useVideoFullscreenShortcut no excluye los range);
   // las flechas NO se tapan (son del control).
@@ -883,6 +904,220 @@ try {
   const tr = await p.evaluate(() => window.__teclasRango);
   ok('m8_en_la_barra_f_y_m_tapadas_flechas_no', JSON.stringify(tr) === JSON.stringify([['KeyF', true], ['KeyM', true], ['ArrowRight', false]]), { tr });
   await p.evaluate(() => document.activeElement?.blur());
+
+  // ── tp (3a-2): el CUE de transporte. A en pausa en 0 con el punto cue en 0 (m7); B con n2 en pausa ──
+  // Arranques de fuente en el MASTER: cada deck.play() y cada seek sonando crean UNA (motor.js, arrancar). Así se ve una
+  // doble acción que deja el deck donde estaba (apretar y soltar dos veces). Se restaura al terminar el bloque.
+  await p.evaluate(() => {
+    if (window.__tpStart) return;
+    const S = AudioBufferSourceNode.prototype;
+    window.__tpStart = S.start; window.__tpArr = 0;
+    S.start = function (...a) { if (this.context === window.__ac?.master()) window.__tpArr++; return window.__tpStart.apply(this, a); };
+  });
+  const arr = () => p.evaluate(() => window.__tpArr);
+  const tocarPlay = async (lado, estado) => { await p.locator(sel(lado, '.dj-play')).click(); return esperarDeck(lado, (d) => d.estado === estado, 2000); };
+  const clickSintetico = (s) => p.evaluate((x) => document.querySelector(x)?.click(), s);
+  const TITULO_CUE = 'Mantén apretado para escuchar desde el punto cue; al soltar, vuelve a él';
+  let n0 = 0;
+
+  // tp1: en pausa en 30, CUE apretado SUENA desde ahí (UN arranque, data-apretado="1") y al soltar queda en pausa en 30.
+  await fijar('A', 30); await sleep(100);
+  n0 = await arr();
+  await cueApretar('A');
+  const t1a = await esperarDeck('A', (d) => d.estado === 'sonando', 2000);
+  await sleep(500);
+  const t1b = await leerTras('A'), t1ap = await apretadoCue('A');
+  await cueSoltar();
+  const t1c = await esperarDeck('A', (d) => d.estado === 'pausa', 2000) && await leerTras('A');
+  const t1n = (await arr()) - n0, t1ap2 = await apretadoCue('A');
+  ok('tp1_cue_en_pausa_suena_y_al_soltar_vuelve_al_punto', !!t1a && t1b?.pos > 30.2 && t1ap === '1' && !!t1c && cerca(t1c.pos, 30) && t1ap2 === null && t1n === 1,
+    { sonando: !!t1a, mientras: t1b && { pos: t1b.pos, estado: t1b.estado }, apretado: [t1ap, t1ap2], suelto: t1c && { pos: t1c.pos, estado: t1c.estado }, arranques: t1n });
+
+  // tp2: sonando (desde 30), CUE lo para EN el punto (30) mientras está apretado; al soltar sigue en pausa en 30.
+  await tocarPlay('A', 'sonando'); await sleep(500);
+  await cueApretar('A');
+  const t2a = await esperarDeck('A', (d) => d.estado === 'pausa', 2000) && await leerTras('A');
+  const t2ap = await apretadoCue('A');
+  await cueSoltar();
+  const t2b = await leerTras('A');
+  ok('tp2_cue_sonando_para_en_el_punto', !!t2a && cerca(t2a.pos, 30) && t2ap === '1' && t2b?.estado === 'pausa' && cerca(t2b?.pos, 30) && (await apretadoCue('A')) === null,
+    { apretado: t2a && { pos: t2a.pos, estado: t2a.estado }, dataApretado: t2ap, suelto: t2b && { pos: t2b.pos, estado: t2b.estado } });
+
+  // tp3: en pausa en 50, CUE fija el punto en 50; después, sonando y movido a 80, CUE vuelve a 50 (no a 30 ni a 80).
+  await fijar('A', 50); await sleep(100);
+  await cueApretar('A'); await esperarDeck('A', (d) => d.estado === 'sonando', 2000); await cueSoltar();
+  const t3a = await esperarDeck('A', (d) => d.estado === 'pausa', 2000) && await leerTras('A');
+  await tocarPlay('A', 'sonando'); await sleep(300);
+  await fijar('A', 80); await sleep(300);
+  const t3s = await leerTras('A');
+  await cueApretar('A');
+  const t3b = await esperarDeck('A', (d) => d.estado === 'pausa', 2000) && await leerTras('A');
+  await cueSoltar();
+  ok('tp3_cue_en_pausa_fija_el_punto_y_vuelve_a_el', !!t3a && cerca(t3a.pos, 50) && t3s?.estado === 'sonando' && t3s.pos >= 80 && !!t3b && cerca(t3b.pos, 50),
+    { fijado: t3a && t3a.pos, movido: t3s && { pos: t3s.pos, estado: t3s.estado }, vuelve: t3b && t3b.pos });
+
+  // tp4: en pausa AL FINAL (120 s), CUE sólo salta al punto (50): no suena (0 arranques) ni fija 120; sonando otra vez, CUE
+  // vuelve a 50.
+  await fijar('A', 120); await sleep(100);
+  const t4f = await leerTras('A');
+  n0 = await arr();
+  await cueApretar('A');
+  const t4a = await leerTras('A');
+  await cueSoltar();
+  const t4b = await leerTras('A'), t4n = (await arr()) - n0;
+  await tocarPlay('A', 'sonando'); await sleep(300);
+  await cueApretar('A');
+  const t4c = await esperarDeck('A', (d) => d.estado === 'pausa', 2000) && await leerTras('A');
+  await cueSoltar();
+  ok('tp4_cue_al_final_solo_salta_sin_fijar', cerca(t4f?.pos, 120) && t4a?.estado === 'pausa' && cerca(t4a.pos, 50) && t4b?.estado === 'pausa' && cerca(t4b.pos, 50)
+    && t4n === 0 && !!t4c && cerca(t4c.pos, 50),
+  { final: t4f?.pos, apretado: t4a && { pos: t4a.pos, estado: t4a.estado }, suelto: t4b && { pos: t4b.pos, estado: t4b.estado }, arranques: t4n, otraVez: t4c && t4c.pos });
+
+  // tp5 (D6): con CUE apretado (el ratón sigue abajo) y sonando, PLAY (click sintético: el ratón no se mueve); al soltar CUE
+  // el deck SIGUE sonando desde donde iba, sin volver al punto.
+  await cueApretar('A');
+  const t5a = await esperarDeck('A', (d) => d.estado === 'sonando', 2000);
+  await clickSintetico(sel('A', '.dj-play')); await sleep(150);
+  await cueSoltar(); await sleep(150);
+  const t5 = await avance('A'), t5e = await deck('A');
+  ok('tp5_play_con_cue_apretado_sigue_al_soltar', !!t5a && t5e?.estado === 'sonando' && t5.p0 > 50.2 && t5.p1 - t5.p0 > 0.5 && (await apretadoCue('A')) === null,
+    { sonando: !!t5a, avance: t5, estado: t5e?.estado });
+  if (t5e?.estado === 'sonando') await tocarPlay('A', 'pausa');
+
+  // tp6: Enter mantenido en CUE = UNA apretada (las repeticiones, repeat: true, no aprietan de nuevo: 1 arranque) y al
+  // levantar suelta. Y una repetición que llega a CUE SIN su keydown inicial (Enter apretado con el foco en otro lado; el
+  // foco llega después) no aprieta.
+  await fijar('A', 40); await sleep(100);
+  n0 = await arr();
+  await p.locator(cueT('A')).focus();
+  await p.keyboard.down('Enter');
+  const t6a = await esperarDeck('A', (d) => d.estado === 'sonando', 2000);
+  for (let i = 0; i < 3; i++) { await p.keyboard.down('Enter'); await sleep(40); }
+  const t6n = (await arr()) - n0, t6ap = await apretadoCue('A');
+  await p.keyboard.up('Enter');
+  const t6b = await esperarDeck('A', (d) => d.estado === 'pausa', 2000) && await leerTras('A');
+  await p.evaluate(() => document.activeElement?.blur());
+  await p.keyboard.down('Enter');
+  await p.evaluate((s) => document.querySelector(s)?.focus(), cueT('A'));
+  n0 = await arr();
+  await p.keyboard.down('Enter'); await sleep(200);
+  const t6c = await leerTras('A'), t6n2 = (await arr()) - n0, t6ap2 = await apretadoCue('A');
+  await p.keyboard.up('Enter');
+  await p.evaluate(() => document.activeElement?.blur());
+  ok('tp6_enter_aprieta_una_vez_y_suelta_al_levantar', !!t6a && t6n === 1 && t6ap === '1' && !!t6b && cerca(t6b.pos, 40)
+    && t6c?.estado === 'pausa' && cerca(t6c.pos, 40) && t6n2 === 0 && t6ap2 === null,
+  { sonando: !!t6a, arranques: t6n, apretado: t6ap, suelto: t6b && t6b.pos, repeticionAjena: t6c && { pos: t6c.pos, estado: t6c.estado, arranques: t6n2, apretado: t6ap2 } });
+
+  // tp7 (D15): Espacio con el foco en CUE no hace nada (ni suena, ni arranca nada, ni queda apretado).
+  n0 = await arr();
+  await p.locator(cueT('A')).focus();
+  await p.keyboard.press('Space'); await sleep(250);
+  const t7 = await leerTras('A'), t7n = (await arr()) - n0, t7ap = await apretadoCue('A');
+  await p.evaluate(() => document.activeElement?.blur());
+  ok('tp7_espacio_sobre_cue_no_hace_nada', t7?.estado === 'pausa' && cerca(t7.pos, 40) && t7n === 0 && t7ap === null, { estado: t7?.estado, pos: t7?.pos, arranques: t7n, apretado: t7ap });
+
+  // tp8 (D17): (a) un click SINTÉTICO (element.click(): sin puntero ni teclado, como un lector de pantalla) en pausa en 45
+  // es un toque rápido: suena y vuelve (1 arranque), queda en pausa en 45 y el punto pasa a 45 (sonando, CUE vuelve a 45).
+  // (b) un clic de ratón REAL en 55: pointerdown aprieta, pointerup suelta y el click de detrás se traga (1 arranque, no 2).
+  // (c) el click sintético siguiente vuelve a actuar (no quedó nada que tragar).
+  await fijar('A', 45); await sleep(100);
+  n0 = await arr();
+  await clickSintetico(cueT('A')); await sleep(150);
+  const t8a = await leerTras('A'), t8an = (await arr()) - n0;
+  await tocarPlay('A', 'sonando'); await sleep(300);
+  await cueApretar('A');
+  const t8b = await esperarDeck('A', (d) => d.estado === 'pausa', 2000) && await leerTras('A');
+  await cueSoltar();
+  await fijar('A', 55); await sleep(100);
+  n0 = await arr();
+  const bb8 = await p.locator(cueT('A')).boundingBox();
+  await p.mouse.click(bb8.x + bb8.width / 2, bb8.y + bb8.height / 2); await sleep(150);
+  const t8c = await leerTras('A'), t8cn = (await arr()) - n0;
+  n0 = await arr();
+  await clickSintetico(cueT('A')); await sleep(150);
+  const t8dn = (await arr()) - n0;
+  ok('tp8_click_sintetico_es_un_toque_y_el_raton_no_actua_dos_veces', t8a?.estado === 'pausa' && cerca(t8a.pos, 45) && t8an === 1 && !!t8b && cerca(t8b.pos, 45)
+    && t8c?.estado === 'pausa' && cerca(t8c.pos, 55) && t8cn === 1 && t8dn === 1,
+  { sintetico: t8a && { pos: t8a.pos, estado: t8a.estado, arranques: t8an }, punto: t8b && t8b.pos, raton: t8c && { pos: t8c.pos, estado: t8c.estado, arranques: t8cn }, otroSintetico: t8dn });
+
+  // tp9: lo que corta un gesto sin soltar, suelta (pausa en el punto): (a) pointercancel (eventos de puntero SINTÉTICOS,
+  // táctiles, id 91: sin captura real, setPointerCapture no puede); (b) el foco que se va con Enter apretado; (c) la
+  // pestaña oculta (visibilityState 'hidden' + visibilitychange) con Enter apretado; (d) la ventana sin foco (blur de
+  // window) con el ratón apretado, y el pointerup y el click que llegan después no hacen nada.
+  const ptr = (tipo) => p.evaluate(({ s, tipo }) => document.querySelector(s)?.dispatchEvent(new PointerEvent(tipo, { bubbles: true, cancelable: true, pointerId: 91, pointerType: 'touch', isPrimary: true, button: 0, buttons: tipo === 'pointerdown' ? 1 : 0 })), { s: cueT('A'), tipo });
+  await fijar('A', 60); await sleep(100);
+  await ptr('pointerdown');
+  const t9a1 = await esperarDeck('A', (d) => d.estado === 'sonando', 2000);
+  await ptr('pointercancel');
+  const t9a = await esperarDeck('A', (d) => d.estado === 'pausa', 2000) && await leerTras('A');
+  await fijar('A', 65); await sleep(100);
+  await p.locator(cueT('A')).focus(); await p.keyboard.down('Enter');
+  const t9b1 = await esperarDeck('A', (d) => d.estado === 'sonando', 2000);
+  await p.evaluate((s) => document.querySelector(s)?.focus(), sel('A', '.dj-deck-seek'));
+  const t9b = await esperarDeck('A', (d) => d.estado === 'pausa', 2000) && await leerTras('A');
+  await p.keyboard.up('Enter'); await p.evaluate(() => document.activeElement?.blur());
+  await fijar('A', 70); await sleep(100);
+  await p.locator(cueT('A')).focus(); await p.keyboard.down('Enter');
+  const t9c1 = await esperarDeck('A', (d) => d.estado === 'sonando', 2000);
+  await p.evaluate(() => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' }); document.dispatchEvent(new Event('visibilitychange')); });
+  const t9c = await esperarDeck('A', (d) => d.estado === 'pausa', 2000) && await leerTras('A');
+  await p.evaluate(() => { delete document.visibilityState; });
+  await p.keyboard.up('Enter'); await p.evaluate(() => document.activeElement?.blur());
+  await fijar('A', 75); await sleep(100);
+  await cueApretar('A');
+  const t9d1 = await esperarDeck('A', (d) => d.estado === 'sonando', 2000);
+  await p.evaluate(() => window.dispatchEvent(new Event('blur')));
+  const t9d = await esperarDeck('A', (d) => d.estado === 'pausa', 2000) && await leerTras('A');
+  await cueSoltar(); await sleep(100);
+  const t9d2 = await leerTras('A'), t9ap = await apretadoCue('A');
+  ok('tp9_pointercancel_foco_y_pestana_oculta_sueltan', !!t9a1 && !!t9a && cerca(t9a.pos, 60) && !!t9b1 && !!t9b && cerca(t9b.pos, 65)
+    && !!t9c1 && !!t9c && cerca(t9c.pos, 70) && !!t9d1 && !!t9d && cerca(t9d.pos, 75) && t9d2?.estado === 'pausa' && cerca(t9d2.pos, 75) && t9ap === null,
+  { cancel: [!!t9a1, t9a && t9a.pos], foco: [!!t9b1, t9b && t9b.pos], oculta: [!!t9c1, t9c && t9c.pos], ventana: [!!t9d1, t9d && t9d.pos, t9d2 && { pos: t9d2.pos, estado: t9d2.estado }], apretado: t9ap });
+
+  // tp10: con el punto cue de B en 40, cargar otra pista en B lo devuelve a 0 (sonando, CUE va a 0). Después B vuelve a n2.
+  await fijar('B', 40); await sleep(100);
+  await cueApretar('B'); await esperarDeck('B', (d) => d.estado === 'sonando', 2000); await cueSoltar();
+  const t10a = await esperarDeck('B', (d) => d.estado === 'pausa', 2000) && await leerTras('B');
+  await cargarEn('B', n3);
+  const t10c = await esperarDeck('B', (d) => d.estado === 'pausa' && d.titulo === n3.title);
+  await tocarPlay('B', 'sonando'); await sleep(400);
+  await cueApretar('B');
+  const t10b = await esperarDeck('B', (d) => d.estado === 'pausa', 2000) && await leerTras('B');
+  await cueSoltar();
+  ok('tp10_otra_pista_deja_el_punto_cue_en_0', !!t10a && cerca(t10a.pos, 40) && !!t10c && !!t10b && t10b.pos === 0,
+    { punto: t10a && t10a.pos, cargada: !!t10c, vuelve: t10b && { pos: t10b.pos, estado: t10b.estado } });
+  await cargarEn('B', n2); await esperarDeck('B', (d) => d.estado === 'pausa' && d.titulo === n2.title);
+
+  // tp11 (D4): «Al inicio» ya no está (ni la clase ni un botón de .dj-page que diga «inicio»); con los decks vacíos (m0) los
+  // dos CUE estaban deshabilitados como PLAY; la fila es CUE, PLAY y el estado; CUE con el mínimo de PLAY (76 px) y su alto;
+  // PLAY conserva su texto y su nombre (su conducta la miden m3 a m6).
+  const t11 = await p.evaluate(() => ['A', 'B'].map((l) => {
+    const d = document.querySelector(`.dj-deck[data-lado="${l}"]`), cue = d?.querySelector('.dj-cue-transporte'), play = d?.querySelector('.dj-play');
+    if (!cue || !play) return { falta: true };
+    return {
+      hijos: [...d.querySelector('.dj-deck-controles').children].map((x) => x.className),
+      inicio: !!document.querySelector('.dj-inicio') || [...document.querySelectorAll('.dj-page button')].some((b) => /inicio/i.test(`${b.textContent} ${b.getAttribute('aria-label') ?? ''}`)),
+      playTexto: play.textContent, playNombre: play.getAttribute('aria-label'),
+      minCue: getComputedStyle(cue).minWidth, minPlay: getComputedStyle(play).minWidth, altoCue: cue.getBoundingClientRect().height, altoPlay: play.getBoundingClientRect().height,
+    };
+  }));
+  ok('tp11_sin_al_inicio_cue_deshabilitado_vacio_y_play_igual', cueVacio.every((x) => x.n === 1 && x.cue === true && x.play === true)
+    && t11.every((x, i) => !x.falta && JSON.stringify(x.hijos) === JSON.stringify(['dj-btn dj-cue-transporte', 'dj-btn dj-play', 'dj-deck-estado']) && !x.inicio
+      && x.playTexto === 'Play' && x.playNombre === `Reproducir el deck ${'AB'[i]}` && x.minCue === '76px' && x.minPlay === '76px' && x.altoCue === x.altoPlay),
+  { cueVacio, t11 });
+
+  // tp12 (D18, D20): CUE sin aria-pressed, nombre accesible «CUE del deck A/B» (único), su title y el texto «CUE»; el botón
+  // «Audífonos A/B» de la Mezcla sigue igual (interruptor con aria-pressed, su nombre y su texto).
+  const t12 = {};
+  for (const l of ['A', 'B']) {
+    const c = p.locator(cueT(l)), a = p.locator(aud(l));
+    t12[l] = { n: await p.getByRole('button', { name: `CUE del deck ${l}`, exact: true }).count(), pressed: await c.getAttribute('aria-pressed'), title: await c.getAttribute('title'), texto: await c.textContent(),
+      aud: { n: await p.getByRole('button', { name: `Audífonos ${l}`, exact: true }).count(), pressed: await a.getAttribute('aria-pressed'), texto: await a.textContent() } };
+  }
+  ok('tp12_dom_cue_sin_aria_pressed_nombre_y_audifonos_igual', ['A', 'B'].every((l) => t12[l].n === 1 && t12[l].pressed === null && t12[l].title === TITULO_CUE && t12[l].texto === 'CUE'
+    && t12[l].aud.n === 1 && t12[l].aud.pressed === 'false' && t12[l].aud.texto === `Audífonos ${l}`), t12);
+  await p.evaluate(() => { if (window.__tpStart) { AudioBufferSourceNode.prototype.start = window.__tpStart; delete window.__tpStart; } });
+  await p.mouse.move(2, 2); await sleep(150);
 
   // ── x: la mezcla con el contexto vivo (A en pausa, B con n2) ──
   // x2 (1a T2): el grafo por deck: trim → aislador (LR4 250/2500, allpass en la rama de graves) → suma → lowpass → highpass

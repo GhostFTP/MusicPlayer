@@ -71,13 +71,17 @@
 }
 .dj-btn:hover:not(:disabled) { border-color: var(--dj-accent, #a78bfa); }
 .dj-btn:disabled { opacity: .45; cursor: default; }
-.dj-play { min-width: 76px; }
+/* 3a-2: CUE de transporte, a la izquierda de Play y con su mismo minimo. Momentaneo: sin aria-pressed; apretado lleva
+   data-apretado="1" y el acento del boton de audifonos activo (abajo). Sin arrastre tactil ni seleccion de texto al
+   mantenerlo (un pointercancel lo soltaria). Sin colores nuevos ni animacion. */
+.dj-play, .dj-cue-transporte { min-width: 76px; }
+.dj-cue-transporte { touch-action: none; user-select: none; }
 .dj-deck-estado { margin-left: auto; color: var(--dj-text-muted, #888888); font-size: 13px; }
 .dj-deck-registro { margin: 0; color: var(--dj-text-muted, #888888); font-size: 12px; font-variant-numeric: tabular-nums; }
 /* Sub-paso e3b: el boton de AUDIFONOS de cada lado (desde 3a-1, bajo su tira en la Mezcla). Activo = la identidad del
    deck (la letra A/B): fondo accent-dim, borde y texto accent. Inactivo, el .dj-btn de siempre; deshabilitado, su
    opacity. La nota del limite de V1 va con el gris del registro. Sin colores nuevos ni animacion. */
-.dj-audifonos[aria-pressed="true"] { background: var(--dj-accent-dim, #7c3aed33); border-color: var(--dj-accent, #a78bfa); color: var(--dj-accent, #a78bfa); }
+.dj-audifonos[aria-pressed="true"], .dj-cue-transporte[data-apretado="1"] { background: var(--dj-accent-dim, #7c3aed33); border-color: var(--dj-accent, #a78bfa); color: var(--dj-accent, #a78bfa); }
 .dj-deck-cue-nota, .dj-deck-cue-motivo { margin: 0; color: var(--dj-text-muted, #888888); font-size: 12px; }
 .dj-deck-aviso, .dj-cue-aviso {
   padding: 10px 12px;

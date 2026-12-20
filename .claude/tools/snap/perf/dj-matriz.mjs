@@ -16,7 +16,7 @@
 //     filas que hay en /dj (leídos en DjPage.jsx, CueDj.jsx, ControlDj.jsx, djrev/dj.css y el bloque del anfitrion de main.css:6843-6887; todos se revisan solos,
 //     porque se recorren TODOS): .dj-page, .section-header › .lib-heading › .lib-headtext, .dj-decks, .dj-deck y sus hijos
 //     .dj-deck-cabeza (lado, pista, chip), .dj-deck-pista (título, artista), .dj-deck-tiempos, .dj-deck-controles
-//     (Play, Al inicio, estado), .dj-deck-aviso y .dj-deck-aviso-acciones; .dj-mezcla, .dj-mezcla-cabeza, .dj-midi,
+//     (CUE, Play, estado; desde 3a-2 sin «Al inicio»), .dj-deck-aviso y .dj-deck-aviso-acciones; .dj-mezcla, .dj-mezcla-cabeza, .dj-midi,
 //     .dj-canal (desde 3a-1: la tira, el boton de audifonos y su nota o su motivo),
 //     .dj-mezcla-controles, .dj-control / .dj-cue-control, .dj-control-cabeza, .dj-control-extremos; .dj-cue,
 //     .dj-cue-cabeza, .dj-cue-fila, .dj-cue-canales (leyenda flotante y las dos etiquetas), .dj-cue-ajustes,
