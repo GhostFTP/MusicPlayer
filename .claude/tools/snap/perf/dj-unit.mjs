@@ -3323,6 +3323,124 @@ const motorFalso = (log = []) => ({
   }
 }
 
+// -- DJ-V2 rebanada 1, 3a-3c-1: djrev/colores.js (el color de cada deck: PALETA de 12, POR_DEFECTO, elegirColor con
+// intercambio, leer/serializar lo recordado y el fondo de la letra). PURO y sin cablear todavia (ConsolaDj lo usa en
+// 3a-3c-2). Cada caso envuelve sus llamadas: una funcion que lanza es una FALLA del caso, nunca corta la suite.
+{
+  const { PALETA, POR_DEFECTO, CLAVE_COLORES, elegirColor, leerColores, serializarColores, fondoLetra } = await desde('music-client/src/djrev/colores.js');
+  const probar = (fn) => { try { return { v: fn() }; } catch (e) { return { lanzo: String(e?.message ?? e) }; } };
+  const HEX = /^#[0-9a-f]{6}$/;
+  const AB = (A, B) => ({ A, B });
+  // La paleta: 12 colores, hex de 7 caracteres en minusculas, sin repetir, cada uno con un nombre propio no vacio.
+  {
+    const hex = PALETA.map((c) => c.hex), nom = PALETA.map((c) => c.nombre);
+    ok('colores_paleta_12_unicos_con_nombre', PALETA.length === 12 && hex.every((h) => HEX.test(h)) && new Set(hex).size === 12
+      && nom.every((n) => typeof n === 'string' && n.trim() !== '') && new Set(nom).size === 12, { hex, nom });
+  }
+  // Congelados: nadie puede cambiar la paleta ni los de fabrica en tiempo de ejecucion.
+  ok('colores_paleta_y_por_defecto_congelados', Object.isFrozen(PALETA) && PALETA.every((c) => Object.isFrozen(c)) && Object.isFrozen(POR_DEFECTO),
+    { paleta: Object.isFrozen(PALETA), elementos: PALETA.filter((c) => !Object.isFrozen(c)).length, porDefecto: Object.isFrozen(POR_DEFECTO) });
+  // Los de fabrica (D24) estan en la paleta, son distintos y son exactamente A verde y B azul; la clave logica es 'colores'.
+  ok('colores_por_defecto_en_paleta_y_distintos', POR_DEFECTO.A === '#22c55e' && POR_DEFECTO.B === '#60a5fa' && POR_DEFECTO.A !== POR_DEFECTO.B
+    && PALETA.some((c) => c.hex === POR_DEFECTO.A) && PALETA.some((c) => c.hex === POR_DEFECTO.B) && CLAVE_COLORES === 'colores', { POR_DEFECTO, CLAVE_COLORES });
+  // Elegir un color libre: cambia solo ese lado y devuelve un objeto NUEVO.
+  {
+    const a = AB('#22c55e', '#60a5fa');
+    const r = probar(() => [elegirColor(a, 'A', '#ff6347'), elegirColor(a, 'B', '#94a3b8')]);
+    const [x, y] = r.v ?? [];
+    ok('colores_elegir_sin_choque', !r.lanzo && x !== a && x.A === '#ff6347' && x.B === '#60a5fa' && y !== a && y.A === '#22c55e' && y.B === '#94a3b8', { r });
+  }
+  // Elegir el color que tiene el OTRO lado: se intercambian (el otro recibe el color anterior de este).
+  {
+    const a = AB('#22c55e', '#60a5fa');
+    const r = probar(() => [elegirColor(a, 'A', '#60a5fa'), elegirColor(a, 'B', '#22c55e')]);
+    const [x, y] = r.v ?? [];
+    ok('colores_elegir_intercambia', !r.lanzo && x !== a && x.A === '#60a5fa' && x.B === '#22c55e' && y !== a && y.A === '#60a5fa' && y.B === '#22c55e', { r });
+  }
+  // Elegir el color que ese lado ya tiene: el MISMO objeto (React no re-renderiza ni se escribe el almacen).
+  {
+    const a = AB('#ff6347', '#60a5fa');
+    const r = probar(() => [elegirColor(a, 'A', '#ff6347'), elegirColor(a, 'A', '#FF6347'), elegirColor(a, 'B', '#60a5fa')]);
+    ok('colores_elegir_el_mismo_devuelve_el_mismo_objeto', !r.lanzo && r.v.every((x) => x === a), { r: r.lanzo ?? r.v.map((x) => x === a) });
+  }
+  // 'predeterminado' (D30): solo su lado vuelve al de fabrica; si el otro lado lo tenia, se intercambian.
+  {
+    const libre = AB('#ff6347', '#94a3b8'), choque = AB('#ff6347', '#22c55e'), yaEs = AB('#22c55e', '#94a3b8');
+    const r = probar(() => [elegirColor(libre, 'A', 'predeterminado'), elegirColor(libre, 'B', 'predeterminado'), elegirColor(choque, 'A', 'predeterminado'), elegirColor(yaEs, 'A', 'predeterminado')]);
+    const [p1, p2, p3, p4] = r.v ?? [];
+    ok('colores_predeterminado_sin_choque_y_con_intercambio', !r.lanzo && p1.A === '#22c55e' && p1.B === '#94a3b8' && p2.A === '#ff6347' && p2.B === '#60a5fa'
+      && p3.A === '#22c55e' && p3.B === '#ff6347' && p4 === yaEs, { r });
+  }
+  // Lo que no vale (un hex fuera de la paleta, otro formato, un lado inexistente, un valor que no es texto): el MISMO objeto.
+  {
+    const a = AB('#22c55e', '#60a5fa');
+    const malos = [['A', '#ef4444'], ['A', 'ff6347'], ['A', '#f63'], ['A', 'rojo'], ['A', null], ['A', 12], ['C', '#ff6347'], ['a', '#ff6347'], [undefined, '#ff6347']];
+    const r = probar(() => malos.map(([l, v]) => elegirColor(a, l, v) === a));
+    ok('colores_elegir_invalidos_devuelve_el_mismo_objeto', !r.lanzo && r.v.every(Boolean), { r: r.lanzo ?? malos.filter((_, i) => !r.v[i]) });
+  }
+  // No muta su entrada: ni al elegir libre, ni al intercambiar, ni con 'predeterminado'.
+  {
+    const a = AB('#22c55e', '#60a5fa'), antes = JSON.stringify(a);
+    const r = probar(() => { elegirColor(a, 'A', '#ff6347'); elegirColor(a, 'A', '#60a5fa'); elegirColor(a, 'B', 'predeterminado'); elegirColor(a, 'B', '#22c55e'); return JSON.stringify(a); });
+    ok('colores_elegir_no_muta_la_entrada', !r.lanzo && r.v === antes, { antes, despues: r.v, lanzo: r.lanzo });
+  }
+  // leerColores: lo que no se puede leer es «nada guardado» (los de fabrica, en un objeto nuevo); un lado invalido toma
+  // su color de fabrica; A igual a B vuelve a los dos de fabrica. Nunca lanza. Y uno valido se lee tal cual.
+  {
+    const fab = JSON.stringify(POR_DEFECTO);
+    const corruptos = [
+      ['null', null, fab], ['vacio', '', fab], ['json_roto', '{"v":1,"A":', fab], ['v_distinta', '{"v":2,"A":"#ff6347","B":"#94a3b8"}', fab],
+      ['tipo_raro_numero', '5', fab], ['tipo_raro_lista', '[1,2]', fab], ['tipo_raro_null', 'null', fab], ['no_es_texto', 42, fab],
+      ['A_invalido', '{"v":1,"A":"#ef4444","B":"#94a3b8"}', JSON.stringify(AB('#22c55e', '#94a3b8'))],
+      ['B_no_es_texto', '{"v":1,"A":"#ff6347","B":7}', JSON.stringify(AB('#ff6347', '#60a5fa'))],
+      ['A_igual_a_B', '{"v":1,"A":"#ff6347","B":"#ff6347"}', fab],
+      ['invalido_choca_con_el_otro', '{"v":1,"A":"#zzzzzz","B":"#22c55e"}', fab],
+      ['valido', '{"v":1,"A":"#ff6347","B":"#94a3b8"}', JSON.stringify(AB('#ff6347', '#94a3b8'))],
+    ];
+    const res = corruptos.map(([n, t, esp]) => { const r = probar(() => leerColores(t)); return { n, ok: !r.lanzo && JSON.stringify(r.v) === esp && r.v !== POR_DEFECTO, got: r.lanzo ?? JSON.stringify(r.v) }; });
+    ok('colores_leer_corruptos_a_por_defecto', res.every((x) => x.ok), { malos: res.filter((x) => !x.ok) });
+  }
+  // Mayusculas: un hex guardado en mayusculas se acepta y se normaliza a minusculas.
+  {
+    const r = probar(() => leerColores('{"v":1,"A":"#FF6347","B":"#94A3B8"}'));
+    ok('colores_leer_mayusculas_normaliza', !r.lanzo && r.v.A === '#ff6347' && r.v.B === '#94a3b8', { r });
+  }
+  // serializar: la forma EXACTA (llaves v, A, B en ese orden) y se lee de vuelta igual.
+  {
+    const c = AB('#ff6347', '#94a3b8');
+    const r = probar(() => { const s = serializarColores(c); return { s, vuelta: leerColores(s) }; });
+    ok('colores_serializar_forma_exacta_e_ida_y_vuelta', !r.lanzo && r.v.s === '{"v":1,"A":"#ff6347","B":"#94a3b8"}' && JSON.stringify(r.v.vuelta) === JSON.stringify(c), { r });
+  }
+  // fondoLetra: el color al 14 % en canales decimales; un hex mal formado da ''.
+  {
+    const r = probar(() => [fondoLetra('#22c55e'), fondoLetra('#60A5FA'), fondoLetra('#22c55'), fondoLetra('22c55e0'), fondoLetra('#gggggg'), fondoLetra(null)]);
+    ok('colores_fondo_letra', !r.lanzo && r.v[0] === 'rgba(34, 197, 94, .14)' && r.v[1] === 'rgba(96, 165, 250, .14)' && r.v.slice(2).every((x) => x === ''), { r });
+  }
+  // CONTRASTE WCAG (formula dentro del test): cada color como anillo >= 3:1 contra el deck (#1a1a1a) y contra el aro vacio
+  // (#2c2c2c), y como letra >= 4.5:1 sobre su propio fondo al 14 % compuesto sobre el deck.
+  {
+    const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+    const lin = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+    const lum = (c) => 0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2]);
+    const razon = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+    const DECK = rgb('#1a1a1a'), ARO = rgb('#2c2c2c');
+    const r = PALETA.map(({ hex }) => { const c = rgb(hex), fondo = c.map((v, i) => v * 0.14 + DECK[i] * 0.86);
+      return { hex, deck: +razon(c, DECK).toFixed(2), aro: +razon(c, ARO).toFixed(2), letra: +razon(c, fondo).toFixed(2) }; });
+    const malos = r.filter((x) => x.deck < 3 || x.aro < 3 || x.letra < 4.5);
+    ok('colores_contraste_wcag_paleta', malos.length === 0 && r.length === 12, { malos, peor: { aro: Math.min(...r.map((x) => x.aro)), letra: Math.min(...r.map((x) => x.letra)) } });
+  }
+  // Los nombres de la paleta no nombran ningun producto ni fabricante.
+  ok('colores_nombres_sin_productos', PALETA.every((c) => !/ddj|pioneer|rekordbox|virtual\s*dj|cdj|serato|traktor|denon|numark/i.test(c.nombre)), { nombres: PALETA.map((c) => c.nombre) });
+  // PURO como plato.js y transporte.js: sin imports, sin reloj ni azar, sin navegador, almacen ni React (lo cablea la consola).
+  {
+    const { readFileSync } = await import('node:fs');
+    const codigo = readFileSync(join(ROOT, 'music-client/src/djrev/colores.js'), 'utf8').split('\n').map((l) => l.replace(/\/\/.*$/, '')).join('\n');
+    const PROHIBIDOS = ['import', 'require(', 'document', 'window', 'globalThis', 'navigator', 'localStorage', 'sessionStorage', 'fetch', 'react', 'performance', 'Date', 'Math.random', 'setTimeout'];
+    const vistos = PROHIBIDOS.filter((x) => codigo.includes(x));
+    ok('colores_puro_sin_imports_ni_reloj', vistos.length === 0, { vistos });
+  }
+}
+
 const fails = Object.entries(R).filter(([, v]) => (typeof v === 'object' ? !v.ok : !v));
 console.log(JSON.stringify(R, null, 1));
 console.log(`\ndj-unit: ${Object.keys(R).length - fails.length}/${Object.keys(R).length}`);
