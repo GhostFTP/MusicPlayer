@@ -135,8 +135,9 @@ export const mutaciones = [
     que: 'la consola no pasa el registro de pintores',
     cambios: [{
       archivo: 'music-client/src/djrev/ConsolaDj.jsx',
-      ancla: 'conexion={midiRef.current} registro={perillasRef.current} />',
-      reemplazo: 'conexion={midiRef.current} registro={null} />',
+      // A1 (2026-12-21): reanclada; desde e3/3a-1 la linea sigue con cue={cue} y cueFalta.
+      ancla: 'conexion={midiRef.current} registro={perillasRef.current} cue={cue}',
+      reemplazo: 'conexion={midiRef.current} registro={null} cue={cue}',
     }],
     esperados: ['k1b_aria_valuetext_de_cada_perilla_tras_midi', 'k12_diag_cada_mensaje_mueve_solo_su_perilla_y_su_lado'],
   },

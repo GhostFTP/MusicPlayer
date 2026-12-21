@@ -129,7 +129,7 @@ import { preparar, sleep } from './tablet-util.mjs';
 
 const R = {};
 const REG = {};   // lo que sólo se registra (no cuenta en el n/m)
-const ok = (k, v, extra) => { R[k] = extra === undefined ? !!v : { ok: !!v, ...extra }; };
+const ok = (k, v, extra) => { R[k] = extra === undefined ? !!v : { ok: !!v, ...extra }; soloRegistro(k, !!v); };   // A1: ver el final
 const esperar = async (fn, ms = 6000, paso = 150) => { const t = Date.now(); while (Date.now() - t < ms) { const v = await fn(); if (v) return v; await sleep(paso); } return null; };
 
 const { browser, abrir } = await preparar();
@@ -532,7 +532,7 @@ const jsCargados = () => p.evaluate(() => [...new Set([...document.scripts].map(
   .map((u) => { try { return new URL(u).pathname; } catch { return ''; } })
   .filter((x) => x.startsWith('/assets/') && x.endsWith('.js')))]);
 
-try {
+if (soloBloque('principal')) try {   // A1: DJ_SOLO, ver el final
   await instrumentar();
   const pistas = await p.evaluate(async () => {
     const r = await fetch('/api/tracks', { headers: { Authorization: 'Bearer ' + localStorage.getItem('token') } });
@@ -2983,7 +2983,7 @@ try {
 //   ar3  (sobre el build, aunque ar1 falle) el bundle no trae nada de SonoraRev: ningun modulo de music-client/src fuera de djrev/, y en los archivos
 //        servidos no aparece sonorarev, /api/, /stream/, Bearer ni djCue (salvo la puerta window.__djCue).
 // data: y blob: no son red (no salen de la pagina): no cuentan como peticion.
-{
+if (soloBloque('ar')) {
   const ORIGEN = 'http://djrev.test';
   const t0 = Date.now();
   let arn = null; let errArn = null; let c = null; let RAIZ_AR = null;
@@ -3129,7 +3129,7 @@ try {
 // proveedor (en SonoraRev, localStorage 'djrev:sonorarev:colores') y llega como estilo inline al anillo y a la letra. Sin
 // menu todavia (3a-3c-3): los casos lo conducen con la puerta window.__djColores, que solo existe con ?diag=1. Cada caso
 // en un CONTEXTO PROPIO (almacen limpio): no ensucia el de los casos de arriba. Se leen estilos CALCULADOS.
-{
+if (soloBloque('color')) {
   const CLAVE_COL = 'djrev:sonorarev:colores', CLAVE_CUE_HOST = 'djCue';
   const canales = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)).join(', ');
   const vista = (h) => ({ anillo: `rgb(${canales(h)})`, letra: `rgb(${canales(h)})`, fondo: `rgba(${canales(h)}, 0.14)` });
@@ -3480,7 +3480,7 @@ try {
   await c13?.close().catch(() => {});
 }
 
-const fails = Object.entries(R).filter(([, v]) => (typeof v === 'object' ? !v.ok : !v));
+soloFiltrar(); const fails = Object.entries(R).filter(([, v]) => (typeof v === 'object' ? !v.ok : !v));
 console.log(JSON.stringify(R, null, 1));
 console.log('registro (fuera del conteo):', JSON.stringify(REG, null, 1));
 console.log(`\ndj-func: ${Object.keys(R).length - fails.length}/${Object.keys(R).length}`);
@@ -3520,3 +3520,61 @@ function simularCanales(c) { return c.addInitScript(() => {
     },
   });
 }); }
+
+// A1 (2026-12-21): los ganchos de mutar.mjs --solo y --cortar. Van al final (las declaraciones se elevan) para no mover
+// las lineas que cita dj-lab. SIN las variables de entorno no hacen nada: corren los tres bloques y cuentan los 206.
+//   DJ_SOLO=pm,pl1  corre solo los BLOQUES que tienen algun caso con esos prefijos y cuenta solo esos casos (y 'excepcion').
+//                   Dentro de un bloque no se salta nada: el try principal encadena el estado de la pagina de una seccion
+//                   a la otra, asi que pedir uno de sus casos corre los ~180. Lo que se ahorra es el bloque que no se pide.
+//                   Un caso que lee el resultado de OTROS (pm12 lee los pl* y los pe*) va a REG.solo.noEvaluables si
+//                   alguno de esos bloques no corrio, en vez de contar como falla.
+//   DJ_CORTAR=1     en el primer caso CONTADO que falla imprime lo de siempre (hasta ese caso) y sale con 1: el resto no
+//                   corre. Solo para mutar.mjs: una corrida cortada no sirve como regresion.
+// FAMILIAS = las letras antes del numero del id. Si un bloque gana una familia nueva, sumarla aca: con DJ_SOLO, un caso
+// cuya familia no esta en la lista de su bloque queda en REG.solo.sinBloque y mutar.mjs no sigue.
+function soloCfg() {
+  if (soloCfg.v) return soloCfg.v;
+  const pref = (process.env.DJ_SOLO ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+  soloCfg.v = {
+    pref: pref.length ? pref : null, cortar: process.env.DJ_CORTAR === '1', corridos: [], actual: null, sinBloque: [], filtrado: false,
+    bloques: { principal: ['p', 'd', 'f', 'm', 'x', 'cf', 'tp', 'pl', 'sp', 'r', 'k', 'cd', 'cc', 'cs', 'ce', 'pc', 'ct', 'cr', 't'], ar: ['ar'], color: ['pe', 'pm'] },
+    depende: { pm12_pl_y_pe_siguen_pasando: ['principal', 'color'] },
+  };
+  return soloCfg.v;
+}
+function soloFamilia(k) { return /^[a-z]+/.exec(k)?.[0] ?? ''; }
+// Un prefijo toca una familia si la cubre ('p' cubre 'pm') o si empieza por ella y sigue un numero ('pm1' es de 'pm', no de 'p').
+function soloBloque(nombre) {
+  const c = soloCfg();
+  const corre = !c.pref || c.pref.some((x) => c.bloques[nombre].some((f) => f.startsWith(x) || (x.startsWith(f) && (x.length === f.length || /\d/.test(x[f.length])))));
+  if (corre) { c.corridos.push(nombre); c.actual = nombre; }
+  return corre;
+}
+function soloCuenta(k) { const c = soloCfg(); return !c.pref || k === 'excepcion' || c.pref.some((x) => k.startsWith(x)); }
+function soloNoEvaluable(k) { const c = soloCfg(), d = c.depende[k]; return !!(c.pref && d && d.some((b) => !c.corridos.includes(b))); }
+function soloRegistro(k, v) {
+  const c = soloCfg();
+  if (!c.pref && !c.cortar) return;
+  if (c.pref && c.actual && k !== 'excepcion' && !c.bloques[c.actual].includes(soloFamilia(k))) c.sinBloque.push(k);
+  if (v || !c.cortar || c.cortado || !soloCuenta(k) || soloNoEvaluable(k)) return;
+  c.cortado = k;
+  soloFiltrar();
+  const f = Object.entries(R).filter(([, x]) => (typeof x === 'object' ? !x.ok : !x)).map(([n]) => n);
+  REG.cortado = k;
+  console.log(JSON.stringify(R, null, 1));
+  console.log('registro (fuera del conteo):', JSON.stringify(REG, null, 1));
+  console.log(`\ndj-func: ${Object.keys(R).length - f.length}/${Object.keys(R).length}`);
+  if (process.env.DJ_FUNC_SALIDA) writeFileSync(process.env.DJ_FUNC_SALIDA, JSON.stringify({ fallan: f, R, REG }, null, 1));
+  process.exit(1);
+}
+function soloFiltrar() {
+  const c = soloCfg();
+  if (!c.pref || c.filtrado) return;
+  c.filtrado = true;
+  let fuera = 0;
+  const noEvaluables = [];
+  for (const k of Object.keys(R)) {
+    if (!soloCuenta(k)) { fuera++; delete R[k]; } else if (soloNoEvaluable(k)) { noEvaluables.push(k); delete R[k]; }
+  }
+  REG.solo = { prefijos: c.pref, bloques: c.corridos, contados: Object.keys(R).length, fuera, noEvaluables, sinBloque: c.sinBloque };
+}

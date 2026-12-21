@@ -1,7 +1,7 @@
 // mutar.mjs — MUTACIONES DE CONTROL de un sub-paso: aplica cada mutación de un archivo de datos, corre las suites,
 // restaura SIEMPRE y dice qué casos la detectaron. Reemplaza al driver que cada sub-paso armaba a mano en el scratchpad.
 //
-//   node mutar.mjs mutaciones/<sub-paso>.mjs [--ids A,B] [--revisar] [--suites a,b]
+//   node mutar.mjs mutaciones/<sub-paso>.mjs [--ids A,B] [--revisar] [--suites a,b] [--solo pm,pl1] [--cortar] (A1, ver PARCIAL)
 //   node mutar.mjs --restaurar [--sin-build]
 //
 // ARCHIVO DE MUTACIONES (mutaciones/*.mjs): SÓLO DATOS LITERALES, sin lógica. Exporta
@@ -202,7 +202,7 @@ async function correrRender(dir, id) {
 async function correrFunc(dir, id) {
   const json = join(dir, `${id}-dj-func.json`);
   rmSync(json, { force: true });
-  const r = await correr(process.execPath, ['regresion.mjs', '--solo', 'dj-func'], { cwd: HERE, ms: T_RUNNER, env: { DJ_FUNC_SALIDA: json } });
+  const r = await correr(process.execPath, ['regresion.mjs', '--solo', 'dj-func'], { cwd: HERE, ms: T_RUNNER, env: { DJ_FUNC_SALIDA: json, ...envParcial() } });
   writeFileSync(join(dir, `${id}-runner.txt`), r.out);
   if (/preflight|^base\s+·.*NO CORRIÓ|^servidores\s+·.*NO CORRIÓ/m.test(r.out)) throw new Aborto(`el runner no corrió (preflight, base o servidores): ver ${relRepo(join(dir, `${id}-runner.txt`))}`);
   if (r.vencido) return { casos: ['(timeout)'], linea: 'timeout' };
@@ -337,6 +337,38 @@ async function modoRestaurar() {
   catch (e) { log(`⚠ ${e.message} (no corrí el build: el dist puede seguir con la mutación)`); return 3; }
 }
 
+// ── A1 (2026-12-21): --solo y --cortar, para bajar el costo de una mutación. Sin ninguna de las dos, nada cambia. ──
+//   --solo pm,pl1  dj-func corre sólo los BLOQUES con casos de esos prefijos y cuenta sólo esos casos (DJ_SOLO, ver el
+//                  final de dj-func.mjs). No filtra dj-unit (cuesta segundos) ni dj-matriz. Exige dj-func entre las suites.
+//   --cortar       la mutación se da por detectada en cuanto cae el primer caso: dj-func sale ahí (DJ_CORTAR) y, si una
+//                  suite anterior (dj-unit) ya la detectó, las siguientes no corren.
+//   Con cualquiera de las dos la corrida es PARCIAL: el estado mira sólo lo que corrió, se imprime el DETECTOR (el primer
+//   caso real que cayó) y no hay aviso COLATERAL (no corrieron todos los casos que podrían caer). Para entregar un sub-paso,
+//   la corrida completa sigue siendo la de siempre, sin banderas.
+const PARCIAL = { solo: null, cortar: false };
+// El entorno de dj-func: con las banderas, DJ_SOLO y DJ_CORTAR; sin ellas, las dos vacías (así una DJ_SOLO que haya
+// quedado en la consola no filtra una corrida normal).
+function envParcial() { return { DJ_SOLO: PARCIAL.solo ? PARCIAL.solo.join(',') : '', DJ_CORTAR: PARCIAL.cortar ? '1' : '' }; }
+const esParcial = () => !!PARCIAL.solo || PARCIAL.cortar;
+const detectoAlgo = (...xs) => xs.some((x) => x?.casos.some((c) => !PSEUDO.has(c)));
+const detector = (suites, res) => { for (const s of suites) { const c = res[s]?.casos.find((x) => !PSEUDO.has(x)); if (c) return `${c} (${s})`; } return null; };
+function clasificarParcial(m, suites, res) {
+  const corridas = suites.filter((s) => res[s]);
+  const c = clasificarN({ ...m, esperados: undefined }, corridas, res);
+  c.avisos.push('PARCIAL');
+  c.detector = detector(corridas, res);
+  return c;
+}
+// Con --solo, lo que dj-func dejó en REG.solo: si no contó ningún caso, o si un caso cayó en un bloque que no lo lista,
+// el filtro no es confiable y no sigo (una mutación «SOBREVIVE» por un filtro vacío sería mentira).
+function revisarSolo(json) {
+  let s = null;
+  try { s = JSON.parse(readFileSync(json, 'utf8')).REG?.solo ?? null; } catch { /* sin archivo */ }
+  if (!s) return;   // cortado antes de filtrar sin --solo, o sin archivo: lo decide correrFunc
+  if (!s.contados) throw new Aborto(`--solo ${s.prefijos.join(',')} no contó ningún caso de dj-func: ¿prefijo mal escrito?`);
+  if (s.sinBloque.length) throw new Aborto(`dj-func tiene casos fuera de la lista de familias de su bloque (${s.sinBloque.join(', ')}): sumá la familia en soloCfg() de dj-func.mjs`);
+}
+
 async function modoMutar(ruta) {
   const { suites: delArchivo, mutaciones: todas } = await cargar(ruta);
   // h5a: --suites a,b pisa las del archivo. Sin la opción, `suites` es exactamente la del archivo (como antes).
@@ -347,6 +379,11 @@ async function modoMutar(ruta) {
   const ids = opcion('--ids')?.split(',').map((s) => s.trim()).filter(Boolean);
   const mutaciones = ids ? todas.filter((m) => ids.includes(m.id)) : todas;
   if (ids && mutaciones.length !== ids.length) throw new Aborto(`ids desconocidos: ${ids.filter((i) => !todas.some((m) => m.id === i)).join(', ')}`);
+  // A1: --solo y --cortar (ver PARCIAL).
+  const solo = argv.includes('--solo') ? (opcion('--solo') ?? '').split(',').map((s) => s.trim()).filter(Boolean) : null;
+  if (solo && (!solo.length || solo.some((s) => !/^[a-z]+\w*$/.test(s)))) throw new Aborto('--solo tiene que ser una lista de prefijos de caso de dj-func (ej. pm o pm1,pm2)');
+  if (solo && !suites.includes('dj-func')) throw new Aborto('--solo filtra dj-func, y estas suites no la corren');
+  PARCIAL.solo = solo; PARCIAL.cortar = argv.includes('--cortar');
   const archivos = [...new Set(mutaciones.flatMap((m) => m.cambios.map((c) => c.archivo)))];
   const originales = Object.fromEntries(archivos.map((a) => [a, readFileSync(join(REPO, a), 'utf8')]));
 
@@ -365,6 +402,7 @@ async function modoMutar(ruta) {
   const respaldo = crearRespaldo(archivos, relRepo(resolve(ruta)));
   log(`${mutaciones.length} mutaciones de ${sub} sobre ${archivos.length} archivos · respaldo con sha256 en ${relRepo(RESPALDO)}`);
   if (generico) log(`suites: ${suites.join(', ')}${pedidas ? ' (--suites)' : ''} · estado genérico`);
+  if (esParcial()) log(`PARCIAL:${PARCIAL.solo ? ` --solo ${PARCIAL.solo.join(',')}` : ''}${PARCIAL.cortar ? ' --cortar' : ''} · el estado mira sólo lo que corrió, sin COLATERAL`);
 
   let cortado = false;
   const alCortar = (sen) => {
@@ -398,19 +436,24 @@ async function modoMutar(ruta) {
     try {
       fase({ mutacion: m.id, fase: 'aplicando' });
       for (const [a, t] of Object.entries(r.txt)) writeFileSync(join(REPO, a), t);
+      // A1: con --cortar, una suite no corre si una anterior ya la detectó (detectoAlgo es falso sin --cortar).
+      const yaCayo = () => PARCIAL.cortar && detectoAlgo(unit, func, matriz, render);
       if (suites.includes('dj-unit')) { fase({ mutacion: m.id, fase: 'dj-unit' }); unit = await correrUnit(dir, m.id); }
-      if (suites.includes('dj-func')) { fase({ mutacion: m.id, fase: 'dj-func' }); func = await correrFunc(dir, m.id); }
-      if (suites.includes('dj-matriz')) { fase({ mutacion: m.id, fase: 'dj-matriz' }); matriz = await correrMatriz(dir, m.id); }
-      if (suites.includes('dj-render')) { fase({ mutacion: m.id, fase: 'dj-render' }); render = await correrRender(dir, m.id); }
+      if (suites.includes('dj-func') && !yaCayo()) {
+        fase({ mutacion: m.id, fase: 'dj-func' }); func = await correrFunc(dir, m.id);
+        if (PARCIAL.solo) revisarSolo(join(dir, `${m.id}-dj-func.json`));
+      }
+      if (suites.includes('dj-matriz') && !yaCayo()) { fase({ mutacion: m.id, fase: 'dj-matriz' }); matriz = await correrMatriz(dir, m.id); }
+      if (suites.includes('dj-render') && !yaCayo()) { fase({ mutacion: m.id, fase: 'dj-render' }); render = await correrRender(dir, m.id); }
     } finally {
       if (!cortado && !restaurar(respaldo)) { log(`⚠ tras ${m.id} el hash no coincide: dejo el respaldo; corré --restaurar.`); process.exit(4); }
       fase({ mutacion: m.id, fase: 'restaurada' });
     }
     const res = { 'dj-unit': unit, 'dj-func': func, 'dj-matriz': matriz, 'dj-render': render };
-    const c = generico ? clasificarN(m, suites, res) : clasificar(m, unit, func);
-    const fila = generico ? { id: m.id, que: m.que, unit, func, matriz, render, res, ...c, hashRestaurado: true } : { id: m.id, que: m.que, unit, func, ...c, hashRestaurado: true };
+    const c = esParcial() ? clasificarParcial(m, suites, res) : generico ? clasificarN(m, suites, res) : clasificar(m, unit, func);
+    const fila = generico || esParcial() ? { id: m.id, que: m.que, unit, func, matriz, render, res, ...c, hashRestaurado: true } : { id: m.id, que: m.que, unit, func, ...c, hashRestaurado: true };
     filas.push(fila);
-    log(`${m.id} ${[c.estado, ...c.avisos].join(' · ')} · unit: ${lista(unit?.casos)} · func: ${lista(func?.casos)}${suites.includes('dj-matriz') ? ` · matriz: ${lista(matriz?.casos)}` : ''}${suites.includes('dj-render') ? ` · render: ${lista(render?.casos)}` : ''}`);
+    log(`${m.id} ${[c.estado, ...c.avisos].join(' · ')} · unit: ${lista(unit?.casos)} · func: ${lista(func?.casos)}${suites.includes('dj-matriz') ? ` · matriz: ${lista(matriz?.casos)}` : ''}${suites.includes('dj-render') ? ` · render: ${lista(render?.casos)}` : ''}${esParcial() ? ` · detector: ${c.detector ?? '—'}` : ''}`);
   } }
 
   const aplicadas = mutaciones.filter((m) => filas.find((f) => f.id === m.id)?.estado !== 'NO APLICÓ');
@@ -427,8 +470,9 @@ async function modoMutar(ruta) {
   const avisos = filas.filter((f) => f.avisos.length || f.estado === 'POR EXCEPCIÓN');
   const md = [
     `# Mutaciones de ${sub} · ${new Date().toISOString()}`, '',
-    generico ? tablaN(filas, suites) : tabla(filas), '',
+    generico || esParcial() ? tablaN(filas, suites) : tabla(filas), '',
     `- ${filas.length} mutaciones · ${sobreviven.length} SOBREVIVE o NO APLICÓ · ${avisos.length} con aviso · hashes restaurados y verificados tras cada una.`,
+    ...(esParcial() ? [`- PARCIAL:${PARCIAL.solo ? ` --solo ${PARCIAL.solo.join(',')}` : ''}${PARCIAL.cortar ? ' --cortar' : ''} · detectores: ${filas.map((f) => `${f.id} ${f.detector ?? '—'}`).join('; ')}.`] : []),
     build ? `- build final: ${build.ok ? 'PASA' : 'FALLA'} · dist: ${dist.buscados} textos de mutación buscados en dist/assets, ${dist.encontrados.length} encontrados${dist.encontrados.length ? ` (${dist.encontrados.map((e) => `${e.id}: ${e.texto}`).join('; ')})` : ''}.` : '- ninguna mutación se aplicó: no hizo falta build.',
   ].join('\n');
   writeFileSync(join(dir, 'resultado.md'), md + '\n');
@@ -440,9 +484,9 @@ async function modoMutar(ruta) {
 
 // (0a C1) Sólo si se ejecuta directo: mutar-test.mjs importa aplicarEnMemoria, finDeLinea y el respaldo.
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) try {
-  const ruta = argv.find((a, i) => !a.startsWith('--') && argv[i - 1] !== '--ids' && argv[i - 1] !== '--suites');
+  const ruta = argv.find((a, i) => !a.startsWith('--') && argv[i - 1] !== '--ids' && argv[i - 1] !== '--suites' && argv[i - 1] !== '--solo');
   if (argv.includes('--restaurar')) process.exitCode = await modoRestaurar();
-  else if (!ruta) { console.log('uso: node mutar.mjs mutaciones/<sub-paso>.mjs [--ids A,B] [--revisar] [--suites a,b] · node mutar.mjs --restaurar [--sin-build]'); process.exitCode = 2; }
+  else if (!ruta) { console.log('uso: node mutar.mjs mutaciones/<sub-paso>.mjs [--ids A,B] [--revisar] [--suites a,b] [--solo pm,pl1] [--cortar] · node mutar.mjs --restaurar [--sin-build]'); process.exitCode = 2; }
   else process.exitCode = await modoMutar(ruta);
 } catch (e) {
   log(`NO CORRIÓ: ${e.message}`);

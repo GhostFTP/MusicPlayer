@@ -25,7 +25,8 @@ export const mutaciones = [
     cambios: [
       {
         archivo: "music-client/src/djrev/ConsolaDj.jsx",
-        ancla: "          aria-describedby={botonCue.motivo ? idMotivo : undefined}\n",
+        // A1 (2026-12-21): reanclada; el botón pasó a CanalDj y la línea quedó con 8 espacios.
+        ancla: "        aria-describedby={botonCue.motivo ? idMotivo : undefined}\n",
         reemplazo: "",
       },
     ],
@@ -109,8 +110,9 @@ export const mutaciones = [
     cambios: [
       {
         archivo: "music-client/src/djrev/motor/cue.js",
-        ancla: "    case 'lista': return conContexto ? `Listo: ${q} · ${c}${cues}.` : `${q} · ${c}${cues}. Se abre al cargar una pista o al activar un cue.`;\n",
-        reemplazo: "    case 'lista': return conContexto ? `Listo: ${q} · ${c}${cues}.` : `${q} · ${c}${cues}. Se abre al activar un cue.`;\n",
+        // A1 (2026-12-21): reanclada; desde 3a-1b el texto dice «preescucha». Misma regla: sin «al cargar una pista o».
+        ancla: "    case 'lista': return conContexto ? `Listo: ${q} · ${c}${cues}.` : `${q} · ${c}${cues}. Se abre al cargar una pista o al activar la preescucha.`;\n",
+        reemplazo: "    case 'lista': return conContexto ? `Listo: ${q} · ${c}${cues}.` : `${q} · ${c}${cues}. Se abre al activar la preescucha.`;\n",
       },
     ],
     esperados: ["cue_texto_estado_cue", "cue_texto_cues_activos_y_estado", "cr1_restaura_sin_abrir_nada"],
@@ -121,8 +123,9 @@ export const mutaciones = [
     cambios: [
       {
         archivo: "music-client/src/djrev/ConsolaDj.jsx",
-        ancla: "            cueActivo={!!cue?.activo[lado]} cueEstado={cue?.estado ?? null} cueFalta={cueFalta} onCue={alternarCue} Insignia={Insignia} />\n",
-        reemplazo: "            cueActivo={!!cue?.activo[lado]} cueEstado={cue?.estado ?? null} cueFalta={null} onCue={alternarCue} Insignia={Insignia} />\n",
+        // A1 (2026-12-21): reanclada; desde 3a-1 cueFalta se pasa a MezclaDj (que lo reparte a cada CanalDj).
+        ancla: "cue={cue} cueFalta={cueFalta} onCue={alternarCue} />",
+        reemplazo: "cue={cue} cueFalta={null} onCue={alternarCue} />",
       },
     ],
     esperados: ["cr13_motivo_visible_con_cue_deshabilitado"],

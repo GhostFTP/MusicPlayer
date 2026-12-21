@@ -12,7 +12,8 @@
 // P7 = el giro de la marca invertido (escribir, :37)          -> k1b_aria_valuetext_de_cada_perilla_tras_midi + p3
 // P8 = la perilla arranca en 0,5 ignorando el estado          -> x0_mezcla_antes_de_cargar_no_crea_contexto
 // P9 = var(--text) del anfitrion en dj.css                    -> frontera (dj-unit)
-// P10 = la constante de alto de la lista sin recalcular (807) -> cs12_biblioteca_llena_el_alto_sin_scroll_exterior
+// P10 = la constante de alto de la lista sin recalcular (1074) -> cs12_biblioteca_llena_el_alto_sin_scroll_exterior
+//       (A1, 2026-12-21: reanclada; la constante paso de 815 a 1082 con el plato y los audifonos: misma resta de 8 px)
 export const suites = ['dj-unit', 'dj-func'];
 export const mutaciones = [
   {
@@ -99,11 +100,11 @@ export const mutaciones = [
   },
   {
     id: 'P10',
-    que: 'la constante de alto de la lista sin recalcular (807)',
+    que: 'la constante de alto de la lista sin recalcular (1074)',
     cambios: [{
       archivo: 'music-client/src/djrev/dj.css',
-      ancla: '  height: max(240px, calc(100vh - 815px));\n',
-      reemplazo: '  height: max(240px, calc(100vh - 807px));\n',
+      ancla: '  height: max(240px, calc(100vh - 1082px));\n',
+      reemplazo: '  height: max(240px, calc(100vh - 1074px));\n',
     }],
   },
 ];
