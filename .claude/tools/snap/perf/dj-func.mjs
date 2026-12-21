@@ -111,6 +111,10 @@
 //         (?diag=1), cada caso en un contexto propio: de fabrica con el almacen vacio (pe1), elegir y guardar (pe2), el
 //         intercambio (pe3), tras recargar (pe4), lo guardado corrupto (pe5), un almacen que lanza (pe6), 'predeterminado'
 //         (pe7), sonando el anillo avanza con su color (pe8) y la clave del cue intacta + sin ?diag=1 no hay puerta (pe9).
+//   · pm  (3a-3c-3: el MENU de colores, D32 y D33) con raton y teclado reales: la letra cerrada es un boton (pm1), abrir con
+//         clic (pm2), elegir libre (pm3) y con intercambio (pm4), Enter elige y un Espacio real no (pm5), Escape (pm6),
+//         pointerdown fuera (pm7), Tab fuera (pm8), «Predeterminado» (pm9), un solo menu (pm10), dentro de lo visible y
+//         sin nada encima a 1280 y con la cola a 900 (pm11), pl* y pe* intactos (pm12) y un almacen que lanza (pm13).
 // El audio es el WAV sintético de tablet-util (120 s). El play()/pause() nativo y history.back/go se
 // cuentan instrumentando los prototipos en la página.
 //
@@ -3249,6 +3253,231 @@ try {
     { r8, s1, s2, errores: err.slice(0, 3) });
   } catch (e) { ok('pe8_sonando_el_anillo_avanza_con_su_color', false, { lanzo: String(e?.message ?? e).split('\n')[0].slice(0, 200) }); }
   await c8?.close().catch(() => {});
+
+  // -- 3a-3c-3: el MENU de colores (pm1-pm13, D32 y D33). La letra del deck es un boton que abre un menu con las 12
+  // muestras de PALETA y «Predeterminado»; todo cambio pasa por elegirColorDeck. Con raton y teclado REALES (Playwright):
+  // clic, Enter, Escape, Tab y un Espacio real que no debe hacer nada (como sp1: el host tapa el keydown en captura, asi
+  // que se mide el keyup, que tapa cada boton). Los nombres esperados se escriben ACA (no se importa colores.js).
+  const NOMBRES = ['Rojo tomate', 'Naranja', 'Arena', 'Lima', 'Verde', 'Turquesa', 'Celeste', 'Azul', 'Fucsia', 'Rosa', 'Rosa claro', 'Pizarra'];
+  const letraSel = (l) => `.dj-deck[data-lado="${l}"] .dj-deck-lado`;
+  const muestraSel = (l, n) => `.dj-deck[data-lado="${l}"] .dj-colores .dj-colores-muestra[aria-label="${n}"]`;
+  const fabricaSel = (l) => `.dj-deck[data-lado="${l}"] .dj-colores .dj-colores-fabrica`;
+  const leerMenu = (q) => q.evaluate(() => {
+    const act = document.activeElement;
+    const res = { abiertos: document.querySelectorAll('.dj-colores').length };
+    for (const l of ['A', 'B']) {
+      const d = document.querySelector(`.dj-deck[data-lado="${l}"]`), b = d?.querySelector('.dj-deck-lado'), m = d?.querySelector('.dj-colores');
+      const fab = m?.querySelector('.dj-colores-fabrica');
+      res[l] = { tag: b?.tagName ?? null, tipo: b?.getAttribute('type') ?? null, nombre: b?.getAttribute('aria-label') ?? null, titulo: b?.getAttribute('title') ?? null,
+        exp: b?.getAttribute('aria-expanded') ?? null, popup: b?.getAttribute('aria-haspopup') ?? null, ctrl: b?.getAttribute('aria-controls') ?? null,
+        ctrlEsGrupo: !!m && !!b?.getAttribute('aria-controls') && document.getElementById(b.getAttribute('aria-controls')) === m, oculto: b?.getAttribute('aria-hidden') ?? null,
+        texto: b?.textContent ?? null, clase: b?.className ?? null, menu: !!m, grupo: m ? [m.getAttribute('role'), m.getAttribute('aria-label')] : null,
+        muestras: m ? [...m.querySelectorAll('.dj-colores-muestra')].map((x) => ({ n: x.getAttribute('aria-label'), t: x.getAttribute('title'),
+          p: x.getAttribute('aria-pressed'), tipo: x.getAttribute('type'), check: !!x.querySelector('svg[aria-hidden="true"]') })) : [],
+        fab: fab ? { texto: fab.textContent.trim(), n: fab.getAttribute('aria-label') } : null,
+        foco: act === b ? 'letra' : (m && m.contains(act) ? (act.getAttribute('aria-label') ?? 'menu') : null) };
+    }
+    res.foco = act ? (act.className || act.tagName) : null;
+    return res;
+  });
+  // Espacio REAL con el foco en `sel`, y antes un keyup de Espacio sintetico y cancelable: los dos tienen que llegar a
+  // document.body (que corre despues de React) con defaultPrevented (el boton lo tapo).
+  const espacioEn = async (q, sel) => {
+    await q.evaluate(() => {
+      window.__pmT = []; window.__pmF = (e) => { if (e.key === ' ') window.__pmT.push([e.type, e.isTrusted, e.defaultPrevented]); };
+      document.body.addEventListener('keydown', window.__pmF); document.body.addEventListener('keyup', window.__pmF);
+    });
+    const sinte = await q.evaluate((s) => document.querySelector(s)?.dispatchEvent(new KeyboardEvent('keyup', { key: ' ', code: 'Space', bubbles: true, cancelable: true })) ?? null, sel);
+    await q.locator(sel).focus(); await q.keyboard.press('Space'); await sleep(200);
+    const t = await q.evaluate(() => { document.body.removeEventListener('keydown', window.__pmF); document.body.removeEventListener('keyup', window.__pmF); return window.__pmT; });
+    return { sinte, t, tapado: sinte === false && t.some((x) => x[0] === 'keyup' && x[1] === true && x[2] === true) };
+  };
+  const nombresCon = (otroHex, otro) => NOMBRES.map((n, i) => (['#ff6347', '#fb923c', '#d4a373', '#a3e635', '#22c55e', '#2dd4bf', '#38bdf8', '#60a5fa', '#e879f9', '#f472b6', '#f9a8d4', '#94a3b8'][i] === otroHex
+    ? `${n}, lo usa el deck ${otro}: se intercambian` : n));
+  const PM = ['pm1_cerrado_la_letra_es_boton', 'pm2_abrir_con_clic_muestras_y_foco', 'pm3_elegir_muestra_libre_guarda_y_cierra', 'pm4_elegir_color_del_otro_intercambia',
+    'pm5_enter_elige_espacio_no', 'pm6_escape_cierra_y_devuelve_el_foco', 'pm7_pointerdown_fuera_cierra', 'pm8_tab_fuera_cierra_sin_robar_el_foco',
+    'pm9_predeterminado_con_y_sin_intercambio', 'pm10_un_solo_menu_abierto'];
+  let cm = null;
+  try {
+    const a = await abrir(BASE, '/dj?diag=1', { esperar: '.dj-mezcla' });
+    cm = a.ctx; const q = a.p, err = a.errores;
+    await irDj(q);
+    await q.evaluate(() => { window.__escV = 0; window.addEventListener('keydown', (e) => { if (e.key === 'Escape') window.__escV++; }); });
+    // pm1: cerrado. La letra es un <button type="button"> con nombre, title y aria-expanded=false, SIN aria-haspopup (es un
+    // disclosure, no un menu) y sin aria-controls (cerrado el panel no existe); ya no es aria-hidden, conserva su clase y su
+    // texto, y no hay ningun menu en el DOM.
+    const m1 = await leerMenu(q);
+    const cerrada = (x, l) => x.tag === 'BUTTON' && x.tipo === 'button' && x.nombre === `Color del deck ${l}` && x.titulo === `Cambiar el color del deck ${l}`
+      && x.exp === 'false' && x.popup === null && x.ctrl === null && x.oculto === null && x.texto === l && x.clase === 'dj-deck-lado' && !x.menu;
+    ok(PM[0], cerrada(m1.A, 'A') && cerrada(m1.B, 'B') && m1.abiertos === 0 && err.length === 0, { A: m1.A, B: m1.B, abiertos: m1.abiertos });
+    // pm2: clic en la letra de A. aria-expanded=true, el grupo con nombre, 12 muestras <button> con los nombres de la paleta en
+    // su orden (la de B avisa el intercambio) y title igual, una sola con aria-pressed=true (la de A, Verde, con la marca), y
+    // «Predeterminado». El foco quedo en la muestra elegida. Disclosure: aria-controls de la letra = 'dj-colores-A', y ese id
+    // existe y es el del grupo.
+    await q.locator(letraSel('A')).click(); await sleep(150);
+    const m2 = await leerMenu(q);
+    const esp2 = nombresCon('#60a5fa', 'B');
+    const pres2 = m2.A.muestras.filter((x) => x.p === 'true');
+    ok(PM[1], m2.A.exp === 'true' && m2.A.ctrl === 'dj-colores-A' && m2.A.ctrlEsGrupo && m2.A.menu && m2.abiertos === 1 && JSON.stringify(m2.A.grupo) === JSON.stringify(['group', 'Colores del deck A'])
+      && m2.A.muestras.length === 12 && JSON.stringify(m2.A.muestras.map((x) => x.n)) === JSON.stringify(esp2) && m2.A.muestras.every((x) => x.t === x.n && x.tipo === 'button')
+      && pres2.length === 1 && pres2[0].n === 'Verde' && pres2[0].check && m2.A.muestras.filter((x) => x.check).length === 1 && m2.A.muestras.every((x) => x.p === 'true' || x.p === 'false')
+      && m2.A.fab?.texto === 'Predeterminado' && m2.A.foco === 'Verde',
+    { exp: m2.A.exp, ctrl: [m2.A.ctrl, m2.A.ctrlEsGrupo], abiertos: m2.abiertos, grupo: m2.A.grupo, nombres: m2.A.muestras.map((x) => x.n), pres: pres2, fab: m2.A.fab, foco: m2.A.foco });
+    // pm3: clic en una muestra libre (Rojo tomate): cambia anillo y letra de A, se guarda el JSON exacto, se cierra y el foco
+    // vuelve a la letra.
+    await q.locator(muestraSel('A', 'Rojo tomate')).click(); await sleep(150);
+    const v3 = await leerVista(q), g3 = await guardadoEn(q), m3 = await leerMenu(q);
+    ok(PM[2], igual(v3, esperadoAB('#ff6347', '#60a5fa')) && g3 === '{"v":1,"A":"#ff6347","B":"#60a5fa"}' && !m3.A.menu && m3.A.exp === 'false' && m3.A.foco === 'letra' && m3.abiertos === 0,
+      { v3, g3, exp: m3.A.exp, foco: m3.A.foco });
+    // pm4: abrir A, la muestra Azul (la de B) anuncia el intercambio en su nombre y su title; elegirla intercambia los dos
+    // decks (letra y anillo) y cierra con el foco en la letra.
+    await q.locator(letraSel('A')).click(); await sleep(150);
+    const m4a = await leerMenu(q);
+    const azul = m4a.A.muestras.find((x) => x.n?.startsWith('Azul'));
+    await q.locator(muestraSel('A', 'Azul, lo usa el deck B: se intercambian')).click(); await sleep(150);
+    const v4 = await leerVista(q), g4 = await guardadoEn(q), m4 = await leerMenu(q);
+    ok(PM[3], azul?.n === 'Azul, lo usa el deck B: se intercambian' && azul?.t === azul?.n && igual(v4, esperadoAB('#60a5fa', '#ff6347'))
+      && g4 === '{"v":1,"A":"#60a5fa","B":"#ff6347"}' && !m4.A.menu && m4.A.foco === 'letra', { azul, v4, g4, foco: m4.A.foco });
+    // pm5: Enter en la letra abre (foco en la elegida); Enter en otra muestra (Lima) elige y cierra. Espacio REAL sobre la
+    // letra cerrada no abre, y sobre una muestra con el menu abierto no elige ni cierra; los dos keyup llegan tapados.
+    await q.locator(letraSel('A')).focus(); await q.keyboard.press('Enter'); await sleep(150);
+    const m5a = await leerMenu(q);
+    await q.locator(muestraSel('A', 'Lima')).focus(); await q.keyboard.press('Enter'); await sleep(150);
+    const v5a = await leerVista(q), m5b = await leerMenu(q);
+    const e5l = await espacioEn(q, letraSel('A'));
+    const v5b = await leerVista(q), m5c = await leerMenu(q);
+    await q.locator(letraSel('A')).focus(); await q.keyboard.press('Enter'); await sleep(150);
+    const e5m = await espacioEn(q, muestraSel('A', 'Pizarra'));
+    const v5c = await leerVista(q), m5d = await leerMenu(q);
+    ok(PM[4], m5a.A.exp === 'true' && m5a.A.foco === 'Azul' && igual(v5a, esperadoAB('#a3e635', '#ff6347')) && !m5b.A.menu && m5b.A.foco === 'letra'
+      && e5l.tapado && igual(v5b, v5a) && m5c.A.exp === 'false' && !m5c.A.menu
+      && e5m.tapado && igual(v5c, v5a) && m5d.A.exp === 'true' && m5d.A.menu && m5d.A.foco === 'Pizarra' && err.length === 0,
+    { abre: [m5a.A.exp, m5a.A.foco], elige: v5a.A, cierra: [m5b.A.menu, m5b.A.foco], letra: { ...e5l, exp: m5c.A.exp }, muestra: { ...e5m, exp: m5d.A.exp, foco: m5d.A.foco } });
+    // pm6: con el menu abierto (foco en Pizarra), Escape cierra, devuelve el foco a la letra y no cambia el color; y el Escape
+    // NO sigue viaje hasta window (el reproductor de la app cierra la cola con un Escape en window).
+    const esc0 = await q.evaluate(() => window.__escV);
+    await q.keyboard.press('Escape'); await sleep(150);
+    const v6 = await leerVista(q), m6 = await leerMenu(q), esc1 = await q.evaluate(() => window.__escV);
+    ok(PM[5], !m6.A.menu && m6.A.exp === 'false' && m6.A.foco === 'letra' && igual(v6, v5a) && esc1 === esc0, { menu: m6.A.menu, foco: m6.A.foco, color: v6.A, escVentana: esc1 - esc0 });
+    // pm7: un pointerdown DENTRO del menu (en una muestra) o en su propia letra no lo cierra; uno FUERA (sobre el titulo de la
+    // pagina, despachado sin mover el foco) si; y un clic real fuera tambien. Ninguno cambia el color.
+    await q.locator(letraSel('A')).click(); await sleep(150);
+    const pd = (s) => q.evaluate((s) => document.querySelector(s)?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, isPrimary: true })), s);
+    await pd(muestraSel('A', 'Naranja')); await pd(letraSel('A')); await sleep(100);
+    const m7a = await leerMenu(q);
+    await pd('.dj-page .section-title'); await sleep(150);
+    const m7b = await leerMenu(q);
+    await q.locator(letraSel('A')).click(); await sleep(150);
+    const t7 = await q.locator('.dj-page .section-title').boundingBox();
+    await q.mouse.click(t7.x + 10, t7.y + t7.height / 2); await sleep(150);
+    const m7c = await leerMenu(q), v7 = await leerVista(q);
+    ok(PM[6], m7a.A.menu && m7a.A.exp === 'true' && !m7b.A.menu && m7b.A.exp === 'false' && !m7c.A.menu && igual(v7, v5a),
+      { dentro: m7a.A.menu, fueraSintetico: m7b.A.menu, fueraReal: m7c.A.menu, color: v7.A });
+    // pm8: abierto con Enter (foco en Lima, la 4.a): Tab recorre en orden (Verde, ...) hasta «Predeterminado» sin cerrar; un Tab
+    // mas saca el foco: se cierra y el foco NO vuelve a la letra. Shift+Tab desde la primera muestra lleva a la letra y cierra.
+    await q.locator(letraSel('A')).focus(); await q.keyboard.press('Enter'); await sleep(150);
+    const orden = [];
+    for (let i = 0; i < 9; i++) { await q.keyboard.press('Tab'); await sleep(40); const mm = await leerMenu(q); orden.push(mm.A.menu ? mm.A.foco : null); }
+    await q.keyboard.press('Tab'); await sleep(150);
+    const m8a = await leerMenu(q);
+    await q.locator(letraSel('A')).focus(); await q.keyboard.press('Enter'); await sleep(150);
+    await q.locator('.dj-deck[data-lado="A"] .dj-colores .dj-colores-muestra').first().focus(); await q.keyboard.press('Shift+Tab'); await sleep(150);
+    const m8b = await leerMenu(q), v8 = await leerVista(q);
+    const ordenEsp = [...nombresCon('#ff6347', 'B').slice(4), 'Predeterminado'];
+    ok(PM[7], JSON.stringify(orden) === JSON.stringify(ordenEsp) && !m8a.A.menu && m8a.A.exp === 'false' && m8a.A.foco !== 'letra' && m8a.foco !== null && m8a.foco !== 'BODY'
+      && !m8b.A.menu && m8b.A.foco === 'letra' && igual(v8, v5a), { orden, tabFuera: { menu: m8a.A.menu, foco: m8a.foco }, shiftTab: { menu: m8b.A.menu, foco: m8b.A.foco } });
+    // pm9: «Predeterminado». B elige Verde (libre: A es Lima); en A, «Predeterminado» (su Verde lo tiene B) anuncia y hace el
+    // intercambio; en B (su Azul esta libre) vuelve solo B. Termina en los de fabrica.
+    await q.locator(letraSel('B')).click(); await sleep(150);
+    await q.locator(muestraSel('B', 'Verde')).click(); await sleep(150);
+    const g9a = await guardadoEn(q);
+    await q.locator(letraSel('A')).click(); await sleep(150);
+    const f9a = (await leerMenu(q)).A.fab;
+    await q.locator(fabricaSel('A')).click(); await sleep(150);
+    const v9b = await leerVista(q), g9b = await guardadoEn(q);
+    await q.locator(letraSel('B')).click(); await sleep(150);
+    const f9c = (await leerMenu(q)).B.fab;
+    await q.locator(fabricaSel('B')).click(); await sleep(150);
+    const v9c = await leerVista(q), g9c = await guardadoEn(q), m9 = await leerMenu(q);
+    ok(PM[8], g9a === '{"v":1,"A":"#a3e635","B":"#22c55e"}' && f9a?.n === 'Predeterminado, lo usa el deck B: se intercambian' && igual(v9b, esperadoAB('#22c55e', '#a3e635'))
+      && g9b === '{"v":1,"A":"#22c55e","B":"#a3e635"}' && f9c?.n === 'Predeterminado' && igual(v9c, DEF) && g9c === '{"v":1,"A":"#22c55e","B":"#60a5fa"}' && m9.abiertos === 0,
+    { g9a, f9a, v9b: v9b.A, g9b, f9c, g9c });
+    // pm10: con A abierto, un clic en la letra de B abre B y cierra A; un click() programatico en la letra de A (sin
+    // pointerdown ni cambio de foco) abre A y cierra B. Nunca hay dos menus.
+    await q.locator(letraSel('A')).click(); await sleep(150);
+    const n10a = await leerMenu(q);
+    await q.locator(letraSel('B')).click(); await sleep(150);
+    const n10b = await leerMenu(q);
+    await q.evaluate((s) => document.querySelector(s)?.click(), letraSel('A')); await sleep(150);
+    const n10c = await leerMenu(q);
+    await q.keyboard.press('Escape'); await sleep(100);
+    ok(PM[9], n10a.abiertos === 1 && n10a.A.menu && n10b.abiertos === 1 && n10b.B.menu && !n10b.A.menu && n10b.A.exp === 'false' && n10b.B.exp === 'true'
+      && n10c.abiertos === 1 && n10c.A.menu && !n10c.B.menu && n10c.B.exp === 'false' && err.length === 0,
+    { abiertos: [n10a.abiertos, n10b.abiertos, n10c.abiertos], b: [n10b.A.exp, n10b.B.exp], c: [n10c.A.exp, n10c.B.exp], errores: err.slice(0, 3) });
+  } catch (e) { for (const k of PM) if (!(k in R)) ok(k, false, { lanzo: String(e?.message ?? e).split('\n')[0].slice(0, 200) }); }
+  await cm?.close().catch(() => {});
+
+  // pm11: el menu queda DENTRO de lo visible: a 1280x800 y con la cola abierta a 900x800 (la cabecera mas angosta, 134 px),
+  // el de A y el de B. Su caja: ~146 x 152, dentro del viewport, de .main-content (que scrollea: no lo recorta) y de su
+  // deck (no tapa nada fuera de el); el centro de cada muestra y de «Predeterminado» es ELLA en elementFromPoint (nada la tapa).
+  let c11 = null;
+  try {
+    const a = await abrir(BASE, '/dj?diag=1', { esperar: '.dj-mezcla' });
+    c11 = a.ctx; const q = a.p, err = a.errores;
+    await irDj(q);
+    const caja11 = (l) => q.evaluate((l) => {
+      const r = (e) => { const b = e.getBoundingClientRect(); return { x: +b.left.toFixed(1), y: +b.top.toFixed(1), r: +b.right.toFixed(1), b: +b.bottom.toFixed(1), w: +b.width.toFixed(1), h: +b.height.toFixed(1) }; };
+      const m = document.querySelector(`.dj-deck[data-lado="${l}"] .dj-colores`); if (!m) return null;
+      const M = r(m), V = { x: 0, y: 0, r: innerWidth, b: innerHeight }, C = r(document.querySelector('.main-content')), D = r(document.querySelector(`.dj-deck[data-lado="${l}"]`));
+      const dentro = (o, p) => o.x >= p.x - 0.5 && o.y >= p.y - 0.5 && o.r <= p.r + 0.5 && o.b <= p.b + 0.5;
+      const tapadas = [...m.querySelectorAll('button')].filter((bt) => { const b = bt.getBoundingClientRect(); const e = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); return !(e === bt || bt.contains(e)); }).length;
+      const K = r(document.querySelector(`.dj-deck[data-lado="${l}"] .dj-deck-cabeza`));
+      return { M, seccion: D, cabecera: K, viewport: dentro(M, V), main: dentro(M, C), deck: dentro(M, D), tapadas, botones: m.querySelectorAll('button').length };
+    }, l);
+    const res11 = {};
+    const medir11 = async (k) => {
+      for (const l of ['A', 'B']) { await q.locator(letraSel(l)).click(); await sleep(150); res11[`${k}_${l}`] = await caja11(l); await q.keyboard.press('Escape'); await sleep(100); }
+    };
+    await medir11('1280');
+    await q.setViewportSize({ width: 900, height: 800 }); await sleep(200);
+    await q.evaluate(() => document.querySelector('.player-bar .queue-btn')?.click());
+    await esperar(() => q.evaluate(() => !!document.querySelector('.layout > .queue-panel')), 2000); await sleep(300);
+    const cab11 = await q.evaluate(() => Math.round(document.querySelector('.dj-deck[data-lado="A"] .dj-deck-cabeza').getBoundingClientRect().width));
+    await medir11('cola900');
+    const ok11 = (x) => !!x && x.viewport && x.main && x.deck && x.tapadas === 0 && x.botones === 13 && Math.abs(x.M.w - 146) <= 2 && Math.abs(x.M.h - 152) <= 4;
+    ok('pm11_menu_dentro_de_lo_visible', Object.keys(res11).length === 4 && Object.values(res11).every(ok11) && cab11 === 134 && err.length === 0, { cabeceraCola900: cab11, ...res11 });
+  } catch (e) { ok('pm11_menu_dentro_de_lo_visible', false, { lanzo: String(e?.message ?? e).split('\n')[0].slice(0, 200) }); }
+  await c11?.close().catch(() => {});
+
+  // pm12: lo de 3a-3 y 3a-3c-2 sigue igual: todos los pl* y pe* pasaron SIN tocarlos (la letra conserva su clase y su color
+  // por estilo inline, que es lo que leen).
+  {
+    const previos = Object.entries(R).filter(([k]) => /^(pl|pe)\d/.test(k));
+    const malos = previos.filter(([, v]) => !(typeof v === 'object' ? v.ok : v)).map(([k]) => k);
+    ok('pm12_pl_y_pe_siguen_pasando', previos.length === 17 && malos.length === 0, { n: previos.length, malos });
+  }
+
+  // pm13: un almacen que LANZA (como pe6) no rompe el menu: abrir con clic, elegir Rojo tomate cambia los colores en la
+  // sesion, el menu se cierra con el foco en la letra y no hay errores de pagina.
+  let c13 = null;
+  try {
+    const a = await abrir(BASE, '/', { esperar: '.player-bar' });
+    c13 = a.ctx; const q = a.p, err = a.errores;
+    await c13.addInitScript(() => {
+      const g = Storage.prototype.getItem, s = Storage.prototype.setItem, nuestra = (k) => String(k).startsWith('djrev:') || k === 'djCue';
+      window.__lanzados = { leer: 0, escribir: 0 };
+      Storage.prototype.getItem = function (k) { if (nuestra(k)) { window.__lanzados.leer++; throw new Error('almacen roto'); } return g.call(this, k); };
+      Storage.prototype.setItem = function (k, v) { if (nuestra(k)) { window.__lanzados.escribir++; throw new Error('almacen roto'); } return s.call(this, k, v); };
+    });
+    await irDj(q);
+    await q.locator(letraSel('A')).click(); await sleep(150);
+    const abierto = (await leerMenu(q)).A.menu;
+    await q.locator(muestraSel('A', 'Rojo tomate')).click(); await sleep(150);
+    const v13 = await leerVista(q), m13 = await leerMenu(q), lanz = await q.evaluate(() => window.__lanzados);
+    ok('pm13_almacen_que_lanza_no_rompe_el_menu', abierto && igual(v13, esperadoAB('#ff6347', '#60a5fa')) && !m13.A.menu && m13.A.foco === 'letra'
+      && lanz.escribir > 0 && err.length === 0, { abierto, v13: v13.A, menu: m13.A.menu, foco: m13.A.foco, lanz, errores: err.slice(0, 3) });
+  } catch (e) { ok('pm13_almacen_que_lanza_no_rompe_el_menu', false, { lanzo: String(e?.message ?? e).split('\n')[0].slice(0, 200) }); }
+  await c13?.close().catch(() => {});
 }
 
 const fails = Object.entries(R).filter(([, v]) => (typeof v === 'object' ? !v.ok : !v));

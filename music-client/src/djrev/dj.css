@@ -36,16 +36,51 @@
   min-width: 0;
 }
 .dj-deck[data-estado="sonando"] { border-color: rgba(167, 139, 250, .55); }
-.dj-deck-cabeza { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.dj-deck-cabeza { position: relative; display: flex; align-items: center; gap: 12px; min-width: 0; }
+/* 3a-3c-3 (D32): la letra es un <button> (abre el menu de colores) con el MISMO aspecto cerrado que el span de antes:
+   sin el borde ni la tipografia del boton nativo (el padding ya lo quita el reset de main.css). La pista de que se toca
+   no mueve nada: halo de 2 px en su propio color (box-shadow, no un borde) al pasar el cursor y con el menu abierto,
+   contorno de foco solo con teclado. Sin transiciones. position: relative en la cabecera solo ancla el menu. */
 .dj-deck-lado {
   flex: none;
   width: 32px; height: 32px;
+  border: 0;
   border-radius: 8px;
   display: grid; place-items: center;
+  font: inherit;
   font-weight: 700;
   background: var(--dj-accent-dim, #7c3aed33);
   color: var(--dj-accent, #a78bfa);
+  cursor: pointer;
 }
+.dj-deck-lado:hover, .dj-deck-lado[aria-expanded="true"] { box-shadow: 0 0 0 2px currentColor; }
+.dj-deck-lado:focus-visible { outline: 2px solid var(--dj-accent, #a78bfa); outline-offset: 2px; }
+/* El menu: bajo la letra, dentro de la cabecera, 146 x 152 px (4 columnas de 28 px con 6 de separacion, 7 de relleno y
+   1 de borde; debajo «Predeterminado», de 32 px). z-index 2 para quedar sobre el plato, que esta posicionado y va
+   despues en el DOM. Solo existe abierto. La muestra elegida lleva un anillo y una marca (no depende solo del color). */
+.dj-colores {
+  position: absolute; top: calc(100% + 4px); left: 0; z-index: 2;
+  width: 146px;
+  padding: 7px;
+  display: flex; flex-direction: column; gap: 8px;
+  background: var(--dj-surface-hover, #2a2a2a);
+  border: 1px solid var(--dj-border, #2c2c2c);
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .45);
+}
+.dj-colores-muestras { display: grid; grid-template-columns: repeat(4, 28px); gap: 6px; }
+.dj-colores-muestra {
+  width: 28px; height: 28px;
+  border: 0;
+  border-radius: 50%;
+  display: grid; place-items: center;
+  cursor: pointer;
+}
+.dj-colores-muestra[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--dj-surface-hover, #2a2a2a), 0 0 0 4px var(--dj-text, #f0f0f0); }
+.dj-colores-muestra:focus-visible { outline: 2px solid var(--dj-accent, #a78bfa); outline-offset: 5px; }
+.dj-colores-check { width: 16px; height: 16px; stroke: var(--dj-surface, #1a1a1a); }
+.dj-colores .dj-colores-fabrica { min-height: 32px; height: 32px; padding: 0 8px; font-size: 13px; }
+.dj-colores-fabrica:focus-visible { outline: 2px solid var(--dj-accent, #a78bfa); outline-offset: 2px; }
 .dj-deck-pista { flex: 1; min-width: 0; }
 .dj-deck-titulo, .dj-deck-artista { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dj-deck-titulo { font-weight: 600; }

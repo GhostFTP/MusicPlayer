@@ -26,8 +26,8 @@ export const mutaciones = [
     que: 'la letra ignora el estado',
     cambios: [{
       archivo: CONSOLA,
-      ancla: '<span className="dj-deck-lado" aria-hidden="true" style={{ color, background: fondoLetra(color) }}>',
-      reemplazo: '<span className="dj-deck-lado" aria-hidden="true">',
+      ancla: 'className="dj-deck-lado" style={{ color, background: fondoLetra(color) }}',
+      reemplazo: 'className="dj-deck-lado"',
     }],
   },
   {

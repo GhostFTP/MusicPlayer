@@ -11,7 +11,7 @@ import { mmss, khz } from './formato.js';
 import { validarProveedor, almacenSeguro, llamarGancho } from './proveedor.js';
 import { crearTransporte } from './transporte.js';
 import { RPM_PLATO, anguloPlato, offsetAnillo, debeEscribirAnillo } from './plato.js';
-import { CLAVE_COLORES, leerColores, elegirColor, serializarColores, fondoLetra } from './colores.js';
+import { CLAVE_COLORES, leerColores, elegirColor, serializarColores, fondoLetra, PALETA, PREDETERMINADO, nombreMuestra } from './colores.js';
 
 // DJRev / la consola del Modo DJ: el motor, los dos decks, la Mezcla, el cue y la Biblioteca (DJ-V2 0c2: sale de
 // dj/DjPage.jsx tal cual; la cabecera de esa pagina sigue explicando su conducta). Lo del anfitrion llega por el
@@ -73,6 +73,9 @@ function ConsolaDj({ diag, proveedor }) {
     if (expuestoColores) window.__djColores = expuestoColores;
     return () => { if (expuestoColores && window.__djColores === expuestoColores) delete window.__djColores; };
   }, [diag, elegirColorDeck]);
+  // 3a-3c-3 (D32): qué menú de colores está abierto ('A', 'B' o null). Uno solo en toda la consola: abrir el de un deck
+  // cierra el del otro. Cambia sólo con clics y teclas, nunca por cuadro.
+  const [menuColor, setMenuColor] = useState(null);
 
   // El motor se crea al montar pero SIN AudioContext (lo crea el primer «Cargar»). Al desmontar se
   // cierra: para lo que suena, suelta los buffers y cierra el contexto, y (alCerrar) la conexión MIDI
@@ -259,6 +262,7 @@ function ConsolaDj({ diag, proveedor }) {
           <Deck key={lado} lado={lado} deck={motor?.decks[lado] ?? null} estado={motor?.decks[lado].estado() ?? null}
             ui={ui[lado]} vistas={vistasRef.current} onCargar={cargar} onCancelar={cancelarAviso}
             cueActivo={!!cue?.activo[lado]} Insignia={Insignia} color={colores[lado]}
+            colores={colores} onElegirColor={elegirColorDeck} menuAbierto={menuColor === lado} onMenuColor={setMenuColor}
             transporte={transportesRef.current[lado]} onPlay={tocarPlay} refrescar={refrescar} />
         ))}
       </div>
@@ -341,8 +345,81 @@ function PlatoDj({ vista, color, children }) {
   );
 }
 
-function Deck({ lado, deck, estado, ui, vistas, onCargar, onCancelar, cueActivo, Insignia, transporte, onPlay, refrescar, color }) {
+// 3a-3c-3 (D33): Espacio no aprieta ni activa la letra ni una muestra (el mismo tapado que el CUE, D15): el host ya tapa
+// el keydown en captura, pero el keyup lo tapa cada boton por su cuenta. Enter sostenido no repite (reabriria el menu).
+const tapaEspacio = (e) => { if (e.key === ' ' || (e.key === 'Enter' && e.repeat)) e.preventDefault(); };
+const CHECK_MUESTRA = 'M4 8.5l3 3 5-6';
+
+// 3a-3c-3 (D32): el menu de colores de un deck. Solo existe abierto (Deck lo monta y lo desmonta). Las 12 muestras de
+// PALETA, en su orden, y «Predeterminado»; todo cambio pasa por onElegir (= elegirColorDeck, la unica via de escritura).
+// Al abrir, el foco va a la muestra elegida. Cierra: elegir (devuelve el foco a la letra), Escape (idem, sin cambiar el
+// color; stopPropagation para que el Escape de la app no cierre ademas la cola), un pointerdown fuera del menu y de su
+// letra, y el foco que sale del menu con Tab (ahi no se devuelve: el usuario se fue a otro lado). Sin flechas.
+function SelectorColor({ lado, colores, refLetra, punteroEnLetra, onElegir, onCerrar }) {
+  const refCaja = useRef(null);
+  useLayoutEffect(() => {
+    const caja = refCaja.current;
+    (caja?.querySelector('[aria-pressed="true"]') ?? caja?.querySelector('.dj-colores-fabrica'))?.focus();
+  }, []);
+  useEffect(() => {
+    const fuera = (e) => {
+      if (refCaja.current?.contains(e.target) || refLetra.current?.contains(e.target)) return;
+      onCerrar(false);
+    };
+    document.addEventListener('pointerdown', fuera, true);
+    return () => document.removeEventListener('pointerdown', fuera, true);
+  }, [refLetra, onCerrar]);
+  const elegir = (valor) => { onElegir(lado, valor); onCerrar(true); };
+  const fabrica = nombreMuestra(colores, lado, PREDETERMINADO);
+  return (
+    <div ref={refCaja} id={`dj-colores-${lado}`} className="dj-colores" role="group" aria-label={`Colores del deck ${lado}`}
+      onKeyDown={(e) => {
+        if (e.key !== 'Escape') return;
+        e.preventDefault(); e.stopPropagation();
+        onCerrar(true);
+      }}
+      onBlur={(e) => {
+        const a = e.relatedTarget;
+        if (a && refCaja.current?.contains(a)) return;            // Tab dentro del menu
+        if (a && a === refLetra.current && punteroEnLetra.current) return;   // el clic en la letra lo cierra ella
+        onCerrar(false);
+      }}>
+      <div className="dj-colores-muestras">
+        {PALETA.map((c) => {
+          const elegida = c.hex === colores[lado];
+          const texto = nombreMuestra(colores, lado, c.hex);
+          return (
+            <button key={c.hex} type="button" className="dj-colores-muestra" style={{ background: c.hex }}
+              aria-label={texto} title={texto} aria-pressed={elegida ? 'true' : 'false'}
+              onKeyDown={tapaEspacio} onKeyUp={tapaEspacio} onClick={() => elegir(c.hex)}>
+              {elegida && (
+                <svg className="dj-colores-check" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+                  <path d={CHECK_MUESTRA} fill="none" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              )}
+            </button>
+          );
+        })}
+      </div>
+      <button type="button" className="dj-btn dj-colores-fabrica" aria-label={fabrica} title={fabrica}
+        onKeyDown={tapaEspacio} onKeyUp={tapaEspacio} onClick={() => elegir(PREDETERMINADO)}>
+        Predeterminado
+      </button>
+    </div>
+  );
+}
+
+function Deck({ lado, deck, estado, ui, vistas, onCargar, onCancelar, cueActivo, Insignia, transporte, onPlay, refrescar, color,
+  colores, onElegirColor, menuAbierto, onMenuColor }) {
   const cargado = !!estado?.cargado;
+  // 3a-3c-3: la letra abre y cierra el menu de colores de este deck. punteroEnLetra: un pointerdown en la letra con el
+  // menu abierto mueve el foco a ella antes del click; el menu no se cierra por ese blur (lo cierra el click).
+  const refLetra = useRef(null);
+  const punteroEnLetra = useRef(false);
+  const cerrarMenu = useCallback((foco) => {
+    if (foco) refLetra.current?.focus();
+    onMenuColor((m) => (m === lado ? null : m));
+  }, [lado, onMenuColor]);
   const pista = estado?.meta?.pista ?? null;
   const registro = estado?.meta?.registro ?? null;
   const duracion = estado?.duracion ?? 0;
@@ -387,7 +464,24 @@ function Deck({ lado, deck, estado, ui, vistas, onCargar, onCancelar, cueActivo,
   return (
     <section className={`dj-deck dj-deck--${lado.toLowerCase()}`} data-lado={lado} data-estado={dataEstado} data-cue={cueActivo ? '1' : '0'} aria-label={`Deck ${lado}`}>
       <div className="dj-deck-cabeza">
-        <span className="dj-deck-lado" aria-hidden="true" style={{ color, background: fondoLetra(color) }}>{lado}</span>
+        {/* 3a-3c-3 (D32): la letra es el boton del menu de colores, con el mismo aspecto cerrado. Es un DISCLOSURE: boton
+            con aria-expanded y, solo abierto (cerrado el panel no existe en el DOM), aria-controls al id del grupo. Sin
+            aria-haspopup: su valor "true" equivale a "menu", y este panel no lo es (un grupo de botones, sin flechas ni
+            role="menu"); tampoco "dialog": no es modal ni atrapa el foco. */}
+        <button type="button" ref={refLetra} className="dj-deck-lado" style={{ color, background: fondoLetra(color) }}
+          aria-label={`Color del deck ${lado}`} aria-expanded={menuAbierto ? 'true' : 'false'}
+          aria-controls={menuAbierto ? `dj-colores-${lado}` : undefined}
+          title={`Cambiar el color del deck ${lado}`}
+          onPointerDown={() => { punteroEnLetra.current = menuAbierto; }}
+          onPointerCancel={() => { punteroEnLetra.current = false; }}
+          onKeyDown={tapaEspacio} onKeyUp={tapaEspacio}
+          onClick={() => { punteroEnLetra.current = false; onMenuColor((m) => (m === lado ? null : lado)); }}>
+          {lado}
+        </button>
+        {menuAbierto && (
+          <SelectorColor lado={lado} colores={colores} refLetra={refLetra} punteroEnLetra={punteroEnLetra}
+            onElegir={onElegirColor} onCerrar={cerrarMenu} />
+        )}
         <div className="dj-deck-pista">
           <div className="dj-deck-titulo">{pista ? pista.titulo : 'Sin pista'}</div>
           <div className="dj-deck-artista">{pista ? (pista.artista ?? '') : 'Carga una canción con el botón ' + lado}</div>

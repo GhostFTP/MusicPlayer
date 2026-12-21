@@ -3327,7 +3327,7 @@ const motorFalso = (log = []) => ({
 // intercambio, leer/serializar lo recordado y el fondo de la letra). PURO y sin cablear todavia (ConsolaDj lo usa en
 // 3a-3c-2). Cada caso envuelve sus llamadas: una funcion que lanza es una FALLA del caso, nunca corta la suite.
 {
-  const { PALETA, POR_DEFECTO, CLAVE_COLORES, elegirColor, leerColores, serializarColores, fondoLetra } = await desde('music-client/src/djrev/colores.js');
+  const { PALETA, POR_DEFECTO, CLAVE_COLORES, PREDETERMINADO, elegirColor, leerColores, serializarColores, fondoLetra, nombreMuestra } = await desde('music-client/src/djrev/colores.js');
   const probar = (fn) => { try { return { v: fn() }; } catch (e) { return { lanzo: String(e?.message ?? e) }; } };
   const HEX = /^#[0-9a-f]{6}$/;
   const AB = (A, B) => ({ A, B });
@@ -3415,6 +3415,25 @@ const motorFalso = (log = []) => ({
   {
     const r = probar(() => [fondoLetra('#22c55e'), fondoLetra('#60A5FA'), fondoLetra('#22c55'), fondoLetra('22c55e0'), fondoLetra('#gggggg'), fondoLetra(null)]);
     ok('colores_fondo_letra', !r.lanzo && r.v[0] === 'rgba(34, 197, 94, .14)' && r.v[1] === 'rgba(96, 165, 250, .14)' && r.v.slice(2).every((x) => x === ''), { r });
+  }
+  // 3a-3c-3: nombreMuestra, el nombre accesible de cada muestra del menu. Libre: el nombre de la paleta; el del otro deck:
+  // el aviso de intercambio; el propio: solo el nombre (elegirlo no cambia nada); mayusculas normalizan.
+  {
+    const r = probar(() => {
+      const c = AB('#22c55e', '#60a5fa');
+      return [nombreMuestra(c, 'A', '#ff6347'), nombreMuestra(c, 'A', '#60a5fa'), nombreMuestra(c, 'A', '#22c55e'),
+        nombreMuestra(c, 'B', '#22C55E'), nombreMuestra(c, 'B', '#f9a8d4')];
+    });
+    ok('colores_nombre_muestra_libre_otro_y_propio', !r.lanzo && r.v[0] === 'Rojo tomate' && r.v[1] === 'Azul, lo usa el deck B: se intercambian'
+      && r.v[2] === 'Verde' && r.v[3] === 'Verde, lo usa el deck A: se intercambian' && r.v[4] === 'Rosa claro', { r });
+  }
+  // «Predeterminado»: con y sin intercambio, y lo que no vale da '' (lado, valor fuera de la paleta, colores nulo).
+  {
+    const r = probar(() => [nombreMuestra(AB('#ff6347', '#60a5fa'), 'A', PREDETERMINADO), nombreMuestra(AB('#60a5fa', '#ff6347'), 'B', PREDETERMINADO),
+      nombreMuestra(AB('#22c55e', '#60a5fa'), 'A', PREDETERMINADO), nombreMuestra(AB('#ff6347', '#22c55e'), 'A', PREDETERMINADO),
+      nombreMuestra(AB('#22c55e', '#60a5fa'), 'C', '#ff6347'), nombreMuestra(AB('#22c55e', '#60a5fa'), 'A', '#123456'), nombreMuestra(null, 'A', '#ff6347')]);
+    ok('colores_nombre_muestra_predeterminado_e_invalidos', !r.lanzo && r.v[0] === 'Predeterminado' && r.v[1] === 'Predeterminado, lo usa el deck A: se intercambian'
+      && r.v[2] === 'Predeterminado' && r.v[3] === 'Predeterminado, lo usa el deck B: se intercambian' && r.v.slice(4).every((x) => x === ''), { r });
   }
   // CONTRASTE WCAG (formula dentro del test): cada color como anillo >= 3:1 contra el deck (#1a1a1a) y contra el aro vacio
   // (#2c2c2c), y como letra >= 4.5:1 sobre su propio fondo al 14 % compuesto sobre el deck.
