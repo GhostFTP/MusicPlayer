@@ -86,7 +86,9 @@ con hardware y prototipos: `sonorarev-dj-audio`. Esta skill no las repite.
   deterministas generados en memoria y almacén en un `Map`).
   - Lo construye `construir.mjs`, con el vite y el plugin de React del worktree, hacia `djrev-arnes/salida/`
     (`construir.mjs:22`). Esa carpeta la ignora el `.gitignore` de la carpeta. Nunca escribe en `music-client/dist`,
-    que es lo que sirve el 4310.
+    que es lo que sirve el `vite preview` del runner en 4173 (`regresion.mjs:22`). El 4310 no sirve `dist`: es el
+    servidor de desarrollo de Vite del ambiente manual de Oscar (`.dj-local\ambiente`, fuera de git) y sirve el código
+    fuente del worktree en vivo.
   - dj-func lo sirve con `ctx.route` desde un origen falso, sin abrir puertos (`dj-func.mjs:2987`). Lo que no sea de
     ese origen se aborta y se anota.
   - **Base propia (0a C6):** `djrev-arnes/index.html` trae lo mínimo que DJRev hereda del anfitrión: el reset `*`,
@@ -353,8 +355,24 @@ siendo de Edge con la DDJ-400.
     DJ. **Advertencia:** desde esa fecha nadie verificó que el texto de «Compartir» sea el mismo en la web y en iOS.
     Se arregla en `sonorarev-ios`, no acá.
 - **Puertos:** el runner usa 3100 y 4173 (`regresion.mjs:50`, `regresion.mjs:51`); el 3000 es de otro proyecto y
-  no se toca (`regresion.mjs:9`); 3310 y 4310 son manuales de Oscar y no se usan [no verificado: no están en el
-  repo, sólo en `sonorarev-trabajo`].
+  no se toca (`regresion.mjs:9`); 3310 y 4310 son del ambiente manual de Oscar (`.dj-local\ambiente`, fuera de
+  git: `vite-dev-manual.config.mjs` y `levantar.ps1`; por eso sin cita verificable) y no se usan.
+
+### Nivel de rigor
+
+| Nivel | Qué se corre |
+|---|---|
+| 1 · visual | build y hashes, dj-unit, routes-unit, dj-func y citas en una corrida final sin mutar. Sin mutaciones. Identidad de píxeles sólo si se toca CSS o maquetado de estados que ya existían. |
+| 2 · lógica de UI o estado | Lo del nivel 1, más 3 a 5 mutaciones de las reglas nuevas con `--solo` y `--cortar`, y `--revisar` de las anclas tocadas. |
+| 3 · audio, MIDI, invariantes, motor | Rigor completo: mutaciones sin banderas, píxeles si hay UI, dj-matriz y prueba física de Oscar. |
+| Cierre de rebanada | dj-matriz completo, citas, piso nuevo con OK de Oscar y guía de testers al día. |
+
+- **`mutar.mjs --solo <prefijos>` y `--cortar` (A1):** `--solo` corre en dj-func sólo los bloques con casos de esos
+  prefijos y cuenta sólo esos casos; `--cortar` da la mutación por detectada en el primer caso que cae. La corrida
+  es **PARCIAL**: imprime el detector y no da aviso COLATERAL. Vale como evidencia de entrega **sólo en nivel 2**;
+  en nivel 3 la tabla de mutaciones sale de la corrida completa, sin banderas. Con `--solo`, `pm12` queda **no
+  evaluable** si no corrió el bloque principal, por ejemplo con `--solo pm` (lee los resultados de los pl y los pe).
+  Una familia de casos nueva en dj-func se suma a `soloCfg()`, al final de `dj-func.mjs`; si falta, mutar no sigue.
 
 ## 8. Límites de V1 y pruebas manuales
 
