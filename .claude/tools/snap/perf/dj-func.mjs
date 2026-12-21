@@ -107,6 +107,10 @@
 //         valores esperados se calculan ACÁ (200 grados por segundo de posición; 2πr del círculo), no importando plato.js.
 //   · sp1 (3a-3, D15) Espacio sobre el CUE: el botón tapa su keyup (un oyente en document.body, que corre después de
 //         React, lo ve con defaultPrevented) y el Espacio real no lo activa (0 clicks, 0 arranques).
+//   · pe  (3a-3c-2: el COLOR de cada deck, colores.js en el estado de la consola) conducido por window.__djColores
+//         (?diag=1), cada caso en un contexto propio: de fabrica con el almacen vacio (pe1), elegir y guardar (pe2), el
+//         intercambio (pe3), tras recargar (pe4), lo guardado corrupto (pe5), un almacen que lanza (pe6), 'predeterminado'
+//         (pe7), sonando el anillo avanza con su color (pe8) y la clave del cue intacta + sin ?diag=1 no hay puerta (pe9).
 // El audio es el WAV sintético de tablet-util (120 s). El play()/pause() nativo y history.back/go se
 // cuentan instrumentando los prototipos en la página.
 //
@@ -3115,6 +3119,136 @@ try {
   REG.ar4_ms = Date.now() - t4;
   REG.ar_ms = { build: arn?.ms ?? null, total: Date.now() - t0 };
   await c?.close().catch(() => {});
+}
+
+// -- 3a-3c-2: el COLOR de cada deck (pe1-pe9). El estado vive en ConsolaDj (colores.js), se recuerda en el almacen del
+// proveedor (en SonoraRev, localStorage 'djrev:sonorarev:colores') y llega como estilo inline al anillo y a la letra. Sin
+// menu todavia (3a-3c-3): los casos lo conducen con la puerta window.__djColores, que solo existe con ?diag=1. Cada caso
+// en un CONTEXTO PROPIO (almacen limpio): no ensucia el de los casos de arriba. Se leen estilos CALCULADOS.
+{
+  const CLAVE_COL = 'djrev:sonorarev:colores', CLAVE_CUE_HOST = 'djCue';
+  const canales = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)).join(', ');
+  const vista = (h) => ({ anillo: `rgb(${canales(h)})`, letra: `rgb(${canales(h)})`, fondo: `rgba(${canales(h)}, 0.14)` });
+  const esperadoAB = (A, B) => ({ A: vista(A), B: vista(B) });
+  const igual = (x, y) => JSON.stringify(x) === JSON.stringify(y);
+  const pintadoEn = (q) => q.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  const leerVista = async (q) => { await pintadoEn(q); return q.evaluate(() => Object.fromEntries(['A', 'B'].map((l) => {
+    const d = document.querySelector(`.dj-deck[data-lado="${l}"]`), an = d?.querySelector('.dj-plato-anillo'), et = d?.querySelector('.dj-deck-lado');
+    if (!an || !et) return [l, null];
+    const ce = getComputedStyle(et);
+    return [l, { anillo: getComputedStyle(an).stroke, letra: ce.color, fondo: ce.backgroundColor }];
+  }))); };
+  const guardadoEn = (q, k = CLAVE_COL) => q.evaluate((k) => { try { return localStorage.getItem(k); } catch (e) { return `lanzo:${e.message}`; } }, k);
+  const irDj = async (q, ruta = '/dj?diag=1') => { await q.goto(BASE + ruta); await q.waitForSelector('.dj-mezcla', { timeout: 15000 }).catch(() => {}); await sleep(300); };
+  const elegirEn = (q, lado, valor) => q.evaluate(([l, v]) => (window.__djColores ? window.__djColores.elegir(l, v) : 'sin-puerta'), [lado, valor]);
+  const leerEstado = (q) => q.evaluate(() => window.__djColores?.leer() ?? null);
+  const DEF = esperadoAB('#22c55e', '#60a5fa');
+
+  // pe1-pe4, pe7, pe9 (1.a mitad): un contexto, con un cue guardado sembrado para ver que nadie lo toca.
+  let c1 = null;
+  try {
+    const a = await abrir(BASE, '/dj?diag=1', { esperar: '.dj-mezcla' });
+    c1 = a.ctx; const q = a.p, err = a.errores;
+    const CUE_SEMBRADO = '{"v":1,"actual":null,"salidas":[{"id":"x","nombre":"Salida de prueba","desfaseMs":12,"usada":1}]}';
+    await q.evaluate(([k, v]) => localStorage.setItem(k, v), [CLAVE_CUE_HOST, CUE_SEMBRADO]);
+    await irDj(q);
+    // pe1: con el almacen vacio, los de fabrica en anillo y letra de los dos decks, la letra sobre su fondo al 14 %; y
+    // leer al montar NO escribe (el inicializador es puro: la clave sigue sin existir).
+    const v1 = await leerVista(q), g1 = await guardadoEn(q), e1 = await leerEstado(q);
+    ok('pe1_almacen_vacio_colores_de_fabrica', igual(v1, DEF) && g1 === null && igual(e1, { A: '#22c55e', B: '#60a5fa' }) && err.length === 0, { v1, g1, e1, errores: err.slice(0, 3) });
+    // pe2: elegir rojo tomate en A cambia anillo y letra de A, no los de B, y guarda el JSON exacto en la clave del anfitrion.
+    const r2 = await elegirEn(q, 'A', '#ff6347'); const v2 = await leerVista(q), g2 = await guardadoEn(q);
+    ok('pe2_elegir_en_A_cambia_A_y_guarda', r2 === true && igual(v2, esperadoAB('#ff6347', '#60a5fa')) && g2 === '{"v":1,"A":"#ff6347","B":"#60a5fa"}', { r2, v2, g2 });
+    // pe3: elegir en A el color de B: se intercambian (visible en los dos anillos y las dos letras) y lo guardado coincide.
+    const r3 = await elegirEn(q, 'A', '#60a5fa'); const v3 = await leerVista(q), g3 = await guardadoEn(q);
+    ok('pe3_elegir_el_color_del_otro_intercambia', r3 === true && igual(v3, esperadoAB('#60a5fa', '#ff6347')) && g3 === '{"v":1,"A":"#60a5fa","B":"#ff6347"}', { r3, v3, g3 });
+    // pe4: tras recargar con el mismo almacen, persisten (en pantalla y en el estado).
+    await irDj(q);
+    const v4 = await leerVista(q), e4 = await leerEstado(q);
+    ok('pe4_tras_recargar_persisten', igual(v4, esperadoAB('#60a5fa', '#ff6347')) && igual(e4, { A: '#60a5fa', B: '#ff6347' }) && err.length === 0, { v4, e4 });
+    // pe7: 'predeterminado' en B (su #60a5fa lo tiene A) intercambia; despues en A (rojo; su verde esta libre) vuelve solo A.
+    const r7a = await elegirEn(q, 'B', 'predeterminado'); const v7a = await leerVista(q), g7a = await guardadoEn(q);
+    const r7b = await elegirEn(q, 'A', 'predeterminado'); const v7b = await leerVista(q), g7b = await guardadoEn(q);
+    const r7c = await elegirEn(q, 'A', 'predeterminado');
+    ok('pe7_predeterminado_con_y_sin_intercambio', r7a === true && igual(v7a, esperadoAB('#ff6347', '#60a5fa')) && g7a === '{"v":1,"A":"#ff6347","B":"#60a5fa"}'
+      && r7b === true && igual(v7b, DEF) && g7b === '{"v":1,"A":"#22c55e","B":"#60a5fa"}' && r7c === false, { r7a, v7a, g7a, r7b, v7b, g7b, r7c });
+    // pe9: la clave del cue (djCue) quedo byte a byte como se sembro; y recargando SIN ?diag=1 no hay window.__djColores.
+    const cue9 = await guardadoEn(q, CLAVE_CUE_HOST);
+    await irDj(q, '/dj');
+    const d9 = await q.evaluate(() => ({ existe: '__djColores' in window, consola: !!document.querySelector('.dj-mezcla'), url: location.pathname + location.search }));
+    ok('pe9_no_toca_djCue_y_sin_diag_no_hay_puerta', cue9 === CUE_SEMBRADO && !d9.existe && d9.consola && d9.url === '/dj' && err.length === 0, { cueIgual: cue9 === CUE_SEMBRADO, d9, errores: err.slice(0, 3) });
+  } catch (e) { for (const k of ['pe1_almacen_vacio_colores_de_fabrica', 'pe2_elegir_en_A_cambia_A_y_guarda', 'pe3_elegir_el_color_del_otro_intercambia', 'pe4_tras_recargar_persisten', 'pe7_predeterminado_con_y_sin_intercambio', 'pe9_no_toca_djCue_y_sin_diag_no_hay_puerta']) if (!(k in R)) ok(k, false, { lanzo: String(e?.message ?? e).split('\n')[0].slice(0, 200) }); }
+  await c1?.close().catch(() => {});
+
+  // pe5: lo guardado que no se puede leer (JSON roto, v distinta, hex fuera de la paleta) da los de fabrica, sin errores de
+  // pagina, y no se reescribe al montar (se ignora sin borrarlo).
+  let c5 = null;
+  try {
+    const a = await abrir(BASE, '/dj?diag=1', { esperar: '.dj-mezcla' });
+    c5 = a.ctx; const q = a.p, err = a.errores;
+    const malos = ['{"v":1,"A":', '{"v":2,"A":"#ff6347","B":"#94a3b8"}', '{"v":1,"A":"#ef4444","B":"#abcdef"}'];
+    const res = [];
+    for (const m of malos) {
+      await q.evaluate(([k, v]) => localStorage.setItem(k, v), [CLAVE_COL, m]);
+      await irDj(q);
+      res.push({ m, vista: igual(await leerVista(q), DEF), intacto: (await guardadoEn(q)) === m });
+    }
+    ok('pe5_guardado_corrupto_colores_de_fabrica', res.every((x) => x.vista && x.intacto) && err.length === 0, { res, errores: err.slice(0, 3) });
+  } catch (e) { ok('pe5_guardado_corrupto_colores_de_fabrica', false, { lanzo: String(e?.message ?? e).split('\n')[0].slice(0, 200) }); }
+  await c5?.close().catch(() => {});
+
+  // pe6: un almacen que LANZA. El init script hace lanzar getItem y setItem de localStorage para las claves de DJRev
+  // ('djrev:' y 'djCue'); las demas (la sesion del anfitrion) siguen andando, si no la pagina ni entra. Al cargar, los
+  // de fabrica; elegir cambia los colores en la sesion igual; 0 errores de pagina. Se cuenta que si lanzo.
+  let c6 = null;
+  try {
+    const a = await abrir(BASE, '/', { esperar: '.player-bar' });
+    c6 = a.ctx; const q = a.p, err = a.errores;
+    await c6.addInitScript(() => {
+      const g = Storage.prototype.getItem, s = Storage.prototype.setItem, nuestra = (k) => String(k).startsWith('djrev:') || k === 'djCue';
+      window.__lanzados = { leer: 0, escribir: 0 };
+      Storage.prototype.getItem = function (k) { if (nuestra(k)) { window.__lanzados.leer++; throw new Error('almacen roto'); } return g.call(this, k); };
+      Storage.prototype.setItem = function (k, v) { if (nuestra(k)) { window.__lanzados.escribir++; throw new Error('almacen roto'); } return s.call(this, k, v); };
+    });
+    await irDj(q);
+    const v6a = await leerVista(q);
+    const r6 = await elegirEn(q, 'A', '#ff6347'); const v6b = await leerVista(q);
+    const lanz = await q.evaluate(() => window.__lanzados);
+    ok('pe6_almacen_que_lanza_no_rompe', igual(v6a, DEF) && r6 === true && igual(v6b, esperadoAB('#ff6347', '#60a5fa')) && lanz.leer > 0 && lanz.escribir > 0 && err.length === 0,
+      { v6a, r6, v6b, lanz, errores: err.slice(0, 3) });
+  } catch (e) { ok('pe6_almacen_que_lanza_no_rompe', false, { lanzo: String(e?.message ?? e).split('\n')[0].slice(0, 200) }); }
+  await c6?.close().catch(() => {});
+
+  // pe8: con un color elegido en B y B SONANDO, el anillo sigue avanzando (stroke-dashoffset, el atributo Y el calculado:
+  // un style que lo pisara dejaria el calculado quieto) y conserva su color; la marca sigue a la posicion.
+  let c8 = null;
+  try {
+    const a = await abrir(BASE, '/dj?diag=1', { esperar: '.dj-mezcla' });
+    c8 = a.ctx; const q = a.p, err = a.errores;
+    await irDj(q);
+    const r8 = await elegirEn(q, 'B', '#f472b6');
+    await q.locator('.dj-fila .dj-cargar-b').first().click();
+    const estadoB = () => q.evaluate(() => document.querySelector('.dj-deck[data-lado="B"]')?.dataset.estado ?? null);
+    await esperar(async () => (await estadoB()) === 'pausa', 8000);
+    await q.locator('.dj-deck[data-lado="B"] .dj-play').click();
+    await esperar(async () => (await estadoB()) === 'sonando', 4000);
+    const muestra = async () => { await pintadoEn(q); return q.evaluate(() => {
+      const d = document.querySelector('.dj-deck[data-lado="B"]'), an = d.querySelector('.dj-plato-anillo'), g = d.querySelector('.dj-plato-svg g');
+      const m = /rotate\(([-\d.]+)/.exec(g?.getAttribute('transform') ?? '');
+      return { estado: d.dataset.estado, pos: Number(d.querySelector('.dj-deck-seek').value), attr: Number(an.getAttribute('stroke-dashoffset')),
+        calc: parseFloat(getComputedStyle(an).strokeDashoffset), stroke: getComputedStyle(an).stroke, ang: m ? Number(m[1]) : null };
+    }); };
+    await sleep(300); const s1 = await muestra(); await sleep(1200); const s2 = await muestra();
+    const angEsp = (pos) => Math.round((((pos * (100 / 3)) / 60) * 360 % 360) * 100) / 100;
+    const difA = (x, y) => { const d = Math.abs(x - y) % 360; return Math.min(d, 360 - d); };
+    await q.locator('.dj-deck[data-lado="B"] .dj-play').click().catch(() => {});
+    const COL8 = 'rgb(244, 114, 182)';
+    ok('pe8_sonando_el_anillo_avanza_con_su_color', r8 === true && s1.estado === 'sonando' && s2.estado === 'sonando' && s2.pos > s1.pos + 0.5
+      && s2.attr < s1.attr - 0.5 && s2.calc < s1.calc - 0.5 && Math.abs(s2.calc - s2.attr) <= 0.01 && s1.stroke === COL8 && s2.stroke === COL8
+      && s1.ang !== null && s2.ang !== s1.ang && difA(s1.ang, angEsp(s1.pos)) <= 0.5 && difA(s2.ang, angEsp(s2.pos)) <= 0.5 && err.length === 0,
+    { r8, s1, s2, errores: err.slice(0, 3) });
+  } catch (e) { ok('pe8_sonando_el_anillo_avanza_con_su_color', false, { lanzo: String(e?.message ?? e).split('\n')[0].slice(0, 200) }); }
+  await c8?.close().catch(() => {});
 }
 
 const fails = Object.entries(R).filter(([, v]) => (typeof v === 'object' ? !v.ok : !v));

@@ -7,7 +7,8 @@
 // W2 = el anillo no avanza (no se escribe el stroke-dashoffset).
 // W3 = movimiento reducido ignorado (la marca gira igual).
 // W4 = movimiento reducido tambien congela el anillo.
-// W5 = el deck B usa el color del A.
+// W5 = el deck B usa el color del A. (3a-3c-2: el literal de dj.css ya no existe; el color sale de colores.js, asi que la
+//      mutacion pasa a POR_DEFECTO.B = '#22c55e'. La detectan pl6 y, en dj-func, pe1.)
 // W6 = el plato mide 240 px fijos y no min(240px, 100%).
 // W7 = los tiempos se reubican con elementos NUEVOS y queda el viejo duplicado (fuera del plato y sin actualizarse).
 // W8 = el CUE ya no tapa Espacio (sin el preventDefault de keydown y keyup).
@@ -59,9 +60,9 @@ export const mutaciones = [
     id: 'W5',
     que: 'el deck B usa el color del A',
     cambios: [{
-      archivo: 'music-client/src/djrev/dj.css',
-      ancla: '.dj-deck--b .dj-plato-anillo { stroke: #60a5fa; }',
-      reemplazo: '.dj-deck--b .dj-plato-anillo { stroke: #22c55e; }',
+      archivo: 'music-client/src/djrev/colores.js',
+      ancla: "export const POR_DEFECTO = Object.freeze({ A: '#22c55e', B: '#60a5fa' });",
+      reemplazo: "export const POR_DEFECTO = Object.freeze({ A: '#22c55e', B: '#22c55e' });",
     }],
   },
   {
@@ -74,12 +75,12 @@ export const mutaciones = [
     }],
   },
   {
-    id: 'W7',
+    id: 'W7',   // 3a-3c-2: el PlatoDj de las anclas lleva color={color}
     que: 'los tiempos se reubican con elementos nuevos y queda uno viejo duplicado',
     cambios: [{
       archivo: 'music-client/src/djrev/ConsolaDj.jsx',
-      ancla: '      <PlatoDj vista={vista}>\n        <div className="dj-deck-tiempos">\n          <span className="dj-deck-transcurrido" ref={refTiempo}>0:00</span>\n          <span className="dj-deck-duracion">{mmss(duracion)}</span>\n        </div>\n      </PlatoDj>\n',
-      reemplazo: '      <div className="dj-deck-tiempos">\n        <span className="dj-deck-transcurrido">0:00</span>\n        <span className="dj-deck-duracion">{mmss(duracion)}</span>\n      </div>\n      <PlatoDj vista={vista}>\n        <div className="dj-plato-tiempos">\n          <span className="dj-plato-transcurrido" ref={refTiempo}>0:00</span>\n          <span className="dj-plato-duracion">{mmss(duracion)}</span>\n        </div>\n      </PlatoDj>\n',
+      ancla: '      <PlatoDj vista={vista} color={color}>\n        <div className="dj-deck-tiempos">\n          <span className="dj-deck-transcurrido" ref={refTiempo}>0:00</span>\n          <span className="dj-deck-duracion">{mmss(duracion)}</span>\n        </div>\n      </PlatoDj>\n',
+      reemplazo: '      <div className="dj-deck-tiempos">\n        <span className="dj-deck-transcurrido">0:00</span>\n        <span className="dj-deck-duracion">{mmss(duracion)}</span>\n      </div>\n      <PlatoDj vista={vista} color={color}>\n        <div className="dj-plato-tiempos">\n          <span className="dj-plato-transcurrido" ref={refTiempo}>0:00</span>\n          <span className="dj-plato-duracion">{mmss(duracion)}</span>\n        </div>\n      </PlatoDj>\n',
     }],
   },
   {

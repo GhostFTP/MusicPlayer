@@ -11,6 +11,7 @@ import { mmss, khz } from './formato.js';
 import { validarProveedor, almacenSeguro, llamarGancho } from './proveedor.js';
 import { crearTransporte } from './transporte.js';
 import { RPM_PLATO, anguloPlato, offsetAnillo, debeEscribirAnillo } from './plato.js';
+import { CLAVE_COLORES, leerColores, elegirColor, serializarColores, fondoLetra } from './colores.js';
 
 // DJRev / la consola del Modo DJ: el motor, los dos decks, la Mezcla, el cue y la Biblioteca (DJ-V2 0c2: sale de
 // dj/DjPage.jsx tal cual; la cabecera de esa pagina sigue explicando su conducta). Lo del anfitrion llega por el
@@ -51,6 +52,27 @@ function ConsolaDj({ diag, proveedor }) {
   const Insignia = proveedor.anfitrion?.insignia ?? null;
   // El almacen del proveedor, envuelto: un almacen que lanza no rompe la consola (proveedor.js).
   const almacen = useMemo(() => almacenSeguro(proveedor.almacen), [proveedor.almacen]);
+  // 3a-3c-2: el color de cada deck (colores.js). Se lee UNA vez, en el inicializador (puro: StrictMode lo corre dos
+  // veces y no pasa nada); se escribe sólo desde elegirColorDeck, nunca desde un efecto. coloresRef es lo que el handler
+  // compara: se actualiza en el handler, no al renderizar. Si el almacén no escribe (falla o devuelve false), el color
+  // cambia igual en esta sesión.
+  const [colores, setColores] = useState(() => leerColores(almacen.leer(CLAVE_COLORES)));
+  const coloresRef = useRef(colores);
+  const elegirColorDeck = useCallback((lado, valor) => {
+    const antes = coloresRef.current;
+    const nuevo = elegirColor(antes, lado, valor);
+    if (nuevo === antes) return false;
+    coloresRef.current = nuevo;
+    setColores(nuevo);
+    almacen.escribir(CLAVE_COLORES, serializarColores(nuevo));
+    return true;
+  }, [almacen]);
+  // Sólo con ?diag=1 (como __djCue): window.__djColores conduce el estado sin menú (dj-func, casos pe*).
+  useEffect(() => {
+    const expuestoColores = diag ? { elegir: (lado, valor) => elegirColorDeck(lado, valor), leer: () => ({ ...coloresRef.current }) } : null;
+    if (expuestoColores) window.__djColores = expuestoColores;
+    return () => { if (expuestoColores && window.__djColores === expuestoColores) delete window.__djColores; };
+  }, [diag, elegirColorDeck]);
 
   // El motor se crea al montar pero SIN AudioContext (lo crea el primer «Cargar»). Al desmontar se
   // cierra: para lo que suena, suelta los buffers y cierra el contexto, y (alCerrar) la conexión MIDI
@@ -236,7 +258,7 @@ function ConsolaDj({ diag, proveedor }) {
         {LADOS.map((lado) => (
           <Deck key={lado} lado={lado} deck={motor?.decks[lado] ?? null} estado={motor?.decks[lado].estado() ?? null}
             ui={ui[lado]} vistas={vistasRef.current} onCargar={cargar} onCancelar={cancelarAviso}
-            cueActivo={!!cue?.activo[lado]} Insignia={Insignia}
+            cueActivo={!!cue?.activo[lado]} Insignia={Insignia} color={colores[lado]}
             transporte={transportesRef.current[lado]} onPlay={tocarPlay} refrescar={refrescar} />
         ))}
       </div>
@@ -293,17 +315,20 @@ function CueTransporte({ lado, c, cargado, refrescar }) {
 }
 
 // 3a-3: el PLATO de un deck (D9: min(240px, 100%), cuadrado, centrado). Decorativo (D22: el SVG va aria-hidden; el progreso
-// lo dicen la barra de posición y los tiempos): un aro de fondo, el anillo de progreso (su color es el del deck, en dj.css),
+// lo dicen la barra de posición y los tiempos): un aro de fondo, el anillo de progreso (su color, el del deck, llega como
+// estilo inline desde el estado de colores: 3a-3c-2, D26),
 // el disco con tres ranuras y la marca que gira. El anillo y la marca los escribe el rAF de la consola por ref (refAnillo,
-// refMarca): React sólo pinta su estado inicial, que no cambia entre renders. Los tiempos van al centro (children).
-function PlatoDj({ vista, children }) {
+// refMarca): React sólo pinta su offset y su giro iniciales, que no cambian entre renders (el color sí, por style).
+// Los tiempos van al centro (children).
+function PlatoDj({ vista, color, children }) {
   const refAnillo = useCallback((el) => { vista.anillo = el; vista.ultimoOff = null; }, [vista]);
   const refMarca = useCallback((el) => { vista.marca = el; vista.ultimoAng = null; }, [vista]);
   return (
     <div className="dj-plato">
       <svg className="dj-plato-svg" viewBox={`0 0 ${2 * PLATO_C} ${2 * PLATO_C}`} aria-hidden="true" focusable="false">
         <circle className="dj-plato-aro" cx={PLATO_C} cy={PLATO_C} r={PLATO_R} strokeWidth="6" />
-        <circle className="dj-plato-anillo" cx={PLATO_C} cy={PLATO_C} r={PLATO_R} strokeWidth="6" ref={refAnillo}
+        {/* style sólo lleva stroke: stroke-dashoffset es ATRIBUTO y lo escribe el rAF (un style lo taparía). */}
+        <circle className="dj-plato-anillo" cx={PLATO_C} cy={PLATO_C} r={PLATO_R} strokeWidth="6" ref={refAnillo} style={{ stroke: color }}
           strokeDasharray={PLATO_CIRC.toFixed(2)} strokeDashoffset={PLATO_CIRC.toFixed(2)} transform={`rotate(-90 ${PLATO_C} ${PLATO_C})`} />
         <circle className="dj-plato-disco" cx={PLATO_C} cy={PLATO_C} r="104" />
         {PLATO_RANURAS.map((r) => <circle key={r} className="dj-plato-ranura" cx={PLATO_C} cy={PLATO_C} r={r} strokeWidth="1" />)}
@@ -316,7 +341,7 @@ function PlatoDj({ vista, children }) {
   );
 }
 
-function Deck({ lado, deck, estado, ui, vistas, onCargar, onCancelar, cueActivo, Insignia, transporte, onPlay, refrescar }) {
+function Deck({ lado, deck, estado, ui, vistas, onCargar, onCancelar, cueActivo, Insignia, transporte, onPlay, refrescar, color }) {
   const cargado = !!estado?.cargado;
   const pista = estado?.meta?.pista ?? null;
   const registro = estado?.meta?.registro ?? null;
@@ -362,7 +387,7 @@ function Deck({ lado, deck, estado, ui, vistas, onCargar, onCancelar, cueActivo,
   return (
     <section className={`dj-deck dj-deck--${lado.toLowerCase()}`} data-lado={lado} data-estado={dataEstado} data-cue={cueActivo ? '1' : '0'} aria-label={`Deck ${lado}`}>
       <div className="dj-deck-cabeza">
-        <span className="dj-deck-lado" aria-hidden="true">{lado}</span>
+        <span className="dj-deck-lado" aria-hidden="true" style={{ color, background: fondoLetra(color) }}>{lado}</span>
         <div className="dj-deck-pista">
           <div className="dj-deck-titulo">{pista ? pista.titulo : 'Sin pista'}</div>
           <div className="dj-deck-artista">{pista ? (pista.artista ?? '') : 'Carga una canción con el botón ' + lado}</div>
@@ -371,7 +396,7 @@ function Deck({ lado, deck, estado, ui, vistas, onCargar, onCancelar, cueActivo,
       </div>
 
       {/* 3a-3 (D21): los tiempos, los MISMOS elementos de siempre, al centro del plato; la barra de posición sigue abajo. */}
-      <PlatoDj vista={vista}>
+      <PlatoDj vista={vista} color={color}>
         <div className="dj-deck-tiempos">
           <span className="dj-deck-transcurrido" ref={refTiempo}>0:00</span>
           <span className="dj-deck-duracion">{mmss(duracion)}</span>

@@ -1,5 +1,5 @@
 // MODO DJ · el color de cada deck (DJ-V2 rebanada 1, 3a-3c-1). PURO: no importa nada; sin DOM, sin almacén y sin reloj
-// (lo prueba dj-unit con node). Todavía no lo importa nadie: ConsolaDj.jsx lo cablea en 3a-3c-2.
+// (lo prueba dj-unit con node). Lo usa ConsolaDj.jsx desde 3a-3c-2: el estado de colores, el almacén y el estilo inline.
 //   · PALETA: los 12 colores que se pueden elegir (D28), todos con contraste suficiente como anillo del plato y como
 //     letra del deck (dj-unit lo calcula con la fórmula WCAG). POR_DEFECTO: los de fábrica (D24).
 //   · elegirColor: el color nuevo de un lado. Si el otro lado ya lo tiene, los dos se intercambian; 'predeterminado'

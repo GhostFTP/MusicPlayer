@@ -51,10 +51,12 @@
 .dj-deck-titulo { font-weight: 600; }
 .dj-deck-artista { color: var(--dj-text-muted, #888888); font-size: 13px; }
 /* 3a-3: el PLATO de cada deck (PlatoDj): min(240px, 100%), cuadrado y centrado; el SVG lo llena. El anillo de progreso
-   y la etiqueta de la letra llevan el color del deck, LITERAL (D10: un token --dj-* haria crecer el CSS inicial) y en
-   ningun otro lugar (D8): A verde #22c55e, B azul #60a5fa (D24, reemplaza a D11; ninguno es el de un chip de calidad). El resto
-   del plato usa los tonos de siempre. Sin animaciones CSS: el giro de la marca y el anillo los escribe el rAF de la
-   consola, que respeta prefers-reduced-motion (la marca queda en 0 grados; el anillo sigue). */
+   y la etiqueta de la letra llevan el color del deck, y ese color NO vive aca: desde 3a-3c-2 sale de djrev/colores.js
+   (POR_DEFECTO, A verde y B azul, D24, y la PALETA elegible) y llega como estilo inline desde ConsolaDj (D26). No es una
+   variable CSS porque dj.css solo puede leer variables --dj-* pactadas con el anfitrion (frontera-djrev), y un color
+   por deck elegido en tiempo de ejecucion no es un token del anfitrion. El resto del plato usa los tonos de siempre.
+   Sin animaciones CSS: el giro de la marca y el anillo los escribe el rAF de la consola, que respeta
+   prefers-reduced-motion (la marca queda en 0 grados; el anillo sigue). */
 .dj-plato { position: relative; width: min(240px, 100%); aspect-ratio: 1; margin: 0 auto; }
 .dj-plato-svg { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
 .dj-plato-aro, .dj-plato-anillo, .dj-plato-ranura { fill: none; }
@@ -62,10 +64,6 @@
 .dj-plato-disco { fill: var(--dj-surface-hover, #2a2a2a); }
 .dj-plato-ranura { stroke: var(--dj-surface, #1a1a1a); }
 .dj-plato-marca { stroke: var(--dj-text-muted, #888888); stroke-linecap: round; }
-.dj-deck--a .dj-plato-anillo { stroke: #22c55e; }
-.dj-deck--b .dj-plato-anillo { stroke: #60a5fa; }
-.dj-deck--a .dj-deck-lado { background: rgba(34, 197, 94, .14); color: #22c55e; }
-.dj-deck--b .dj-deck-lado { background: rgba(96, 165, 250, .14); color: #60a5fa; }
 /* D21: el transcurrido y la duracion, los mismos elementos de antes, al centro del disco (encima del SVG). Con la cola
    abierta a 900 o 1024 el plato baja a ~136 px y los dos siguen cabiendo (el disco interior mide ~118 px). */
 .dj-deck-tiempos {
