@@ -35,7 +35,7 @@ const F = {
   'h5.mjs': '.claude/tools/snap/perf/mutaciones/h5.mjs', 'baseline.json': '.claude/tools/snap/perf/baseline.json', 'main.css': 'music-client/src/styles/main.css', 'dj.css': 'music-client/src/djrev/dj.css',
   // DJ-V2 0c3: la frontera (la guarda, la API publica y el arnes).
   'frontera-djrev.mjs': '.claude/tools/snap/perf/frontera-djrev.mjs', 'index.js': 'music-client/src/djrev/index.js',
-  'construir.mjs': '.claude/tools/snap/perf/djrev-arnes/construir.mjs',
+  'construir.mjs': '.claude/tools/snap/perf/djrev-arnes/construir.mjs', 'puertos-runner.mjs': '.claude/tools/snap/perf/puertos-runner.mjs',
   // DJ-V2 0a C7: la identidad en pantalla y las mutaciones de los tokens y del arnes.
   'dj-matriz-identidad.mjs': '.claude/tools/snap/perf/dj-matriz-identidad.mjs', 'dj-identico.mjs': '.claude/tools/snap/perf/dj-identico.mjs',
   'c5.mjs': '.claude/tools/snap/perf/mutaciones/c5.mjs', 'c6.mjs': '.claude/tools/snap/perf/mutaciones/c6.mjs',
@@ -124,10 +124,11 @@ const E = [  // [archivo, línea, texto que tiene que estar en esa línea]
   ['DjPage.jsx', 125, 'TAPADAS_EN_RANGO.has'], ['DjPage.jsx', 126, 'closest?.(CAMPOS)'], ['DjPage.jsx', 122, 'e.ctrlKey || e.altKey || e.metaKey'], ['DjPage.jsx', 119, 'if (radioActiva) return undefined;'],
   ['DjPage.jsx', 71, 'usePlayer()'], ['carga.js', 12, 'MAX_SEG = 900'], ['motor.js', 93, 'TASA_DJ = 44100'], ['DjPage.jsx', 150, 'Sal de la radio para usar el Modo DJ'], ['ConsolaDj.jsx', 681, 'if (ocupado || !valido.ok) return undefined;'],
   ['dj-unit.mjs', 1, 'unitaria del Modo DJ'], ['dj-unit.mjs', 12, 'salida recordada y avisos'], ['dj-func.mjs', 63, 'NO se prueba: el sonido, el corte al resincronizar, clics'],
-  ['dj-func.mjs', 51, 'NO se prueba'], ['dj-func.mjs', 74, 'NO se prueba: el getter de'], ['dj-func.mjs', 75, 'dos pestañas'], ['regresion.mjs', 22, 'vite preview en 4173'],
-  ['regresion.mjs', 377, "'vite', 'preview'"], ['tablet-util.mjs', 26, '--autoplay-policy=no-user-gesture-required'], ['dj-func.mjs', 2592, 'no-user-gesture-required'],
+  ['dj-func.mjs', 51, 'NO se prueba'], ['dj-func.mjs', 74, 'NO se prueba: el getter de'], ['dj-func.mjs', 75, 'dos pestañas'], ['regresion.mjs', 22, 'vite preview en el web elegido'],
+  ['regresion.mjs', 380, "'vite', 'preview'"], ['tablet-util.mjs', 26, '--autoplay-policy=no-user-gesture-required'], ['dj-func.mjs', 2592, 'no-user-gesture-required'],
   ['main.jsx', 10, '<StrictMode>'], ['mutar.mjs', 4, 'node mutar.mjs mutaciones/<sub-paso>.mjs'], ['mutar.mjs', 5, 'node mutar.mjs --restaurar'], ['mutar.mjs', 32, '--revisar:'],
-  ['mutar.mjs', 36, 'ESTADOS:'], ['mutar.mjs', 42, 'CÓDIGO:'], ['mutar.mjs', 27, 'Ctrl+C (o SIGTERM): restaura YA'], ['regresion.mjs', 9, ':3000 (otro proyecto: no se toca)'], ['regresion.mjs', 50, 'PORT_API = 3100'], ['regresion.mjs', 51, 'PORT_WEB = 4173'],
+  ['mutar.mjs', 36, 'ESTADOS:'], ['mutar.mjs', 42, 'CÓDIGO:'], ['mutar.mjs', 27, 'Ctrl+C (o SIGTERM): restaura YA'], ['regresion.mjs', 9, ':3000 (otro proyecto: no se toca)'], ['regresion.mjs', 50, 'PORT_API = DEFECTO.api'], ['regresion.mjs', 51, 'PORT_WEB = DEFECTO.web'],
+  ['puertos-runner.mjs', 28, 'export const RANGO = { api: [3101, 3120], web: [4175, 4199] };'], ['puertos-runner.mjs', 31, "export const ARCHIVO_BLOQUEO = join(tmpdir(), 'sonorarev-runner.lock');"],
   ['CueDj.jsx', 77, 'Cada cambio corta la preescucha un instante'], ['cue.js', 28, 'medido por Oscar en Edge 157'], ['motor.js', 715, 'derivaMs'], ['motor.js', 738, 'derivaMs:'],
   // h4 · regla 4.4 (el motivo del botón Cue, exacto):
   ['cue.js', 279, "estado === 'abriendo' || estado === 'lista'"], ['ConsolaDj.jsx', 608, 'className="dj-deck-cue-motivo" id={idMotivo}'],
@@ -149,8 +150,8 @@ const E = [  // [archivo, línea, texto que tiene que estar en esa línea]
   // h5f · sección 7 (mutar --suites) y sección 9 (la matriz visual):
   ['mutar.mjs', 44, '--suites a,b (h5a): corre ESAS suites'], ['mutar.mjs', 48, 'SOBREVIVE · POR EXCEPCIÓN'],
   ['mutar.mjs', 220, "['regresion.mjs', '--solo', 'dj-matriz']"],
-  ['baseline.json', 103, '"nombre": "dj-matriz", "archivo": "dj-matriz.mjs", "modo": "name-line", "esperado": { "ok": 739, "total": 739 }'],
-  ['regresion.mjs', 296, "--solo con scripts que no están en el baseline"], ['regresion.mjs', 365, 'if (!SIN_BUILD) {'],
+  ['baseline.json', 104, '"nombre": "dj-matriz", "archivo": "dj-matriz.mjs", "modo": "name-line", "esperado": { "ok": 739, "total": 739 }'],
+  ['regresion.mjs', 291, "--solo con scripts que no están en el baseline"], ['regresion.mjs', 366, 'if (!SIN_BUILD) {'],
   ['dj-biblioteca-fija.mjs', 48, 'Array.from({ length: 40 }'], ['dj-falsos.mjs', 42, "const SINK_FALSO = { 'sb-0001': null"],
   ['dj-matriz.mjs', 155, "const CAPT = process.env.DJ_MATRIZ_CAPTURAS === '1'"], ['dj-matriz.mjs', 157, "process.env.DJ_MATRIZ_CAPTURAS_TODAS === '1'"],
   ['dj-matriz.mjs', 166, "spawnSync('git', ['check-ignore', '-q'"],

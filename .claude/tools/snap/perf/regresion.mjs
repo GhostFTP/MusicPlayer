@@ -5,8 +5,8 @@
 //   node regresion.mjs [--solo a,b] [--sin-build] [--baseline <ruta>]
 //
 // Qué hace (calca perf-lab §3 y §5):
-//   1. Preflight: 3100 y 4173 tienen que estar LIBRES (conexión rechazada). Si alguno responde, no se
-//      toca nada: NO CORRIÓ y código 2. Anota qué responde :3000 (otro proyecto: no se toca).
+//   1. Preflight (A3): toma el BLOQUEO de toda la maquina y elige puertos libres (puertos-runner.mjs). Si otro runner
+//      corre o no queda puerto, no se toca nada: NO CORRIÓ y código 2. Anota qué responde :3000 (otro proyecto: no se toca).
 //   2. npm run build en music-client (fila "build"; --sin-build la omite).
 //   3. BASE AISLADA POR CORRIDA: copia la base (MUSIC_DB_PATH si viene; si no, music-server/data/music.db)
 //      byte a byte —con su -wal si existe; el original no se abre con SQLite— a un directorio temporal
@@ -19,22 +19,22 @@
 //      (SNAP2_USER/SNAP2_PASS y SNAP3_USER/SNAP3_PASS); nunca se imprimen ni se escriben. Si una no se
 //      crea, sus dos variables se BORRAN (también las que viniesen del entorno) y las filas que la piden
 //      en "requiere" salen NO CORRIÓ; las demás corren igual. Levanta SU backend (node server.js,
-//      PORT=3100) y SU preview (vite preview en 4173, config en el mismo directorio temporal, proxy a
-//      :3100). Nunca sonorarev.com.
+//      PORT=api elegido) y SU preview (vite preview en el web elegido, donde resuelve localhost, config en el mismo
+//      directorio temporal, proxy a la api). Nunca sonorarev.com.
 //      VIDEOS: genera los 3 fixtures sintéticos de video-fixtures.mjs en <temporal>/videos y le pasa
 //      VIDEO_DIR=<esa carpeta> al backend SIEMPRE (pisa cualquier VIDEO_DIR del entorno o del .env: el
 //      real nunca se lee). Se borran con el resto del temporal. Sin ffmpeg: fila "video-fixtures" NO
 //      CORRIÓ, VIDEO_DIR queda apuntando a la carpeta vacía y los demás scripts corren igual.
-//   4. Corre los scripts del baseline en orden, uno por vez (cwd = esta carpeta, SNAP_BASE=:4173, CPU=1),
+//   4. Corre los scripts del baseline en orden, uno por vez (cwd = esta carpeta, SNAP_BASE=localhost:<web>, CPU=1),
 //      con tope de 5 min cada uno.
-//   5. Apaga SÓLO lo que lanzó (taskkill /T /F sobre los PIDs de SUS hijos; nunca por puerto ni por
-//      nombre), en finally y en Ctrl+C. Al cerrar: 3100/4173 en 000 y :3000 igual que al empezar.
+//   5. Apaga SÓLO lo que lanzó (taskkill /T /F sobre los PIDs de SUS hijos; nunca por puerto ni por nombre), en finally
+//      y en Ctrl+C, y suelta el bloqueo. Al cerrar: elegidos en 000, el defecto ajeno igual de ocupado y :3000 igual.
 //   6. Tabla en stdout y reporte .md en shots/reports/ (sólo si git confirma que la carpeta está
 //      ignorada). Los dos llevan los segundos de cada script; el .md suma las 10 más lentas y el mensaje
 //      de cada caso que falló (lo prueba regresion-informe-test.mjs).
 // Código de salida: 0 todo PASA · 1 alguna FALLA · 2 algún NO CORRIÓ o preflight.
 import { spawn, spawnSync } from 'node:child_process';
-import { createConnection } from 'node:net';
+import { AbortoRunner, DEFECTO, anotarPuertos, elegirPuertos, hostLocal, puertoLibre, soltarBloqueo, textoBloqueo, textoPuertos, tomarBloqueo } from './puertos-runner.mjs';
 import { existsSync, readFileSync, statSync, writeFileSync, mkdirSync, rmSync, copyFileSync, mkdtempSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { tmpdir } from 'node:os';
@@ -47,9 +47,9 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(HERE, '..', '..', '..', '..');
 const CLIENT = join(REPO, 'music-client');
 const SERVER = join(REPO, 'music-server');
-const PORT_API = 3100;
-const PORT_WEB = 4173;
-const BASE = `http://localhost:${PORT_WEB}`;
+let PORT_API = DEFECTO.api;   // A3: el defecto; si esta ocupado, el preflight elige otro libre (puertos-runner.mjs)
+let PORT_WEB = DEFECTO.web;   // A3: idem; se fijan ANTES de lanzar nada y no cambian despues
+let BASE = `http://localhost:${PORT_WEB}`;
 const SCRIPT_TIMEOUT_MS = 5 * 60 * 1000;
 const WIN = process.platform === 'win32';
 
@@ -67,15 +67,9 @@ const seg = (ms) => (ms == null ? '—' : (ms / 1000).toFixed(1));
 const add = (r) => { rows.push(r); log(`${r.nombre.padEnd(14)} ${r.estado}${r.ms != null ? ` · ${seg(r.ms)} s` : ''}${r.detalle ? ' · ' + r.detalle : ''}`); };
 
 // ── utilidades de red / procesos ──
-function portOpen(port) {   // true = alguien escucha; false = conexión rechazada
-  return new Promise((res) => {
-    const s = createConnection({ host: '127.0.0.1', port });
-    const done = (v) => { s.destroy(); res(v); };
-    s.once('connect', () => done(true));
-    s.once('error', () => done(false));
-    s.setTimeout(2000, () => done(true));
-  });
-}
+// A3: el bloqueo de toda la maquina (un runner a la vez) se suelta al salir por cualquier camino, process.exit incluido.
+let bloqueo = null;
+process.on('exit', () => soltarBloqueo(bloqueo));
 async function httpCode(url) {
   try { const r = await fetch(url, { signal: AbortSignal.timeout(3000), redirect: 'manual' }); return String(r.status); }
   catch { return '000'; }
@@ -287,7 +281,8 @@ function writeReport(header, codigo) {
 // ── principal ──
 let code3000Start = '000';
 let tmpRun = null;       // directorio temporal de ESTA corrida (copia de la base + config): se borra al cerrar
-const startCodes = {};   // cómo estaban 3100/4173 al empezar (si el preflight aborta, tienen que quedar IGUAL)
+const defectoAjeno = [];   // A3: puertos por defecto que OTRO ocupaba al empezar (al cerrar se vuelven a probar, sin conectarse)
+let eleccion = null;       // A3: { api, web } de elegirPuertos
 let exitCode = 2;
 const header = [];
 try {
@@ -295,19 +290,25 @@ try {
   const scripts = baseline.scripts.filter((s) => !SOLO || SOLO.includes(s.nombre));
   if (SOLO) { const desconocidos = SOLO.filter((n) => n !== 'build' && !baseline.scripts.some((s) => s.nombre === n)); if (desconocidos.length) throw new Error(`--solo con scripts que no están en el baseline: ${desconocidos.join(', ')}`); }
 
-  // 1. Preflight
+  // 1. Preflight (A3): primero el BLOQUEO (un runner a la vez en toda la maquina), despues los puertos con una prueba
+  //    de enlace real. Si algo de eso falla: NO CORRIÓ, codigo 2, y no se lanza ni se toca nada.
   code3000Start = await httpCode('http://localhost:3000/');
-  startCodes[PORT_API] = await httpCode(`http://localhost:${PORT_API}/`);
-  startCodes[PORT_WEB] = await httpCode(`${BASE}/`);
   log(`baseline: ${BASELINE_PATH}`);
   log(`:3000 al empezar responde ${code3000Start} (no se toca)`);
-  for (const p of [PORT_API, PORT_WEB]) {
-    if (await portOpen(p)) {
-      add({ nombre: 'preflight', estado: 'NO CORRIÓ', detalle: `el puerto ${p} ya está ocupado: no toco nada` });
-      exitCode = 2;
-      throw Object.assign(new Error('preflight'), { preflight: true });
-    }
+  try {
+    bloqueo = tomarBloqueo({ worktree: REPO });
+    log(textoBloqueo(bloqueo));
+    eleccion = await elegirPuertos();
+  } catch (e) {
+    if (!(e instanceof AbortoRunner)) throw e;
+    add({ nombre: 'preflight', estado: 'NO CORRIÓ', detalle: e.message });
+    throw Object.assign(new Error('preflight'), { preflight: true });
   }
+  PORT_API = eleccion.api.puerto; PORT_WEB = eleccion.web.puerto; BASE = `http://localhost:${PORT_WEB}`;
+  for (const k of ['api', 'web']) if (eleccion[k].como === 'rango') defectoAjeno.push(DEFECTO[k]);
+  anotarPuertos(bloqueo, { api: PORT_API, web: PORT_WEB });
+  log(textoPuertos(eleccion));
+  header.push(textoPuertos(eleccion));
   // Base aislada: copia byte a byte (el original no se abre con SQLite: ni su -shm se toca).
   const dbSrc = resolve(process.env.MUSIC_DB_PATH ?? join(SERVER, 'data', 'music.db'));
   if (!existsSync(dbSrc)) { add({ nombre: 'base', estado: 'NO CORRIÓ', detalle: `no existe ${dbSrc}` }); throw Object.assign(new Error('base'), { preflight: true }); }
@@ -374,7 +375,9 @@ try {
   launch('backend', process.execPath, ['--env-file-if-exists=.env', 'server.js'], { cwd: SERVER, env: serverEnv });
   const cfg = join(tmpRun, 'vite-preview-regresion.config.mjs');
   writeFileSync(cfg, `export default ${JSON.stringify({ root: CLIENT.replace(/\\/g, '/'), preview: { proxy: { '/api': `http://localhost:${PORT_API}`, '/stream': `http://localhost:${PORT_API}` } } })};\n`);
-  launch('preview', WIN ? 'npx.cmd' : 'npx', ['vite', 'preview', '--config', cfg, '--port', String(PORT_WEB), '--strictPort'], { cwd: CLIENT, shell: WIN });
+  // A3: la preview escucha donde resuelve localhost en esta maquina (medido: ::1): asi BASE sigue siendo localhost.
+  const host = await hostLocal();
+  launch('preview', WIN ? 'npx.cmd' : 'npx', ['vite', 'preview', '--config', cfg, '--host', host, '--port', String(PORT_WEB), '--strictPort'], { cwd: CLIENT, shell: WIN });
   const upApi = await waitFor(`http://localhost:${PORT_API}/api/auth/config`);
   const upWeb = upApi && await waitFor(`${BASE}/api/auth/config`);
   if (!upApi || !upWeb) {
@@ -382,7 +385,15 @@ try {
     add({ nombre: 'servidores', estado: 'NO CORRIÓ', detalle: `${upApi ? 'preview' : 'backend'} no respondió 200 en 30 s: ${c?.out.split(/\r?\n/).slice(-3).join(' | ')}` });
     throw new Error('servidores');
   }
-  log(`servidores arriba: backend pid ${children[0].proc.pid}, preview pid ${children[1].proc.pid}`);
+  // A3: entre la prueba de enlace y el arranque otro pudo tomar el puerto. Lo que responde tiene que ser NUESTRO: los dos
+  // hijos vivos y la raiz de BASE es SonoraRev (lo mismo que mira session.mjs).
+  const raiz = await fetch(`${BASE}/`, { signal: AbortSignal.timeout(5000) }).then((r) => r.text()).catch(() => '');
+  const muertos = children.filter((x) => ['backend', 'preview'].includes(x.name) && x.proc.exitCode != null).map((x) => x.name);
+  if (muertos.length || !/<title>SonoraRev<\/title>/i.test(raiz)) {
+    add({ nombre: 'servidores', estado: 'NO CORRIÓ', detalle: muertos.length ? `se cayeron: ${muertos.join(', ')}` : `${BASE}/ no es SonoraRev: no es nuestro` });
+    throw new Error('servidores');
+  }
+  log(`servidores arriba: backend pid ${children[0].proc.pid} en ${PORT_API}, preview pid ${children[1].proc.pid} en ${host}:${PORT_WEB}`);
 
   // 4. Scripts
   for (const s of scripts) {
@@ -420,16 +431,20 @@ try {
     catch (e) { log(`⚠ no pude borrar ${tmpRun}: ${e.message}`); }
     if (existsSync(tmpRun)) log(`⚠ quedó ${tmpRun}`);
   }
-  // 5. Verificación de cierre
+  // 5. Verificación de cierre (A3). Si este runner levanto servidores, los puertos ELEGIDOS tienen que quedar en 000; si
+  // no lanzo nada (preflight), no se mira ningun puerto (pueden ser de otro runner). El defecto que OTRO ocupaba al
+  // empezar se vuelve a probar con un enlace (nunca una conexion): tiene que seguir ocupado, como se encontro.
   await new Promise((r) => setTimeout(r, 1500));
-  const a = await httpCode(`http://localhost:${PORT_API}/`), w = await httpCode(`${BASE}/`), c = await httpCode('http://localhost:3000/');
-  // Si este runner levantó servidores, 3100/4173 tienen que quedar en 000; si no lanzó nada (preflight),
-  // tienen que seguir como estaban (lo de otro no se toca).
   const lanzo = children.some((x) => x.name === 'backend' || x.name === 'preview');
-  const espA = lanzo ? '000' : startCodes[PORT_API] ?? '000', espW = lanzo ? '000' : startCodes[PORT_WEB] ?? '000';
-  const limpio = a === espA && w === espW && c === code3000Start;
-  log(`cierre: ${PORT_API}=${a} · ${PORT_WEB}=${w} · 3000=${c} (al empezar ${code3000Start})${limpio ? '' : '  ⚠ NO quedó como al empezar'}`);
-  header.push(`cierre: ${PORT_API}=${a} · ${PORT_WEB}=${w} · 3000=${c}${limpio ? '' : ' ⚠'}`);
+  const a = lanzo ? await httpCode(`http://localhost:${PORT_API}/`) : null, w = lanzo ? await httpCode(`${BASE}/`) : null;
+  const c = await httpCode('http://localhost:3000/');
+  const ajenos = [];
+  for (const p of defectoAjeno) ajenos.push(`${p} ${(await puertoLibre(p)) ? 'LIBRE (lo solto su duenio durante la corrida)' : 'sigue ocupado por otro, como se encontro'}`);
+  const limpio = (!lanzo || (a === '000' && w === '000')) && c === code3000Start;
+  const puertos = lanzo ? `${PORT_API}=${a} · ${PORT_WEB}=${w}` : 'no lance servidores';
+  log(`cierre: ${puertos} · 3000=${c} (al empezar ${code3000Start})${ajenos.length ? ` · defecto ${ajenos.join(' · ')}` : ''}${limpio ? '' : '  ⚠ NO quedó como al empezar'}`);
+  header.push(`cierre: ${puertos} · 3000=${c}${ajenos.length ? ` · defecto ${ajenos.join(' · ')}` : ''}${limpio ? '' : ' ⚠'}`);
+  if (soltarBloqueo(bloqueo)) log('bloqueo soltado');
   console.log('\n' + tabla());
   console.log(`\nresultado: ${exitCode === 0 ? 'TODO PASA' : exitCode === 1 ? 'HAY FALLAS' : 'HUBO NO CORRIÓ'} · código ${exitCode} · ${Math.round((Date.now() - t0) / 1000)} s`);
   const rep = rows.length && !rows.some((r) => r.nombre === 'preflight') ? writeReport(header, exitCode) : null;

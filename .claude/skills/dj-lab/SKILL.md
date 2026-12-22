@@ -86,7 +86,7 @@ con hardware y prototipos: `sonorarev-dj-audio`. Esta skill no las repite.
   deterministas generados en memoria y almacén en un `Map`).
   - Lo construye `construir.mjs`, con el vite y el plugin de React del worktree, hacia `djrev-arnes/salida/`
     (`construir.mjs:22`). Esa carpeta la ignora el `.gitignore` de la carpeta. Nunca escribe en `music-client/dist`,
-    que es lo que sirve el `vite preview` del runner en 4173 (`regresion.mjs:22`). El 4310 no sirve `dist`: es el
+    que es lo que sirve el `vite preview` del runner en el puerto web que elige, 4173 por defecto (`regresion.mjs:22`). El 4310 no sirve `dist`: es el
     servidor de desarrollo de Vite del ambiente manual de Oscar (`.dj-local\ambiente`, fuera de git) y sirve el código
     fuente del worktree en vivo.
   - dj-func lo sirve con `ctx.route` desde un origen falso, sin abrir puertos (`dj-func.mjs:2987`). Lo que no sea de
@@ -315,14 +315,14 @@ siendo de Edge con la DDJ-400.
 |---|---|---|
 | `dj-unit.mjs` (node, sin navegador) | Lo puro: `mezcla.js`, `carga.js`, `motor.js` con un AudioContext falso, `midi.js` y `cue.js` (`dj-unit.mjs:1`–`12`). | Nada de DOM ni de navegador. |
 | `dj-func.mjs` (Chromium headless, build de producción) | La página entera con `mediaDevices`, `setSinkId` y los canales del cue falsos (sección 2): cuenta contextos de cue, `setSinkId` y fuentes. | El sonido, el corte al resincronizar, clics (`dj-func.mjs:63`); que el audio salga por otro dispositivo y los eventos reales al desenchufar (`dj-func.mjs:51`); el getter de `window.localStorage` que lanza, dos pestañas, «sólo esta vez» de Edge (`dj-func.mjs:74`–`75`). |
-| `dj-matriz.mjs` (Chromium headless, build de producción, biblioteca fija) | El LAYOUT de `/dj`: 11 estados × 10 ventanas con 7 métricas (sección 9); en `baseline.json` con 739/739 (`baseline.json:103`). | El sonido, el `setSinkId` real, Edge, el dedo real, el texto dentro de un select o un botón, solapes entre elementos que no son hermanos (sección 9). |
-| `regresion.mjs` | Build + las suites del baseline contra `vite preview` (`regresion.mjs:22`, `regresion.mjs:377`). | — |
+| `dj-matriz.mjs` (Chromium headless, build de producción, biblioteca fija) | El LAYOUT de `/dj`: 11 estados × 10 ventanas con 7 métricas (sección 9); en `baseline.json` con 739/739 (`baseline.json:104`). | El sonido, el `setSinkId` real, Edge, el dedo real, el texto dentro de un select o un botón, solapes entre elementos que no son hermanos (sección 9). |
+| `regresion.mjs` | Build + las suites del baseline contra `vite preview` (`regresion.mjs:22`, `regresion.mjs:380`). | — |
 
 - **El flag de autoplay es de la suite, no del runner:** dj-func lanza Chromium con
   `--autoplay-policy=no-user-gesture-required` (`tablet-util.mjs:26`, en `.claude/tools/snap/perf/`). Un
   contexto sin gesto NO queda `'suspended'` ahí: «no se abrió nada» se mide **contando** (`dj-func.mjs:2592`).
 - **StrictMode no se ejercita:** la app lo monta (`main.jsx:10`) pero el runner usa el build de producción
-  (`vite preview`, `regresion.mjs:377`), sin doble montaje.
+  (`vite preview`, `regresion.mjs:380`), sin doble montaje.
 - **`mutar.mjs`** (`.claude/tools/snap/perf/`): `node mutar.mjs mutaciones/<sub-paso>.mjs [--ids A,B] [--revisar]`
   y `node mutar.mjs --restaurar [--sin-build]` (`mutar.mjs:4`, `mutar.mjs:5`). `--revisar` sólo cuenta las anclas;
   `--restaurar` vuelve a dejar los archivos de una corrida cortada (`mutar.mjs:32`). Estados y códigos:
@@ -354,7 +354,7 @@ siendo de Edge con la DDJ-400.
     extensión y node no lo resuelve (`ERR_MODULE_NOT_FOUND`). Sale NO CORRIÓ en cada regresión completa; no es del
     DJ. **Advertencia:** desde esa fecha nadie verificó que el texto de «Compartir» sea el mismo en la web y en iOS.
     Se arregla en `sonorarev-ios`, no acá.
-- **Puertos:** el runner usa 3100 y 4173 (`regresion.mjs:50`, `regresion.mjs:51`); el 3000 es de otro proyecto y
+- **Puertos:** el runner usa por defecto 3100 y 4173 (`regresion.mjs:50`, `regresion.mjs:51`) y, si otro los ocupa, el primero libre de su rango, decidido con una prueba de enlace y no por HTTP; un bloqueo de toda la maquina en `os.tmpdir()` deja correr un solo runner a la vez (`puertos-runner.mjs:28`, `puertos-runner.mjs:31`). Los runners de otros worktrees que no tengan este modulo no ven el bloqueo: no correr dos a la vez. El 3000 es de otro proyecto y
   no se toca (`regresion.mjs:9`); 3310 y 4310 son del ambiente manual de Oscar (`.dj-local\ambiente`, fuera de
   git: `vite-dev-manual.config.mjs` y `levantar.ps1`; por eso sin cita verificable) y no se usan.
 
@@ -401,11 +401,11 @@ siendo de Edge con la DDJ-400.
 producción. No lee la base real: la biblioteca son 40 pistas fijas servidas con `ctx.route`
 (`dj-biblioteca-fija.mjs:48`), y el audio, el MIDI y `mediaDevices` son una COPIA de los falsos de dj-func, con un
 `setSinkId` falso (`dj-falsos.mjs:42`) y los canales del cue falsos (`dj-falsos.mjs:57`, sección 2). Está en el baseline normal con 739/739 y la cuenta en su nota
-(`baseline.json:103`).
+(`baseline.json:104`).
 
 **Cómo correrla**
-- `node regresion.mjs --solo dj-matriz` (`--solo` sólo acepta nombres del baseline, `regresion.mjs:296`; el build
-  corre igual salvo `--sin-build`, `regresion.mjs:365`). Con `MUSIC_DB_PATH` si el worktree no tiene base.
+- `node regresion.mjs --solo dj-matriz` (`--solo` sólo acepta nombres del baseline, `regresion.mjs:291`; el build
+  corre igual salvo `--sin-build`, `regresion.mjs:366`). Con `MUSIC_DB_PATH` si el worktree no tiene base.
 - **Capturas** para revisión humana: `DJ_MATRIZ_CAPTURAS=1` (`dj-matriz.mjs:155`) guarda PNG del viewport en
   `.claude/tools/snap/shots/dj-matriz/<fecha-hora>/`, sólo si `git check-ignore` confirma que la carpeta está ignorada
   (`dj-matriz.mjs:166`); por defecto un subconjunto, con `DJ_MATRIZ_CAPTURAS_TODAS=1` todo (`dj-matriz.mjs:157`). Sin

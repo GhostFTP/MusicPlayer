@@ -19,8 +19,8 @@
 //
 // QUÉ HACE
 //   1. Antes de empezar: valida el archivo; se NIEGA si quedó un respaldo de una corrida cortada (hay que correr
-//      --restaurar) o si 3100 o 4173 responden (un runner a la vez). Copia los archivos que se van a mutar y guarda sus
-//      sha256 en RESPALDO (bajo shots/, ignorada por git: se comprueba con git check-ignore).
+//      --restaurar) o si otro runner tiene el bloqueo de la maquina (A3, puertos-runner.mjs: un runner a la vez). Copia los
+//      archivos que se van a mutar y guarda sus sha256 en RESPALDO (bajo shots/, ignorada por git: se comprueba con git check-ignore).
 //   2. Por mutación: verifica que los archivos sigan idénticos al respaldo; cuenta cada ancla y, si alguna no aparece
 //      exactamente una vez, NO APLICÓ y no escribe nada. Si no, escribe, corre dj-unit DIRECTO (node dj-unit.mjs) y
 //      dj-func POR EL RUNNER (regresion.mjs --solo dj-func, con build, DJ_FUNC_SALIDA para el detalle) y restaura en un
@@ -39,7 +39,7 @@
 // uno esperado).
 // SALIDA: tabla markdown en stdout y en shots/mutar/<sub-paso>-<fecha>/resultado.md, más resultado.json y la salida
 // completa de cada suite.
-// CÓDIGO: 0 bien (avisos incluidos) · 1 alguna SOBREVIVE o NO APLICÓ · 2 no corrió (validación, respaldo, puertos,
+// CÓDIGO: 0 bien (avisos incluidos) · 1 alguna SOBREVIVE o NO APLICÓ · 2 no corrió (validación, respaldo, bloqueo,
 // runner) · 3 el dist quedó sucio o el build final falló · 4 un hash no coincide al restaurar (el respaldo queda) · 130.
 // --suites a,b (h5a): corre ESAS suites en lugar de las que exporta el archivo. Sin la opción, las del archivo, igual
 // que antes. 'dj-matriz' = build + la matriz visual por el runner con el baseline normal (h5f: regresion.mjs --solo
@@ -47,7 +47,7 @@
 // estado es GENÉRICO: DETECTADA (la detectaron todas las suites corridas, aunque sea una sola) · SOLO <suites> ·
 // SOBREVIVE · POR EXCEPCIÓN, y la tabla trae una columna por suite corrida. Sin eso, la tabla y los estados de siempre.
 import { spawn, spawnSync } from 'node:child_process';
-import { createConnection } from 'node:net';
+import { AbortoRunner, soltarBloqueo, textoBloqueo, tomarBloqueo } from './puertos-runner.mjs';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path';
@@ -86,15 +86,15 @@ function correr(cmd, args, { cwd, env, ms }) {
     p.on('error', (e) => { clearTimeout(t); if (hijo === p) hijo = null; ok({ code: -1, out: out + String(e), vencido }); });
   });
 }
-const puertoLibre = (puerto) => new Promise((ok) => {
-  const s = createConnection({ host: 'localhost', port: puerto });
-  const fin = (libre) => { s.destroy(); ok(libre); };
-  s.setTimeout(1500, () => fin(false));   // sin respuesta clara: se trata como ocupado
-  s.on('connect', () => fin(false));
-  s.on('error', (e) => fin(e.code === 'ECONNREFUSED'));
-});
-async function puertosLibres() {
-  for (const p of [3100, 4173]) if (!(await puertoLibre(p))) throw new Aborto(`el puerto ${p} responde: hay otro runner o servidor (un runner a la vez). No toco nada.`);
+// A3: el BLOQUEO de toda la maquina (puertos-runner.mjs) reemplaza a la guarda por puerto. mutar lo toma UNA vez y su
+// ficha viaja en RUNNER_FICHA a cada regresion.mjs hija (correr hereda process.env): las hijas corren sin tomarlo ni
+// soltarlo. Se suelta al salir por cualquier camino, process.exit incluido (evento 'exit').
+let bloqueo = null;
+function tomarBloqueoMutar() {
+  if (bloqueo) return;
+  try { bloqueo = tomarBloqueo({ worktree: REPO }); } catch (e) { throw e instanceof AbortoRunner ? new Aborto(e.message) : e; }
+  if (bloqueo.propio) { process.env.RUNNER_FICHA = bloqueo.ficha; process.on('exit', () => soltarBloqueo(bloqueo)); }
+  log(textoBloqueo(bloqueo));
 }
 function carpetaIgnorada() {
   const r = spawnSync('git', ['check-ignore', '-q', join(CARPETA, 'x')], { cwd: REPO });
@@ -295,7 +295,7 @@ function revisarDist(aplicadas) {
   return { buscados, encontrados };
 }
 async function buildFinal() {
-  await puertosLibres();
+  tomarBloqueoMutar();
   const r = await correr(process.execPath, ['regresion.mjs', '--solo', 'build'], { cwd: HERE, ms: T_RUNNER });
   return { ok: /^build\s+·.*PASA/m.test(r.out), out: r.out };
 }
@@ -395,7 +395,7 @@ async function modoMutar(ruta) {
 
   carpetaIgnorada();
   if (existsSync(RESPALDO)) throw new Aborto(`quedó un respaldo de una corrida cortada en ${relRepo(RESPALDO)}: corré «node mutar.mjs --restaurar» antes.`);
-  await puertosLibres();
+  tomarBloqueoMutar();
   const sub = basename(ruta).replace(/\.mjs$/, '');
   const dir = join(CARPETA, `${sub}-${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}`);
   mkdirSync(dir, { recursive: true });

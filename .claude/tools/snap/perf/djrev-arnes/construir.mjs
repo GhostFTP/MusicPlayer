@@ -1,6 +1,6 @@
 // DJRev / ARNES: construye djrev-arnes/ con el vite y el plugin de React DEL WORKTREE (music-client/node_modules; ninguna
 // dependencia nueva) hacia djrev-arnes/salida/ (ignorada por git: .gitignore de esta carpeta). NUNCA escribe en
-// music-client/dist (lo sirve el vite preview del runner en 4173; el 4310 de Oscar es el Vite de desarrollo y no usa dist) y no abre puertos: solo build. Lo llama dj-func (caso ar*).
+// music-client/dist (lo sirve el vite preview del runner, en el puerto web que elige; el 4310 de Oscar es el Vite de desarrollo y no usa dist) y no abre puertos: solo build. Lo llama dj-func (caso ar*).
 // -> { salida, ms, modulos: [rutas absolutas de cada modulo que entro al bundle] }
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';

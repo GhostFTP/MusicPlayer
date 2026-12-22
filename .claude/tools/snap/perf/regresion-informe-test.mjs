@@ -1,9 +1,9 @@
 // regresion-informe-test.mjs — prueba lo que regresion.mjs INFORMA (no lo que decide): los segundos de cada script en
 // la consola y en el .md, la tabla de las 10 más lentas y el MENSAJE de cada caso que falla. Corre el runner de verdad
-// (--sin-build, sus puertos 3100/4173, su copia de la base) con un baseline temporal de tres scripts fixture que se
+// (--sin-build, los puertos que elige y su bloqueo, su copia de la base) con un baseline temporal de tres scripts fixture que se
 // escriben en un directorio temporal: uno lento que pasa, uno rápido que pasa y uno que falla a propósito (un caso
 // con detalle, uno que sólo guarda false y uno tolerado), y uno que anota qué le llega en SNAP_DB_COPIA (la ruta de la
-// copia de la base, PAPELERA-P1b). Necesita los puertos libres y, si el worktree no tiene base,
+// copia de la base, PAPELERA-P1b). Necesita que ningun otro runner tenga el bloqueo y, si no hay base,
 // MUSIC_DB_PATH (como regresion.mjs). Uso: node regresion-informe-test.mjs   (última línea «regresion-informe-test: n/m»)
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
