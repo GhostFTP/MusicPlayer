@@ -29,6 +29,11 @@
 //         centro del filtro en la zona muerta (k2); duplicados sin rampas extra (k3); 0 escrituras de .value
 //         (k4); desconexión y reconexión (k5); salir y volver no duplica oyentes (k6); UI agrupada por cuadro
 //         (k10); al final, con recargas: sin Web MIDI (k7), permiso denegado (k8), ?diag=1 (k9, k9b).
+//   · kt  (rebanada 1, sub-paso 4: PLAY y CUE de la DDJ por notas, con el mismo MIDI falso, tras k9b y con sus propias
+//         recargas) sin pista no abre ningun contexto (kt6); CUE en pausa suena y vuelve, con 0x80 y con velocidad 0 (kt1);
+//         cada canal mueve solo su deck (kt2); PLAY con CUE apretado sigue al soltar (kt3); raton, DDJ y foco del boton no se
+//         cortan entre si (kt4); data-apretado sigue al MIDI (kt5); sin ?diag=1 no hace nada (kt7); la ventana sin foco
+//         suelta el CUE de la DDJ y el soltar tardio no hace nada (kt8).
 //   · cd  (sub-paso e2b, la puerta de diagnóstico del cue, sin hardware) sin ?diag=1 no hay window.__djCue,
 //         ni con la consola montada ni tras recargar (cd0); con ?diag=1 está con sus 6 funciones y el cue
 //         'sin-salida' (cd1); cargar en A crea UN contexto sin ningún setSinkId (cd2); con A sonando, una
@@ -1863,6 +1868,137 @@ if (soloBloque('principal')) try {   // A1: DJ_SOLO, ver el final
   // cd0 (2.ª mitad): tras recargar /dj sin ?diag=1, con la consola montada, tampoco hay window.__djCue.
   const cd0b = await p.evaluate(() => ({ existe: '__djCue' in window, consola: !!document.querySelector('.dj-mezcla'), url: location.pathname + location.search }));
   ok('cd0_sin_diag_no_hay_djCue', !cd0a.existe && cd0a.consola && cd0a.url === '/dj' && !cd0b.existe && cd0b.consola && cd0b.url === '/dj', { cd0a, cd0b });
+  // ── kt (rebanada 1, sub-paso 4): PLAY y CUE de la DDJ por NOTAS. Nota 11 = PLAY, nota 12 = CUE; deck A = status 0x90 y
+  // deck B = 0x91. Soltar = 0x80 o 0x90 con velocidad 0. Las 4 notas siguen sin verificar en el aparato: solo responden con
+  // ?diag=1 (kt7 lo comprueba sin diag). Recarga con el permiso de MIDI ya dado (conecta solo, sin clic); el bloque cc de
+  // abajo vuelve a recargar.
+  const NOTA_KT = { play: 11, cue: 12 }, ST_KT = { A: 0x90, B: 0x91 };
+  const apretarKt = async (lado, n) => { await enviarMidi([[ST_KT[lado], NOTA_KT[n], 127]]); await dosCuadros(); };
+  const soltarKt = async (lado, n, conOff = true) => { await enviarMidi([conOff ? [ST_KT[lado] - 0x10, NOTA_KT[n], 0] : [ST_KT[lado], NOTA_KT[n], 0]]); await dosCuadros(); };
+  const tocarKt = async (lado, n) => { await apretarKt(lado, n); await soltarKt(lado, n); };
+  const errKt = errores.length;
+  // kt6: sin pista, PLAY y CUE de la DDJ en los dos decks no abren ningun contexto de audio ni cambian los decks. Se cuentan
+  // los contextos CREADOS (__ac.creados): el runner lanza Chromium sin exigir gesto para el audio, asi que "sono o no"
+  // no prueba nada. enviados = los 8 mensajes llegaron a la entrada de la DDJ.
+  await recargarDj({ permiso: 'granted' }, '/dj?diag=1');
+  const tkt6 = await esperarMidi('conectado');
+  const env6 = await p.evaluate(() => window.__fm.enviados);
+  for (const lado of ['A', 'B']) { await tocarKt(lado, 'play'); await apretarKt(lado, 'cue'); await soltarKt(lado, 'cue', false); }
+  await sleep(300);
+  const kt6 = await p.evaluate(() => ({ creados: window.__ac.creados, estados: [...document.querySelectorAll('.dj-deck')].map((d) => d.dataset.estado), enviados: window.__fm.enviados }));
+  ok('kt6_sin_pista_la_ddj_no_abre_contexto', !!tkt6 && kt6.creados === 0 && kt6.estados.join() === 'vacio,vacio' && kt6.enviados - env6 === 8, { conectado: !!tkt6, ...kt6, enviados: kt6.enviados - env6 });
+  await cargarEn('A', n1); await esperarDeck('A', (d) => d.estado === 'pausa' && d.titulo === n1.title);
+  await cargarEn('B', n2); await esperarDeck('B', (d) => d.estado === 'pausa' && d.titulo === n2.title);
+  // kt1: en pausa en 30, CUE de la DDJ apretado SUENA desde ahi y al soltar (0x80) vuelve a 30 en pausa; lo mismo en 40
+  // soltando con 0x90 y velocidad 0.
+  const kt1 = [];
+  for (const [punto, conOff] of [[30, true], [40, false]]) {
+    await fijar('A', punto); await sleep(100);
+    await apretarKt('A', 'cue');
+    const s = await esperarDeck('A', (d) => d.estado === 'sonando', 2000);
+    await sleep(500);
+    const m = await leerTras('A');
+    await soltarKt('A', 'cue', conOff);
+    const v = await esperarDeck('A', (d) => d.estado === 'pausa', 2000) && await leerTras('A');
+    kt1.push({ punto, conOff, sonando: !!s, mientras: m?.pos, vuelve: v && v.pos, estado: v && v.estado });
+  }
+  ok('kt1_cue_de_la_ddj_en_pausa_suena_y_vuelve', kt1.every((x) => x.sonando && x.mientras > x.punto + 0.2 && cerca(x.vuelve, x.punto) && x.estado === 'pausa'), kt1);
+  // kt2: cada canal mueve SOLO su deck. CUE por el canal de B: suena B y A sigue quieta; PLAY por el canal de A: suena A
+  // y B sigue en pausa; PLAY otra vez la pausa. Lo mismo al reves.
+  await fijar('A', 50); await fijar('B', 20); await sleep(100);
+  await apretarKt('B', 'cue');
+  const k2a = { B: await esperarDeck('B', (d) => d.estado === 'sonando', 2000), A: await leerTras('A') };
+  await soltarKt('B', 'cue');
+  const k2b = await esperarDeck('B', (d) => d.estado === 'pausa', 2000) && await leerTras('B');
+  await tocarKt('A', 'play');
+  const k2c = { A: await esperarDeck('A', (d) => d.estado === 'sonando', 2000), B: await leerTras('B') };
+  await tocarKt('A', 'play');
+  const k2d = await esperarDeck('A', (d) => d.estado === 'pausa', 2000);
+  await tocarKt('B', 'play');
+  const k2e = { B: await esperarDeck('B', (d) => d.estado === 'sonando', 2000), A: await leerTras('A') };
+  await tocarKt('B', 'play');
+  const k2f = await esperarDeck('B', (d) => d.estado === 'pausa', 2000);
+  ok('kt2_cada_canal_mueve_solo_su_deck', !!k2a.B && k2a.A?.estado === 'pausa' && cerca(k2a.A.pos, 50) && !!k2b && cerca(k2b.pos, 20)
+    && !!k2c.A && k2c.B?.estado === 'pausa' && cerca(k2c.B.pos, 20) && !!k2d && !!k2e.B && k2e.A?.estado === 'pausa' && !!k2f,
+  { cueB: [!!k2a.B, k2a.A && { pos: k2a.A.pos, estado: k2a.A.estado }, k2b && k2b.pos], playA: [!!k2c.A, k2c.B && k2c.B.estado, !!k2d], playB: [!!k2e.B, k2e.A && k2e.A.estado, !!k2f] });
+  // kt3: CUE de la DDJ apretado en pausa (en 60), PLAY de la DDJ: al soltar el CUE sigue sonando (D6). PLAY otra vez pausa.
+  await fijar('A', 60); await sleep(100);
+  await apretarKt('A', 'cue');
+  const k3a = await esperarDeck('A', (d) => d.estado === 'sonando', 2000);
+  await tocarKt('A', 'play');
+  await soltarKt('A', 'cue');
+  await sleep(600);
+  const k3b = await leerTras('A');
+  await tocarKt('A', 'play');
+  const k3c = await esperarDeck('A', (d) => d.estado === 'pausa', 2000);
+  ok('kt3_play_con_cue_de_la_ddj_sigue_al_soltar', !!k3a && k3b?.estado === 'sonando' && k3b.pos > 60.5 && !!k3c, { sonando: !!k3a, trasSoltar: k3b && { pos: k3b.pos, estado: k3b.estado }, pausa: !!k3c });
+  // kt5: data-apretado sigue al MIDI, tambien cuando el soltar no toca el deck (tras PLAY con CUE apretado el deck ya no
+  // cambia al soltar: sin el render del MIDI, data-apretado se quedaria en "1").
+  await fijar('B', 10); await sleep(100);
+  await apretarKt('B', 'cue');
+  await esperarDeck('B', (d) => d.estado === 'sonando', 2000);
+  const k5a = await apretadoCue('B');
+  await tocarKt('B', 'play');
+  const k5b = await apretadoCue('B');
+  await soltarKt('B', 'cue'); await dosCuadros();
+  const k5c = await apretadoCue('B'), k5d = await leerTras('B');
+  await tocarKt('B', 'play'); await esperarDeck('B', (d) => d.estado === 'pausa', 2000);
+  ok('kt5_data_apretado_sigue_al_midi', k5a === '1' && k5b === '1' && k5c === null && k5d?.estado === 'sonando', { apretado: [k5a, k5b, k5c], estado: k5d && k5d.estado });
+  // kt4: (a) con el CUE de la DDJ apretado, apretar y soltar el CUE con el raton no lo corta; (b) con el raton apretado,
+  // apretar y soltar el CUE de la DDJ no lo corta; (c) con el foco en el boton CUE, el CUE de la DDJ no se suelta al
+  // mover el foco. En los tres, el que apreto suelta y vuelve al punto.
+  await fijar('A', 15); await sleep(100);
+  await apretarKt('A', 'cue'); await esperarDeck('A', (d) => d.estado === 'sonando', 2000);
+  await cueApretar('A'); await cueSoltar(); await sleep(200);
+  const k4a = await leerTras('A'), k4aAp = await apretadoCue('A');
+  await soltarKt('A', 'cue');
+  const k4a2 = await esperarDeck('A', (d) => d.estado === 'pausa', 2000) && await leerTras('A');
+  await p.evaluate(() => document.activeElement?.blur());
+  await fijar('A', 25); await sleep(100);
+  await cueApretar('A'); await esperarDeck('A', (d) => d.estado === 'sonando', 2000);
+  await tocarKt('A', 'cue'); await sleep(200);
+  const k4b = await leerTras('A');
+  await cueSoltar();
+  const k4b2 = await esperarDeck('A', (d) => d.estado === 'pausa', 2000) && await leerTras('A');
+  await fijar('A', 35); await sleep(100);
+  await p.locator(cueT('A')).focus();
+  await apretarKt('A', 'cue'); await esperarDeck('A', (d) => d.estado === 'sonando', 2000);
+  await p.evaluate((s) => document.querySelector(s)?.focus(), sel('A', '.dj-deck-seek')); await sleep(200);
+  const k4c = await leerTras('A'), k4cAp = await apretadoCue('A');
+  await soltarKt('A', 'cue');
+  const k4c2 = await esperarDeck('A', (d) => d.estado === 'pausa', 2000) && await leerTras('A');
+  await p.evaluate(() => document.activeElement?.blur());
+  ok('kt4_raton_ddj_y_foco_no_se_cortan_entre_si', k4a?.estado === 'sonando' && k4aAp === '1' && !!k4a2 && cerca(k4a2.pos, 15)
+    && k4b?.estado === 'sonando' && !!k4b2 && cerca(k4b2.pos, 25) && k4c?.estado === 'sonando' && k4cAp === '1' && !!k4c2 && cerca(k4c2.pos, 35),
+  { ratonSobreDdj: [k4a && k4a.estado, k4aAp, k4a2 && k4a2.pos], ddjSobreRaton: [k4b && k4b.estado, k4b2 && k4b2.pos], foco: [k4c && k4c.estado, k4cAp, k4c2 && k4c2.pos] });
+  // kt8: con el CUE de la DDJ apretado (en 45), la ventana sin foco lo suelta (vuelve a 45, sin data-apretado); el soltar
+  // que la DDJ manda despues no hace nada, y el siguiente apretar y soltar vuelve a funcionar.
+  await fijar('A', 45); await sleep(100);
+  await apretarKt('A', 'cue');
+  const k8a = await esperarDeck('A', (d) => d.estado === 'sonando', 2000);
+  await p.evaluate(() => window.dispatchEvent(new Event('blur')));
+  const k8b = await esperarDeck('A', (d) => d.estado === 'pausa', 2000) && await leerTras('A');
+  const k8bAp = await apretadoCue('A');
+  await soltarKt('A', 'cue'); await sleep(200);
+  const k8c = await leerTras('A');
+  await apretarKt('A', 'cue');
+  const k8d = await esperarDeck('A', (d) => d.estado === 'sonando', 2000);
+  await soltarKt('A', 'cue');
+  const k8e = await esperarDeck('A', (d) => d.estado === 'pausa', 2000) && await leerTras('A');
+  ok('kt8_ventana_sin_foco_suelta_el_cue_de_la_ddj', !!k8a && !!k8b && cerca(k8b.pos, 45) && k8bAp === null && k8c?.estado === 'pausa' && cerca(k8c.pos, 45)
+    && !!k8d && !!k8e && cerca(k8e.pos, 45),
+  { sonando: !!k8a, corte: k8b && k8b.pos, apretado: k8bAp, tardio: k8c && { pos: k8c.pos, estado: k8c.estado }, otraVez: [!!k8d, k8e && k8e.pos] });
+  // kt7: SIN ?diag=1 (las notas sin verificar no se escuchan) el PLAY y el CUE de la DDJ no hacen nada, aunque llegan.
+  await recargarDj({ permiso: 'granted' }, '/dj');
+  const tkt7 = await esperarMidi('conectado');
+  await cargarEn('A', n1); await esperarDeck('A', (d) => d.estado === 'pausa' && d.titulo === n1.title);
+  const env7 = await p.evaluate(() => window.__fm.enviados);
+  await tocarKt('A', 'play'); await apretarKt('A', 'cue'); await tocarKt('B', 'play');
+  await sleep(400);
+  const k7a = await leerTras('A'), k7Ap = await apretadoCue('A'), k7env = (await p.evaluate(() => window.__fm.enviados)) - env7;
+  await soltarKt('A', 'cue');
+  ok('kt7_sin_diag_la_ddj_no_mueve_el_transporte', !!tkt7 && k7a?.estado === 'pausa' && cerca(k7a.pos, 0) && k7Ap === null && k7env === 5 && errores.length === errKt,
+    { conectado: !!tkt7, deck: k7a && { pos: k7a.pos, estado: k7a.estado }, apretado: k7Ap, enviados: k7env, errores: errores.slice(errKt) });
   // ── cc (sub-paso e2c): con ?diag=1 otra vez, A sonando.
   await recargarDj(null, '/dj?diag=1');
   await cargarEn('A', n1);
@@ -3537,7 +3673,7 @@ function soloCfg() {
   const pref = (process.env.DJ_SOLO ?? '').split(',').map((s) => s.trim()).filter(Boolean);
   soloCfg.v = {
     pref: pref.length ? pref : null, cortar: process.env.DJ_CORTAR === '1', corridos: [], actual: null, sinBloque: [], filtrado: false,
-    bloques: { principal: ['p', 'd', 'f', 'm', 'x', 'cf', 'tp', 'pl', 'sp', 'r', 'k', 'cd', 'cc', 'cs', 'ce', 'pc', 'ct', 'cr', 't'], ar: ['ar'], color: ['pe', 'pm'] },
+    bloques: { principal: ['p', 'd', 'f', 'm', 'x', 'cf', 'tp', 'pl', 'sp', 'r', 'k', 'kt', 'cd', 'cc', 'cs', 'ce', 'pc', 'ct', 'cr', 't'], ar: ['ar'], color: ['pe', 'pm'] },
     depende: { pm12_pl_y_pe_siguen_pasando: ['principal', 'color'] },
   };
   return soloCfg.v;

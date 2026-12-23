@@ -37,6 +37,28 @@ function cortarCue(c, sinClick = false) {
   c.t.cancelar();
   return habia;
 }
+// Sub-paso 4: el gesto que aprieta y el que suelta, los mismos para el raton, Enter y la DDJ. c.gesto vale null, 'puntero',
+// 'enter' o 'midi'. soltarGesto suelta SOLO si el gesto en curso es ese; true si habia algo que soltar.
+function apretarGesto(c, gesto) {
+  c.gesto = gesto;
+  c.t.apretarCue();
+}
+const soltarGesto = (c, gesto, sinClick) => c?.gesto === gesto && cortarCue(c, sinClick);
+// Sub-paso 4: PLAY y CUE de la DDJ. midi.js despacha alTransporte(lado, accion) con lado 'A' o 'B' y accion 'play',
+// 'cue-apretar' o 'cue-soltar'. El CUE de la DDJ es un gesto mas ('midi'): no aprieta si hay otro en curso y solo suelta
+// el suyo (el soltar que llega despues de un corte por foco no hace nada). Nunca crea contexto de audio: deck.play() sin
+// contexto devuelve false. true = hay que repintar (un render por pulsacion, no por cuadro).
+function accionMidi(c, accion) {
+  if (!c) return false;
+  if (accion === 'play') { c.t.play(); return true; }
+  if (accion === 'cue-apretar') {
+    if (c.gesto) return false;
+    apretarGesto(c, 'midi');
+    return true;
+  }
+  if (accion === 'cue-soltar') return soltarGesto(c, 'midi', false);
+  return false;
+}
 const TITULO_CUE_TRANSPORTE = 'Mantén apretado para escuchar desde el punto cue; al soltar, vuelve a él';
 
 // 3a-3: la geometría del plato (PlatoDj), en unidades del viewBox (240 = el plato a su ancho máximo, 1 unidad = 1 px).
@@ -119,6 +141,8 @@ function ConsolaDj({ diag, proveedor }) {
     const conexion = crearConexionMidi({
       motor: m, diag, alCambiar: () => setMidi(conexion.estado()), silencio: enSilencio,
       alPerilla: (lado, tipo) => perillasRef.current.get(`${lado}:${tipo}`)?.(m.mezcla().canal[lado][CANAL_TIRA[tipo]], conexion.sinSincronizar(lado, tipo)),
+      // Sub-paso 4: los transportes LOCALES de este efecto (no el ref): con StrictMode cada conexion usa los suyos.
+      alTransporte: (lado, accion) => { if (accionMidi(transportes[lado], accion)) setVersion((v) => v + 1); },
     });
     midiRef.current = conexion;
     setMidi(conexion.estado());
@@ -280,8 +304,8 @@ function ConsolaDj({ diag, proveedor }) {
 // Soltar, pointercancel, perder la captura o el foco: se suelta una sola vez por gesto (cortarCue). El click sólo actúa
 // sin un gesto antes (D17: la tecnología asistiva activa el botón sin puntero ni teclado) y es un toque rápido.
 function CueTransporte({ lado, c, cargado, refrescar }) {
-  const apretar = (gesto) => { c.gesto = gesto; c.t.apretarCue(); refrescar(); };
-  const soltar = (gesto, sinClick) => { if (c?.gesto === gesto && cortarCue(c, sinClick)) refrescar(); };
+  const apretar = (gesto) => { apretarGesto(c, gesto); refrescar(); };
+  const soltar = (gesto, sinClick) => { if (soltarGesto(c, gesto, sinClick)) refrescar(); };
   return (
     <button type="button" className="dj-btn dj-cue-transporte" data-lado={lado} disabled={!cargado || !c}
       data-apretado={c?.t.estado().cueApretado ? '1' : undefined}
@@ -306,7 +330,7 @@ function CueTransporte({ lado, c, cargado, refrescar }) {
         if (e.key === ' ') { e.preventDefault(); return; }   // sin el click nativo que sigue a soltar Espacio
         if (e.key === 'Enter') soltar('enter', false);
       }}
-      onBlur={() => { if (c?.gesto) soltar(c.gesto, false); }}
+      onBlur={() => { if (c?.gesto === 'puntero' || c?.gesto === 'enter') soltar(c.gesto, false); }}   // un CUE de la DDJ no se suelta por el foco
       onClick={() => {
         if (!c) return;
         if (c.tragarClick) { c.tragarClick = false; return; }
