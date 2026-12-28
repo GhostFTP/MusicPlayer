@@ -338,14 +338,14 @@ function ConsolaDj({ diag, proveedor }) {
   }, []);
 
   // DJ-TREN-1, bloque 2: deck A | mezclador | deck B. data-cols = 'tres' si el ancho PROPIO de la consola alcanza
-  // (TRES_COLS_PX), 'dos' si los decks van arriba y el mezclador debajo, y 'una' si ademas las dos tiras de perillas no caben
-  // lado a lado. Se escribe sobre el nodo (ResizeObserver), sin pasar por React.
+  // (TRES_COLS_PX), 'dos' si los decks van arriba y el mezclador debajo, 'una' si ademas las dos tiras de perillas no caben
+  // lado a lado y 'pila' si tampoco los dos decks. Se escribe sobre el nodo (ResizeObserver), sin pasar por React.
   const decksRef = useRef(null);
   useLayoutEffect(() => {
     const el = decksRef.current;
     if (!el) return undefined;
     const fijar = (ancho) => {
-      const c = ancho >= TRES_COLS_PX ? 'tres' : ancho >= DOS_TIRAS_PX ? 'dos' : 'una';
+      const c = ancho >= TRES_COLS_PX ? 'tres' : ancho >= DOS_TIRAS_PX ? 'dos' : ancho >= DOS_DECKS_PX ? 'una' : 'pila';
       if (el.dataset.cols === c) return;
       el.dataset.cols = c;
       for (const f of el.querySelectorAll('.dj-vol-a input, .dj-vol-b input')) f.setAttribute('aria-orientation', c === 'tres' ? 'vertical' : 'horizontal');
@@ -748,13 +748,16 @@ const SETTER_TIRA = {
 const CANAL_TIRA = { trim: 'trim', agudos: 'agudos', medios: 'medios', graves: 'graves', filtro: 'cfx' };
 // Los umbrales de data-cols (el efecto de ConsolaDj), sobre el ANCHO PROPIO de .dj-decks y no el de la ventana: la cola
 // abierta le quita 320 px y djrev/ no nombra nada del anfitrión (frontera-djrev: sólo selectores dj-, sólo @media).
-// TRES columnas: dos decks donde CUE y Play caben en una fila (2 botones de 76 px y 8 de separación, 160, más 34 de
-// relleno y borde), el mezclador en su mínimo de 240 y dos separaciones de 16. A 1280 px con la cola quedan 676: sobran 16
-// para una barra de scroll clásica o el redondeo del zoom.
-const TRES_COLS_PX = 2 * (2 * 76 + 8 + 34) + 240 + 2 * 16;
+// El que manda es el PLATO (DJ-TREN-3): nunca menos de PLATO_MIN_PX, con el fader de tempo al lado (30 y 4 de separación). TRES
+// columnas: dos decks así (26 px de relleno y borde), el mezclador en su mínimo de 240 y dos separaciones de 12. A 1024 px sin la
+// cola hay 796, o 790 con la barra de scroll de 6 px; con la cola, desde 1366 para abajo el mezclador baja.
+const PLATO_MIN_PX = 200, TEMPO_PX = 34;
+const TRES_COLS_PX = 2 * (PLATO_MIN_PX + TEMPO_PX + 26) + 240 + 2 * 12;
 // Con el mezclador debajo, a todo el ancho (34 px de relleno y borde): las dos tiras caben lado a lado si cada una tiene
 // 5 perillas de 48 px con 4 huecos de 8 (272 px, dj.css) y 24 entre ellas; si no, cada tira en su fila ('una').
 const DOS_TIRAS_PX = 2 * (5 * 48 + 4 * 8) + 24 + 34;
+// Dos decks lado a lado sin el mezclador (34 px de relleno y borde cada uno); con menos, uno sobre otro ('pila').
+const DOS_DECKS_PX = 2 * (PLATO_MIN_PX + TEMPO_PX + 34) + 16;
 
 function TiraDj({ lado, m, con, enSilencio, motor, refrescar, conexion, registro }) {
   const tasa = m.tasa ?? TASA_DJ;

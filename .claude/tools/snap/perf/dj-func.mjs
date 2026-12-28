@@ -1174,16 +1174,19 @@ if (soloBloque('principal')) try {   // A1: DJ_SOLO, ver el final
   }));
 
   // pl1 (D9, D22): cada deck con UN plato cuadrado de min(240px, ancho de su contenido), 300 en tres columnas (DJ-TREN-2), centrado, con el SVG aria-hidden; los
-  // tiempos caben dentro y no se pisan. A 1280×800 y 900×800 y con la cola abierta a 1280×800 y a 900×800 (ahí el deck es el más
-  // angosto: el registro de dj-matriz lo da entre 168 y 230 px).
+  // tiempos caben dentro y no se pisan. A 1280×800 y 900×800 y con la cola abierta a 1280×800 y a 900×800 (ahí no caben lado a
+  // lado y van uno sobre otro). Desde DJ-TREN-3 el plato nunca mide menos de 200 px.
   const pp1 = {};
   const medirPp1 = async (k) => { await sleep(300); pp1[k] = { A: await platoTras('A'), B: await platoTras('B'), n: await p.locator('.dj-plato').count(), t: await tiemposEnPlato() }; };
   await medirPp1('1280');
   await p.setViewportSize({ width: 1440, height: 900 }); await medirPp1('1440');   // aca se alcanza el tope de 300
   await p.setViewportSize({ width: 900, height: 800 }); await medirPp1('900');
+  // A 1024 el caso justo, con los 6 px de la barra de scroll que el navegador sin ventana no dibuja: sigue en tres columnas.
+  await p.setViewportSize({ width: 1018, height: 768 }); await medirPp1('1018'); pp1['1018'].cols = await p.evaluate(() => document.querySelector('.dj-decks').dataset.cols);
   await p.evaluate(() => document.querySelector('.player-bar .queue-btn')?.click());
   await esperar(() => p.evaluate(() => !!document.querySelector('.layout > .queue-panel')), 2000);
   await medirPp1('cola_900');
+  for (const [w, h] of [[1024, 768], [1366, 768], [1440, 900]]) { await p.setViewportSize({ width: w, height: h }); await medirPp1(`cola_${w}`); }
   await p.setViewportSize({ width: 1280, height: 800 }); await medirPp1('cola_1280');
   const colaPp1 = await p.evaluate(() => !!document.querySelector('.layout > .queue-panel'));
   await p.evaluate(() => document.querySelector('.player-bar .queue-btn')?.click());
@@ -1194,8 +1197,7 @@ if (soloBloque('principal')) try {   // A1: DJ_SOLO, ver el final
   const TEMPO_PP = 34;
   const pp1ok = (x) => !!x && Math.abs(x.ancho - Math.min(x.max, x.contenido - TEMPO_PP)) <= 0.5
     && Math.abs(x.ancho - x.alto) <= 0.5 && Math.abs(Math.abs(x.centro) - TEMPO_PP / 2) <= 0.5 && x.oculto === 'true';
-  ok('pl1_plato_cuadrado_min_240_centrado_y_oculto', colaPp1 && pp1['1440'].A?.ancho === 300 && pp1['1440'].n === 2 && pp1ok(pp1['1440'].A) && pp1ok(pp1['1440'].B) && Object.values(pp1).every((v) => v.n === 2 && pp1ok(v.A) && pp1ok(v.B) && v.t.every((t) => t && t.dentro && t.separados))
-    && pp1.cola_900.A.ancho < 240,
+  ok('pl1_plato_cuadrado_min_240_centrado_y_oculto', colaPp1 && pp1['1018'].cols === 'tres' && pp1['1440'].A?.ancho === 300 && pp1['1440'].n === 2 && pp1ok(pp1['1440'].A) && pp1ok(pp1['1440'].B) && Object.values(pp1).every((v) => v.n === 2 && pp1ok(v.A) && pp1ok(v.B) && v.t.every((t) => t && t.dentro && t.separados) && v.A.ancho >= 200 && v.B.ancho >= 200),
   Object.fromEntries(Object.entries(pp1).map(([k, v]) => [k, { n: v.n, A: v.A && { ancho: v.A.ancho, alto: v.A.alto, contenido: v.A.contenido, centro: v.A.centro, oculto: v.A.oculto },
     B: v.B && { ancho: v.B.ancho, contenido: v.B.contenido }, t: v.t }])));
 
@@ -2544,7 +2546,7 @@ if (soloBloque('principal')) try {   // A1: DJ_SOLO, ver el final
     { alto12, pie });
 
   // cs12b (DJ-TREN-1, bloque 2): deck A | mezclador | deck B. Las columnas a 1280, 1366 y 1440 sin la cola y a 1280 con ella
-  // (data-cols="tres"), y con el mezclador debajo a 900 con la cola. En las tres: A a la izquierda, el mezclador en el medio y
+  // (data-cols="tres" sin la cola), y con el mezclador debajo a 1280 con la cola (DJ-TREN-3: el plato no baja de 200) y a 900 con ella, los decks uno sobre otro. En las tres: A a la izquierda, el mezclador en el medio y
   // B a la derecha, arriba a la misma altura, sin pisarse y sin scroll horizontal; los decks miden lo mismo; el fader de
   // volumen es VERTICAL (mas alto que ancho), las perillas van apiladas y el crossfader, horizontal, al pie de los dos.
   const columnas = () => p.evaluate(() => {
@@ -2579,8 +2581,9 @@ if (soloBloque('principal')) try {   // A1: DJ_SOLO, ver el final
   await p.evaluate(() => document.activeElement?.blur());
   ok('cs12c_fader_vertical_arriba_es_1', fader.abajo < 0.05 && Math.abs(fader.sube - fader.abajo - 0.01) < 1e-6 && Math.abs(fader.derecha - fader.sube - 0.01) < 1e-6 && Math.abs(fader.izquierda - fader.sube) < 1e-6
     && fader.arriba > 0.95 && fader.orientacion === 'vertical' && fader.vuelve, fader);
-  const c9 = cols12.cola_900;
-  ok('cs12b_deck_a_mezclador_deck_b', [1280, 1366, 1440, 'cola_1280'].every((k) => enTres(cols12[k])) && c9.cols !== 'tres' && c9.M.t >= Math.max(c9.A.b, c9.B.b) && c9.sw <= c9.cw && c9.volA.w > c9.volA.h, cols12);
+  const c9 = cols12.cola_900, c12 = cols12.cola_1280, debajo = (c) => c.M.t >= Math.max(c.A.b, c.B.b) && c.sw <= c.cw && c.volA.w > c.volA.h;
+  ok('cs12b_deck_a_mezclador_deck_b', [1280, 1366, 1440].every((k) => enTres(cols12[k])) && c12.cols === 'dos' && debajo(c12) && Math.abs(c12.A.t - c12.B.t) < 1 && c12.A.r <= c12.B.l && c12.A.b <= 800 && c12.B.b <= 800
+    && c9.cols === 'pila' && debajo(c9) && c9.B.t >= c9.A.b, cols12);
 
   // cs6: con el foco en el selector, M, F, flechas y Espacio (y elegir otra opción) NO cambian la salida del
   // motor ni disparan atajos (ni play del reproductor normal ni pantalla completa); en los botones de opción,
@@ -3925,7 +3928,7 @@ if (soloBloque('color')) {
   } catch (e) { for (const k of PM) if (!(k in R)) ok(k, false, { lanzo: String(e?.message ?? e).split('\n')[0].slice(0, 200) }); }
   await cm?.close().catch(() => {});
 
-  // pm11: el menu queda DENTRO de lo visible: a 1280x800 y con la cola abierta a 900x800 (la cabecera mas angosta, 134 px),
+  // pm11: el menu queda DENTRO de lo visible: a 1280x800 y con la cola abierta a 900x800 (los decks uno sobre otro, cabecera de 318 px),
   // el de A y el de B. Su caja: ~146 x 152, dentro del viewport, de .main-content (que scrollea: no lo recorta) y de su
   // deck (no tapa nada fuera de el); el centro de cada muestra y de «Predeterminado» es ELLA en elementFromPoint (nada la tapa).
   let c11 = null;
@@ -3944,7 +3947,8 @@ if (soloBloque('color')) {
     }, l);
     const res11 = {};
     const medir11 = async (k) => {
-      for (const l of ['A', 'B']) { await q.locator(letraSel(l)).click(); await sleep(150); res11[`${k}_${l}`] = await caja11(l); await q.keyboard.press('Escape'); await sleep(100); }
+      for (const l of ['A', 'B']) {   // DJ-TREN-3: con la cola a 900 los decks van uno sobre otro y al B se llega scrolleando
+        await q.evaluate((l) => document.querySelector(`.dj-deck[data-lado="${l}"]`).scrollIntoView({ block: 'nearest' }), l); await q.locator(letraSel(l)).click(); await sleep(150); res11[`${k}_${l}`] = await caja11(l); await q.keyboard.press('Escape'); await sleep(100); }
     };
     await medir11('1280');
     await q.setViewportSize({ width: 900, height: 800 }); await sleep(200);
@@ -3953,7 +3957,7 @@ if (soloBloque('color')) {
     const cab11 = await q.evaluate(() => Math.round(document.querySelector('.dj-deck[data-lado="A"] .dj-deck-cabeza').getBoundingClientRect().width));
     await medir11('cola900');
     const ok11 = (x) => !!x && x.viewport && x.main && x.deck && x.tapadas === 0 && x.botones === 13 && Math.abs(x.M.w - 146) <= 2 && Math.abs(x.M.h - 152) <= 4;
-    ok('pm11_menu_dentro_de_lo_visible', Object.keys(res11).length === 4 && Object.values(res11).every(ok11) && cab11 === 134 && err.length === 0, { cabeceraCola900: cab11, ...res11 });
+    ok('pm11_menu_dentro_de_lo_visible', Object.keys(res11).length === 4 && Object.values(res11).every(ok11) && cab11 === 318 && err.length === 0, { cabeceraCola900: cab11, ...res11 });
   } catch (e) { ok('pm11_menu_dentro_de_lo_visible', false, { lanzo: String(e?.message ?? e).split('\n')[0].slice(0, 200) }); }
   await c11?.close().catch(() => {});
 

@@ -42,11 +42,13 @@
   gap: 16px;
   margin-top: 16px;
 }
-@media (max-width: 899px) { .dj-decks:not([data-cols="tres"]) { grid-template-columns: minmax(0, 1fr); grid-template-areas: "a" "b" "m" "n"; } }
+/* DJ-TREN-3: el plato no baja de 200 px. Antes de achicarlo, el mezclador baja ("dos", "una") y, si ni asi caben dos decks lado a
+   lado, van uno sobre otro ("pila"). Los umbrales, por el ancho propio, estan en ConsolaDj.jsx. */
+.dj-decks[data-cols="pila"] { grid-template-columns: minmax(0, 1fr); grid-template-areas: "a" "b" "m" "n"; }
 /* DJ-TREN-1, bloque 2: deck A | mezclador | deck B cuando la consola tiene ancho (data-cols="tres", TRES_COLS_PX en
    ConsolaDj.jsx). El mezclador mide el 26 % de la consola, entre 240 y 320 px; los decks se reparten el resto por igual y
    toman el alto del mezclador, con el plato centrado en lo que sobra. */
-.dj-decks[data-cols="tres"] { grid-template-columns: minmax(0, 1fr) clamp(240px, 26%, 320px) minmax(0, 1fr); grid-template-areas: "a m b" "n n n"; }
+.dj-decks[data-cols="tres"] { grid-template-columns: minmax(0, 1fr) clamp(240px, 26%, 320px) minmax(0, 1fr); grid-template-areas: "a m b" "n n n"; column-gap: 12px; }
 .dj-decks > .dj-deck--a { grid-area: a; }
 .dj-decks > .dj-deck--b { grid-area: b; }
 .dj-decks > .dj-mezcla { grid-area: m; margin-top: 0; min-width: 0; }
@@ -143,8 +145,7 @@ input.dj-tempo-rango[type="range"] {
 .dj-plato-disco { fill: var(--dj-surface-hover, #2a2a2a); }
 .dj-plato-ranura { stroke: var(--dj-surface, #1a1a1a); }
 .dj-plato-marca { stroke: var(--dj-text, #f0f0f0); stroke-linecap: round; }
-/* D21: el transcurrido y la duracion, los mismos elementos de antes, al centro del disco (encima del SVG). Con la cola
-   abierta a 900 o 1024 el plato baja a ~136 px y los dos siguen cabiendo (el disco interior mide ~118 px). */
+/* D21: el transcurrido y la duracion, los mismos elementos de antes, al centro del disco (encima del SVG). */
 .dj-deck-tiempos {
   position: absolute; inset: 0;
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
@@ -227,7 +228,7 @@ input.dj-deck-seek[type="range"], input.dj-control-rango[type="range"] { flex: n
   grid-template-areas: "ta ta ta tb tb tb" "va va xf xf vb vb";
   gap: 12px 24px;
 }
-.dj-decks[data-cols="una"] .dj-mezcla-controles { grid-template-areas: "ta ta ta ta ta ta" "tb tb tb tb tb tb" "va va xf xf vb vb"; }
+.dj-decks:is([data-cols="una"], [data-cols="pila"]) .dj-mezcla-controles { grid-template-areas: "ta ta ta ta ta ta" "tb tb tb tb tb tb" "va va xf xf vb vb"; }
 .dj-decks[data-cols="tres"] .dj-mezcla { padding: 12px 12px 14px; }
 .dj-decks[data-cols="tres"] .dj-mezcla-cabeza { flex-wrap: wrap; gap: 4px 8px; }
 .dj-decks[data-cols="tres"] .dj-mezcla-controles { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-areas: "ta tb" "va vb" "xf xf"; gap: 12px; }
