@@ -82,6 +82,11 @@ export const SENTIDO_JOG = 1;
 export const PASOS_POR_VUELTA = 720;
 export const MAPA_JOG = Object.freeze({ '1:33': 'A', '1:34': 'A', '2:33': 'B', '2:34': 'B' });
 export const MAPA_TOQUE = Object.freeze({ '1:n54': 'A', '2:n54': 'B' });
+// Los PADS (DJ-TREN-2), como DATOS: notas 0 a 7 en el canal 8 (0x97, deck A) y 10 (0x99, deck B), medidas. Con SHIFT llegan por
+// el canal 9 (0x98) y el 11 (0x9A), segun la lista oficial, SIN medir: borran. Tampoco esta medido que el orden fisico 0-7 sea
+// A-H. Solo cuenta apretar. Se despacha alPad(lado, indice, borrar); sus LEDs no se tocan.
+const pads = (lado, borrar, medido) => Object.freeze({ lado, borrar, medido });
+export const MAPA_PADS = Object.freeze({ 8: pads('A', false, true), 9: pads('A', true, false), 10: pads('B', false, true), 11: pads('B', true, false) });
 export const gradosJog = (valor) => ((valor - 64) * SENTIDO_JOG * 360) / PASOS_POR_VUELTA || 0;
 
 // Los controles que se escuchan: los verificados; con diag, todos.
@@ -199,7 +204,7 @@ const esDdj = (p) => !!p && p.state !== 'disconnected' && String(p.name ?? '').t
 //     en silencio() y alPerilla después de medir.
 export function crearConexionMidi({ motor, diag = false, alCambiar = () => {}, alPerilla = () => {}, silencio = (fn) => fn(),
   nav = globalThis.navigator, ahora = () => performance.now(), mapa = MAPA_DDJ400, mapaNotas = MAPA_NOTAS, alTransporte = () => {},
-  alJog = () => {}, alToque = () => {} } = {}) {
+  alJog = () => {}, alToque = () => {}, alPad = () => {} } = {}) {
   const soportado = typeof nav?.requestMIDIAccess === 'function';
   let estado = soportado ? 'inactivo' : 'sin-soporte';
   let nombre = null;
@@ -237,6 +242,8 @@ export function crearConexionMidi({ motor, diag = false, alCambiar = () => {}, a
   function alNota(n) {
     const plato = MAPA_TOQUE[claveNota(n.canal, n.nota)];
     if (plato) { tocar(plato, n.apretar); return; }
+    const pad = n.nota < 8 ? MAPA_PADS[n.canal] : null;
+    if (pad) { if (n.apretar) { try { alPad(pad.lado, n.nota, pad.borrar); } catch { /* sigue */ } } return; }
     const c = notasActivas[claveNota(n.canal, n.nota)];
     if (!c || (c.lado !== 'A' && c.lado !== 'B')) return;
     if (c.funcion === 'transporte_play') { if (n.apretar) despachar(c.lado, 'play'); return; }

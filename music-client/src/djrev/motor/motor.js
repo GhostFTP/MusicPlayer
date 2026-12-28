@@ -177,7 +177,9 @@ function crearDeck(avisar, alFuente = () => {}) {
     return f;
   }
 
-  function arrancar(desde) {
+  // En una muestra ENTERA: con el arranque entre dos, el navegador interpola toda la pista y pierde agudos (como el relevo).
+  function arrancar(pedido) {
+    const desde = Math.round(pedido * ctx.sampleRate) / ctx.sampleRate;
     const f = nuevaFuente();
     f.start(0, desde);
     fuente = f;

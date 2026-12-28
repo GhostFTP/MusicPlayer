@@ -3470,10 +3470,10 @@ const motorFalso = (log = []) => ({
     const lin = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
     const lum = (c) => 0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2]);
     const razon = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
-    const DECK = rgb('#1a1a1a'), ARO = rgb('#2c2c2c');
+    const DECK = rgb('#1a1a1a'), ARO = rgb('#2c2c2c'), PAD = rgb('#2a2a2a');
     const r = PALETA.map(({ hex }) => { const c = rgb(hex), fondo = c.map((v, i) => v * 0.14 + DECK[i] * 0.86);
-      return { hex, deck: +razon(c, DECK).toFixed(2), aro: +razon(c, ARO).toFixed(2), letra: +razon(c, fondo).toFixed(2) }; });
-    const malos = r.filter((x) => x.deck < 3 || x.aro < 3 || x.letra < 4.5);
+      return { hex, deck: +razon(c, DECK).toFixed(2), aro: +razon(c, ARO).toFixed(2), pad: +razon(c, PAD).toFixed(2), letra: +razon(c, fondo).toFixed(2) }; });
+    const malos = r.filter((x) => x.deck < 4.5 || x.pad < 4.5 || x.aro < 3 || x.letra < 4.5);
     ok('colores_contraste_wcag_paleta', malos.length === 0 && r.length === 12, { malos, peor: { aro: Math.min(...r.map((x) => x.aro)), letra: Math.min(...r.map((x) => x.letra)) } });
   }
   // Los nombres de la paleta no nombran ningun producto ni fabricante.
@@ -3677,9 +3677,62 @@ const motorFalso = (log = []) => ({
     a.puerto.state = 'disconnected'; a.acc.cambio({});
     ok('midi_jog_toque_y_se_suelta_al_desconectar', a.toques.join() === 'A:true,A:false,B:true,B:false', { toques: a.toques });
   }
+  // DJ-TREN-2, bloque 2: los pads (hotcues.js), con un almacen y un deck falsos y con el motor de verdad.
+  {
+    const { crearPads, leerPads, clavePads, tocarPad, N_PADS, MARGEN_PAD_S } = await desde('music-client/src/djrev/hotcues.js');
+    const alm = (m = new Map()) => ({ m, leer: (k) => m.get(k) ?? null, escribir: (k, v) => { m.set(k, v); return true; }, borrar: (k) => m.delete(k) });
+    {
+      const a = alm(), p = crearPads(a);
+      const r = [p.guardar('1', 0, 12.5), p.guardar('1', 7, 0), p.guardar('2', 0, 3), p.borrar('1', 3), p.guardar('1', 8, 1), p.guardar('', 0, 1), p.guardar('1', 1, NaN), p.guardar('1', 1, -1)];
+      const otra = crearPads(alm(new Map(a.m)));
+      const vuelta = [otra.de('1'), otra.de('2')];
+      p.borrar('2', 0);
+      ok('pads_guardados_por_pista_y_vueltos_a_leer', r.join() === 'true,true,true,false,false,false,false,false' && JSON.stringify(vuelta) === JSON.stringify([[12.5, null, null, null, null, null, null, 0], [3, null, null, null, null, null, null, null]])
+        && !a.m.has(clavePads('2')) && a.m.has(clavePads('1')), { r, vuelta, claves: [...a.m.keys()] });
+      const mal = [null, '', 'x', '{}', '[]', '{"v":2,"p":[1]}', '{"v":1,"p":{"0":1}}', '{"v":1,"p":["1",-1,null,1e999,true]}'].map(leerPads);
+      const sinDisco = crearPads({ leer: () => null, escribir: () => false, borrar: () => false });
+      sinDisco.guardar('1', 2, 9);
+      ok('pads_guardado_ilegible_o_sin_disco_no_rompe', mal.every((x) => x.length === N_PADS && x.every((v) => v === null)) && sinDisco.de('1')[2] === 9 && sinDisco.de(undefined).every((v) => v === null), { mal });
+    }
+    {
+      const r = await conMotor(async (m, dk, c) => {
+        const pads = crearPads(alm()), log = [];
+        const pad = (i, borrar) => tocarPad({ pads, deck: dk, clave: '1', i, borrar, cortar: () => log.push('cortar') });
+        dk.seek(30.00001); const g = pad(0), pausa = [dk.estado().sonando, dk.posicion(), pads.de('1')[0]];
+        dk.seek(70); const s = pad(0), salto = [dk.estado().sonando, dk.posicion()], f = c.fuentes.at(-1).inicio.offset * 44100;
+        c.currentTime += 1; const suena = pad(1), sigue = pads.de('1')[1]; pad(0); const otra = dk.posicion();
+        const b = [pad(0, true), pad(0, true)], trasBorrar = [dk.posicion(), dk.estado().sonando, pads.de('1')[0]];
+        dk.pausa(); dk.seek(100); pad(2);
+        const vacio = tocarPad({ pads, deck: { estado: () => ({ cargado: false }) }, clave: '1', i: 1 });
+        return { g, pausa, s, salto, entera: Math.abs(f - Math.round(f)), suena, sigue, otra, b, trasBorrar, tope: pads.de('1')[2], vacio, log: log.length };
+      });
+      ok('pads_vacio_guarda_lleno_salta_y_suena_shift_borra', !r.lanzo && r.g && r.pausa[0] === false && r.pausa[2] === 30.00001 && r.s && r.salto[0] === true && casi(r.salto[1], 30.00001, 2e-5) && r.entera < 1e-3
+        && casi(r.sigue, 31, 2e-5) && casi(r.otra, 30, 1e-4) && r.b.join() === 'true,false' && r.trasBorrar[1] === true && r.trasBorrar[2] === null && r.tope === 100 - MARGEN_PAD_S && r.vacio === false && r.log === 2, r);
+    }
+    {
+      const r = await conMotor(async (m, dk, c) => {
+        await m.fijarSalidaCue('salida-1', 'Audifonos', { abrir: true }); m.fijarCue('A', true);
+        const cc = ACJog.lista[1], K = 45, pads = crearPads(alm()), ir = (t) => { c.currentTime = t; cc.currentTime = t + K; };
+        ir(6); dk.play(); pads.guardar('1', 4, 62); ir(8);
+        const antes = cc.fuentes.length;
+        tocarPad({ pads, deck: dk, clave: '1', i: 4 }); ir(9);
+        const f = cc.fuentes.at(-1);
+        return { nuevas: cc.fuentes.length - antes, cue: f.inicio.offset + (cc.currentTime - f.inicio.cuando), master: dk.posicion() };
+      });
+      ok('pads_los_audifonos_siguen_el_salto', !r.lanzo && r.nuevas === 1 && casi(r.master, 63, 2e-5) && casi(r.cue, r.master, 2e-5), r);
+    }
+    {
+      const oy = new Set(), puerto = { name: 'DDJ-400', state: 'connected', addEventListener: (t, fn) => { if (t === 'midimessage') oy.add(fn); }, removeEventListener() {}, open: () => Promise.resolve() };
+      const acc = { inputs: new Map([['1', puerto]]), addEventListener() {}, removeEventListener() {} }, visto = [], otros = [];
+      const cx = crearConexionMidi({ motor: motorFalso(otros), nav: { requestMIDIAccess: () => Promise.resolve(acc) }, ahora: () => 0, alPad: (l, i, b) => visto.push(`${l}${i}${b ? '-' : ''}`), alTransporte: (...x) => otros.push(x), alToque: (...x) => otros.push(x) });
+      await cx.conectar();
+      for (const b of [[0x97, 0, 127], [0x97, 0, 0], [0x87, 0, 0], [0x97, 7, 1], [0x99, 3, 127], [0x98, 2, 127], [0x9a, 5, 127], [0x97, 8, 127], [0x96, 0, 127], [0x9b, 0, 127]]) for (const fn of oy) fn({ data: Uint8Array.from(b), timeStamp: 1 });
+      ok('midi_pads_por_lado_y_con_shift_borran', visto.join() === 'A0,A7,B3,A2-,B5-' && otros.length === 0, { visto, otros });
+    }
+  }
   {
     const { readFileSync } = await import('node:fs');
-    const malos = ['jog.js', 'motor/empuje.js'].filter((f) => /\b(import|document|window|performance|Date|setTimeout|Math\.random)\b/.test(readFileSync(join(ROOT, 'music-client/src/djrev', f), 'utf8').split('\n').map((l) => l.replace(/\/\/.*$/, '')).join('\n')));
+    const malos = ['jog.js', 'motor/empuje.js', 'hotcues.js'].filter((f) => /\b(import|document|window|performance|Date|setTimeout|Math\.random)\b/.test(readFileSync(join(ROOT, 'music-client/src/djrev', f), 'utf8').split('\n').map((l) => l.replace(/\/\/.*$/, '')).join('\n')));
     ok('jog_y_empuje_puros', malos.length === 0, { malos });
   }
 }

@@ -1161,7 +1161,7 @@ if (soloBloque('principal')) try {   // A1: DJ_SOLO, ver el final
     return { pos: Number(r.value), dur: Number(r.max), ang: m ? Number(m[1]) : NaN, offTxt: an.getAttribute('stroke-dashoffset'),
       off: Number(an.getAttribute('stroke-dashoffset')), circ: 2 * Math.PI * Number(an.getAttribute('r')), estado: d.dataset.estado,
       ancho: Math.round(q.width * 100) / 100, alto: Math.round(q.height * 100) / 100, centro: Math.round((q.left + q.width / 2 - (d.getBoundingClientRect().left + d.getBoundingClientRect().width / 2)) * 100) / 100,
-      contenido: Math.round((d.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)) * 100) / 100, oculto: svg.getAttribute('aria-hidden'), max: document.querySelector('.dj-decks').dataset.cols === 'tres' ? 320 : 240 };
+      contenido: Math.round((d.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)) * 100) / 100, oculto: svg.getAttribute('aria-hidden'), max: document.querySelector('.dj-decks').dataset.cols === 'tres' ? 300 : 240 };
   }, { lado });
   const platoTras = async (lado) => { await pintado(); return plato(lado); };
   const tiemposEnPlato = () => p.evaluate(() => ['A', 'B'].map((l) => {
@@ -1173,13 +1173,13 @@ if (soloBloque('principal')) try {   // A1: DJ_SOLO, ver el final
     return { dentro: dentro(T) && dentro(U), separados: T.bottom <= U.top + 0.5, anchoT: Math.round(T.width), anchoPlato: Math.round(P.width) };
   }));
 
-  // pl1 (D9, D22): cada deck con UN plato cuadrado de min(240px, ancho de su contenido), 320 en tres columnas (DJ-TREN-1), centrado, con el SVG aria-hidden; los
+  // pl1 (D9, D22): cada deck con UN plato cuadrado de min(240px, ancho de su contenido), 300 en tres columnas (DJ-TREN-2), centrado, con el SVG aria-hidden; los
   // tiempos caben dentro y no se pisan. A 1280×800 y 900×800 y con la cola abierta a 1280×800 y a 900×800 (ahí el deck es el más
   // angosto: el registro de dj-matriz lo da entre 168 y 230 px).
   const pp1 = {};
   const medirPp1 = async (k) => { await sleep(300); pp1[k] = { A: await platoTras('A'), B: await platoTras('B'), n: await p.locator('.dj-plato').count(), t: await tiemposEnPlato() }; };
   await medirPp1('1280');
-  await p.setViewportSize({ width: 1440, height: 900 }); await medirPp1('1440');   // aca se alcanza el tope de 320
+  await p.setViewportSize({ width: 1440, height: 900 }); await medirPp1('1440');   // aca se alcanza el tope de 300
   await p.setViewportSize({ width: 900, height: 800 }); await medirPp1('900');
   await p.evaluate(() => document.querySelector('.player-bar .queue-btn')?.click());
   await esperar(() => p.evaluate(() => !!document.querySelector('.layout > .queue-panel')), 2000);
@@ -1191,7 +1191,7 @@ if (soloBloque('principal')) try {   // A1: DJ_SOLO, ver el final
   await sleep(300);
   const pp1ok = (x) => !!x && x.ancho <= x.contenido + 0.5 && Math.abs(x.ancho - Math.min(x.max, x.contenido)) <= 0.5
     && Math.abs(x.ancho - x.alto) <= 0.5 && Math.abs(x.centro) <= 0.5 && x.oculto === 'true';
-  ok('pl1_plato_cuadrado_min_240_centrado_y_oculto', colaPp1 && pp1['1440'].A?.ancho === 320 && pp1['1440'].n === 2 && pp1ok(pp1['1440'].A) && pp1ok(pp1['1440'].B) && Object.values(pp1).every((v) => v.n === 2 && pp1ok(v.A) && pp1ok(v.B) && v.t.every((t) => t && t.dentro && t.separados))
+  ok('pl1_plato_cuadrado_min_240_centrado_y_oculto', colaPp1 && pp1['1440'].A?.ancho === 300 && pp1['1440'].n === 2 && pp1ok(pp1['1440'].A) && pp1ok(pp1['1440'].B) && Object.values(pp1).every((v) => v.n === 2 && pp1ok(v.A) && pp1ok(v.B) && v.t.every((t) => t && t.dentro && t.separados))
     && pp1.cola_900.A.ancho < 240,
   Object.fromEntries(Object.entries(pp1).map(([k, v]) => [k, { n: v.n, A: v.A && { ancho: v.A.ancho, alto: v.A.alto, contenido: v.A.contenido, centro: v.A.centro, oculto: v.A.oculto },
     B: v.B && { ancho: v.B.ancho, contenido: v.B.contenido }, t: v.t }])));
@@ -2084,6 +2084,7 @@ if (soloBloque('principal')) try {   // A1: DJ_SOLO, ver el final
   });
   // Un arco con el raton sobre el plato, de `de` a `a` grados (0 = a la derecha, crece hacia la derecha del giro), en pasos de 9.
   const arco = async (lado, de, a, alFinal) => {
+    await p.evaluate((s) => document.querySelector(s).scrollIntoView({ block: 'center' }), sel(lado, '.dj-plato'));   // cargar deja la pagina con scroll
     const c = await p.locator(sel(lado, '.dj-plato')).boundingBox();
     const en = (g) => [c.x + c.width / 2 + c.width * 0.35 * Math.cos((g * Math.PI) / 180), c.y + c.height / 2 + c.width * 0.35 * Math.sin((g * Math.PI) / 180)];
     await p.mouse.move(...en(de)); await p.mouse.down();
@@ -2239,6 +2240,59 @@ if (soloBloque('principal')) try {   // A1: DJ_SOLO, ver el final
   ok('on7_al_redimensionar_la_onda_no_queda_vacia', o7.vistos.length === 6 && o7.vistos.every(Boolean) && o7.fin && o7.w === Math.round(o7.css * Math.min(2, o7.dpr)) && o7.css < 850, o7);
   ok('js7_sin_errores', errores.length === errJs, { errores: errores.slice(errJs) });
   await p.evaluate(() => { AudioBufferSourceNode.prototype.start = window.__jsStart; delete window.__jsStart; });
+  // ── h (DJ-TREN-2, bloque 2): los pads. Sin pista no hacen nada ni abren audio (h1); vacio guarda, lleno salta y suena, Shift+clic y
+  // SHIFT de la DDJ borran (h2, h3); con CUE apretado el salto manda (h4); se guardan por pista (h5).
+  const errH = errores.length;
+  await recargarDj({ permiso: 'granted' }, '/dj');
+  const th = await esperarMidi('conectado');
+  const pad = (lado, l) => sel(lado, `.dj-pad[data-pad="${l}"]`);
+  const pads = (lado) => p.evaluate((s) => [...document.querySelectorAll(s)].map((b) => b.querySelector('.dj-pad-tiempo')?.textContent ?? '').join('|'), sel(lado, '.dj-pad'));
+  const guardados = () => p.evaluate(() => Object.keys(localStorage).filter((k) => k.includes('pads:')).map((k) => [k, localStorage.getItem(k)]));
+  for (const st of [0x97, 0x98, 0x99, 0x9a]) await enviarMidi(Array.from({ length: 8 }, (_, i) => [st, i, 127]));
+  await sleep(200);
+  const h1 = await p.evaluate(() => ({ creados: window.__ac.creados, n: document.querySelectorAll('.dj-pad:disabled').length, estados: [...document.querySelectorAll('.dj-deck')].map((d) => d.dataset.estado).join() }));
+  ok('h1_sin_pista_los_pads_no_abren_audio_ni_guardan', !!th && h1.creados === 0 && h1.n === 16 && h1.estados === 'vacio,vacio' && (await guardados()).length === 0, h1);
+  await cargarEn('A', n1); await esperarDeck('A', (d) => d.estado === 'pausa' && d.titulo === n1.title);
+  await cargarEn('B', n2); await esperarDeck('B', (d) => d.estado === 'pausa' && d.titulo === n2.title);
+  await fijar('A', 12); await sleep(80);
+  await p.click(pad('A', 'A')); const h2a = [await leerTras('A'), await pads('A')];
+  await fijar('A', 50); await sleep(80);
+  await p.click(pad('A', 'F')); await fijar('A', 5); await sleep(80);
+  await p.click(pad('A', 'A')); const h2b = await esperarDeck('A', (d) => d.estado === 'sonando' && d.pos > 11, 2000);
+  await p.click(pad('A', 'F')); const h2c = await leerTras('A');
+  await p.click(pad('A', 'A'), { modifiers: ['Shift'] }); const h2d = [await leerTras('A'), await pads('A')];
+  ok('h2_vacio_guarda_lleno_salta_y_suena_shift_borra', h2a[0]?.estado === 'pausa' && cerca(h2a[0].pos, 12) && h2a[1] === '0:12|||||||' && h2b?.pos >= 12 && h2b.pos < 13 && h2c?.estado === 'sonando' && h2c.pos >= 50 && h2c.pos < 51
+    && h2d[0]?.estado === 'sonando' && h2d[0].pos >= 50 && h2d[1] === '|||||0:50||', { h2a, h2b, h2c, h2d });
+  await tocarKt('A', 'play'); await esperarDeck('A', (d) => d.estado === 'pausa', 2000);
+  await fijar('B', 30); await sleep(80);
+  await enviarMidi([[0x99, 7, 127], [0x99, 7, 0]]); await dosCuadros();
+  const h3a = [await pads('B'), (await leerTras('B'))?.estado, await pads('A')];
+  await fijar('B', 3); await sleep(80);
+  await enviarMidi([[0x99, 7, 127], [0x99, 7, 0], [0x97, 5, 127]]);
+  const h3b = await esperarDeck('B', (d) => d.estado === 'sonando' && d.pos > 29, 2000), h3c = await esperarDeck('A', (d) => d.estado === 'sonando' && d.pos > 49, 2000);
+  await enviarMidi([[0x9a, 7, 127]]); await dosCuadros();
+  const h3d = [await pads('B'), await pads('A'), (await leerTras('B'))?.estado];
+  ok('h3_los_pads_de_la_ddj_en_su_lado_y_shift_borra', h3a.join() === '|||||||0:30,pausa,|||||0:50||' && h3b?.pos >= 30 && h3b.pos < 31 && h3c?.pos >= 50 && h3c.pos < 51 && h3d.join() === '|||||||,|||||0:50||,sonando', { h3a, h3b, h3c, h3d });
+  await tocarKt('A', 'play'); await tocarKt('B', 'play'); await esperarDeck('A', (d) => d.estado === 'pausa', 2000);
+  await fijar('A', 20); await sleep(80);
+  await apretarKt('A', 'cue'); await esperarDeck('A', (d) => d.estado === 'sonando', 2000);
+  await enviarMidi([[0x97, 5, 127]]); await dosCuadros(); await soltarKt('A', 'cue'); await sleep(150);
+  const h4a = await leerTras('A');
+  await tocarKt('A', 'play'); await esperarDeck('A', (d) => d.estado === 'pausa', 2000);
+  // Teclado: Espacio no hace nada, Enter guarda y Supr borra.
+  await fijar('A', 33); await sleep(80); await p.locator(pad('A', 'C')).focus();
+  await p.keyboard.press('Space'); const h4b = await pads('A');
+  await p.keyboard.press('Enter'); await dosCuadros(); const h4c = await pads('A');
+  await p.keyboard.press('Delete'); await dosCuadros(); const h4d = await pads('A');
+  ok('h4_el_salto_corta_el_cue_y_el_teclado_guarda_y_borra', h4a?.estado === 'sonando' && h4a.pos >= 50 && h4b === '|||||0:50||' && h4c === '||0:33|||0:50||' && h4d === h4b, { h4a, h4b, h4c, h4d });
+  const hG = await guardados();
+  await recargarDj({ permiso: 'granted' }, '/dj');
+  await cargarEn('B', n1); await esperarDeck('B', (d) => d.estado === 'pausa' && d.titulo === n1.title);
+  const h5 = [await pads('B'), await pads('A')];
+  await fijar('B', 5); await sleep(80); await p.click(pad('B', 'F')); const h5b = await esperarDeck('B', (d) => d.estado === 'sonando' && d.pos > 49, 2000);
+  await p.click(pad('B', 'F'), { modifiers: ['Shift'] });
+  ok('h5_los_puntos_son_de_la_pista_y_vuelven_al_recargar', hG.length === 1 && h5.join() === '|||||0:50||,|||||||' && h5b?.pos >= 50 && h5b.pos < 51 && (await guardados()).length === 0, { guardado: hG, h5, h5b });
+  ok('h6_sin_errores', errores.length === errH, { errores: errores.slice(errH) });
   // ── cc (sub-paso e2c): con ?diag=1 otra vez, A sonando.
   await recargarDj(null, '/dj?diag=1');
   await cargarEn('A', n1);
@@ -3937,7 +3991,7 @@ function soloCfg() {
   const pref = (process.env.DJ_SOLO ?? '').split(',').map((s) => s.trim()).filter(Boolean);
   soloCfg.v = {
     pref: pref.length ? pref : null, cortar: process.env.DJ_CORTAR === '1', corridos: [], actual: null, sinBloque: [], filtrado: false,
-    bloques: { principal: ['p', 'd', 'f', 'm', 'x', 'cf', 'tp', 'pl', 'sp', 'r', 'k', 'kt', 'js', 'on', 'cd', 'cc', 'cs', 'ce', 'pc', 'ct', 'cr', 't'], ar: ['ar'], color: ['pe', 'pm'] },
+    bloques: { principal: ['p', 'd', 'f', 'm', 'x', 'cf', 'tp', 'pl', 'sp', 'r', 'k', 'kt', 'js', 'on', 'h', 'cd', 'cc', 'cs', 'ce', 'pc', 'ct', 'cr', 't'], ar: ['ar'], color: ['pe', 'pm'] },
     depende: { pm12_pl_y_pe_siguen_pasando: ['principal', 'color'] },
   };
   return soloCfg.v;

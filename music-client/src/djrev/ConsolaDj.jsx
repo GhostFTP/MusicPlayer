@@ -12,6 +12,8 @@ import { validarProveedor, almacenSeguro, llamarGancho } from './proveedor.js';
 import { crearTransporte } from './transporte.js';
 import { RPM_PLATO, anguloPlato, offsetAnillo, debeEscribirAnillo } from './plato.js';
 import { crearJog, difGrados } from './jog.js';
+import { crearPads, tocarPad } from './hotcues.js';
+import PadsDj from './PadsDj.jsx';
 import { calcularPicos, dibujarOnda, SEGUNDOS_VISTA } from './onda.js';
 import { CLAVE_COLORES, leerColores, elegirColor, serializarColores, fondoLetra, PALETA, PREDETERMINADO, nombreMuestra } from './colores.js';
 
@@ -63,7 +65,7 @@ function accionMidi(c, accion) {
 }
 const TITULO_CUE_TRANSPORTE = 'Mantén apretado para escuchar desde el punto cue; al soltar, vuelve a él';
 
-// 3a-3: la geometría del plato (PlatoDj), en unidades del viewBox (240 de lado; en pantalla, hasta 240 px o, en tres columnas, 320).
+// 3a-3: la geometría del plato (PlatoDj), en unidades del viewBox (240 de lado; en pantalla, hasta 240 px o, en tres columnas, 300).
 // El anillo de progreso es un círculo de radio PLATO_R; su stroke-dashoffset va de PLATO_CIRC (nada reproducido) a 0.
 const PLATO_C = 120;
 const PLATO_R = 114;
@@ -108,6 +110,9 @@ function ConsolaDj({ diag, proveedor }) {
   const midiRef = useRef(null);
   const [midi, setMidi] = useState({ estado: 'inactivo', nombre: null });
   const [, setVersion] = useState(0);
+  // DJ-TREN-2, bloque 2: los puntos de los pads, por pista (hotcues.js). Raton, teclado y DDJ entran por tocarPadDe.
+  const padsRef = useRef(null);
+  if (!padsRef.current) padsRef.current = crearPads(almacen);
   const refrescar = useCallback(() => setVersion((v) => v + 1), []);
   // Avisos del motor → a lo sumo UN render por cuadro. `pendienteRef` se apaga en cada render ya pintado
   // (useLayoutEffect de abajo): si el ratón ya forzó el render, el cuadro no repite otro.
@@ -127,6 +132,10 @@ function ConsolaDj({ diag, proveedor }) {
   // pausa avisa en cada movimiento y no debe costar un render; la posicion, la marca y el anillo los escribe el rAF.
   const jogsRef = useRef({ A: null, B: null });
   const girarPlato = useCallback((lado, grados, t) => enSilencio(() => !!jogsRef.current[lado]?.girar(grados, t)), [enSilencio]);
+  const tocarPadDe = useCallback((lado, i, borrar) => {
+    const d = motorRef.current?.decks[lado], c = transportesRef.current[lado];
+    if (tocarPad({ pads: padsRef.current, deck: d, clave: d?.estado().meta?.pista?.clave, i, borrar, cortar: () => cortarCue(c) })) setVersion((v) => v + 1);
+  }, []);
   useEffect(() => {
     const m = crearMotor();
     motorRef.current = m;
@@ -154,6 +163,7 @@ function ConsolaDj({ diag, proveedor }) {
       alTransporte: (lado, accion) => { if (accionMidi(transportes[lado], accion)) setVersion((v) => v + 1); },
       alJog: (lado, grados, t) => { enSilencio(() => jogs[lado].girar(grados, t)); },
       alToque: (lado, si) => marcarPlato(vistasRef.current[lado]?.plato, 'tocado', si),
+      alPad: tocarPadDe,
     });
     midiRef.current = conexion;
     setMidi(conexion.estado());
@@ -195,7 +205,7 @@ function ConsolaDj({ diag, proveedor }) {
       if (motorRef.current === m) motorRef.current = null;
       if (midiRef.current === conexion) midiRef.current = null;
     };
-  }, [diag]);
+  }, [diag, tocarPadDe]);
   useLayoutEffect(() => { pendienteRef.current = false; });
   const conectarMidi = useCallback(() => { midiRef.current?.conectar(); }, []);
 
@@ -345,7 +355,8 @@ function ConsolaDj({ diag, proveedor }) {
       ui={ui[lado]} vistas={vistasRef.current} onCargar={cargar} onCancelar={cancelarAviso}
       cueActivo={!!cue?.activo[lado]} Insignia={Insignia} color={colores[lado]} diag={diag}
       colores={colores} onElegirColor={elegirColorDeck} menuAbierto={menuColor === lado} onMenuColor={setMenuColor}
-      transporte={transportesRef.current[lado]} onPlay={tocarPlay} onGirar={girarPlato} refrescar={refrescar} />
+      transporte={transportesRef.current[lado]} onPlay={tocarPlay} onGirar={girarPlato} refrescar={refrescar}
+      puntos={padsRef.current.de(motor?.decks[lado].estado().meta?.pista?.clave)} onPad={tocarPadDe} />
   );
   return (
     <>
@@ -436,7 +447,7 @@ function CueTransporte({ lado, c, cargado, refrescar }) {
   );
 }
 
-// 3a-3: el PLATO de un deck (D9: min(240px, 100%) y, en tres columnas, hasta 320; cuadrado, centrado). Decorativo (D22: el SVG va aria-hidden; el progreso
+// 3a-3: el PLATO de un deck (D9: min(240px, 100%) y, en tres columnas, hasta 300; cuadrado, centrado). Decorativo (D22: el SVG va aria-hidden; el progreso
 // lo dicen la barra de posición y los tiempos): un aro de fondo, el anillo de progreso (su color, el del deck, llega como
 // estilo inline desde el estado de colores: 3a-3c-2, D26),
 // el disco con tres ranuras y la marca que gira. El anillo y la marca los escribe el rAF de la consola por ref (refAnillo,
@@ -560,7 +571,7 @@ function SelectorColor({ lado, colores, refLetra, punteroEnLetra, onElegir, onCe
   );
 }
 
-function Deck({ lado, deck, estado, ui, vistas, onCargar, onCancelar, cueActivo, Insignia, transporte, onPlay, onGirar, refrescar, color, diag,
+function Deck({ lado, deck, estado, ui, vistas, onCargar, onCancelar, cueActivo, Insignia, transporte, onPlay, onGirar, refrescar, color, diag, puntos, onPad,
   colores, onElegirColor, menuAbierto, onMenuColor }) {
   const cargado = !!estado?.cargado;
   // 3a-3c-3: la letra abre y cierra el menu de colores de este deck. punteroEnLetra: un pointerdown en la letra con el
@@ -668,6 +679,7 @@ function Deck({ lado, deck, estado, ui, vistas, onCargar, onCancelar, cueActivo,
         </button>
         <span className="dj-deck-estado" style={{ color }}>{textoEstado}</span>
       </div>
+      <PadsDj lado={lado} puntos={puntos} color={color} cargado={cargado} onPad={onPad} />
 
       {/* La linea tecnica es para diagnosticar: solo con ?diag=1. Los mismos datos van siempre en los data-* del deck. */}
       {diag && registro && (
