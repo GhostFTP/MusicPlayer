@@ -34,6 +34,7 @@
     "smoke:radio": "node scripts/smoke-radio.mjs",
     "test:niveles": "node scripts/test-niveles.mjs",
     "smoke:niveles": "node scripts/smoke-niveles.mjs",
+    "smoke:app-android": "node scripts/smoke-app-android.mjs",
     "respaldar": "node --env-file-if-exists=.env scripts/respaldar-db.mjs",
     "build": "cd ../music-client && npm run build && cp -r dist ../music-server/public",
     "build:prod": "npm run build && NODE_ENV=production node server.js"

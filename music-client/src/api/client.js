@@ -236,6 +236,9 @@ export const api = {
   // servidor colgado se vea como «Sin respuesta» antes del próximo turno. La forma la valida
   // utils/estadoServidor.js (validarServidor): Access puede contestar 200 con su página de login.
   servidor:        ()           => request('/api/servidor', { timeoutMs: 5000 }),
+  // La app de Android más nueva (music-server/src/api/app-android.js) → { versionCode, version, bytes,
+  // descarga }. `descarga` vence a los 15 minutos: se pide otra vez al tocar el botón. 404 = no hay.
+  appAndroid:      ()           => request('/api/app/android'),
   // El detalle, SOLO para admins (music-server/src/api/admin-servidor.js): Ajustes lo pide únicamente
   // con el bloque «Ver detalle (admin)» abierto. Mismo techo de 5 s; un 403 esconde el detalle. La
   // forma la valida validarAdminServidor (utils/estadoServidor.js).
