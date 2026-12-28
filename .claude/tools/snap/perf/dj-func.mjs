@@ -1189,8 +1189,11 @@ if (soloBloque('principal')) try {   // A1: DJ_SOLO, ver el final
   await p.evaluate(() => document.querySelector('.player-bar .queue-btn')?.click());
   await esperar(() => p.evaluate(() => !document.querySelector('.layout > .queue-panel')), 2000);
   await sleep(300);
-  const pp1ok = (x) => !!x && x.ancho <= x.contenido + 0.5 && Math.abs(x.ancho - Math.min(x.max, x.contenido)) <= 0.5
-    && Math.abs(x.ancho - x.alto) <= 0.5 && Math.abs(x.centro) <= 0.5 && x.oculto === 'true';
+  // DJ-TREN-2, bloque 3: el fader de tempo (30 + 4 de separacion) va en la misma fila, del lado de afuera: el plato mide lo que queda
+  // y su centro se corre la mitad de eso.
+  const TEMPO_PP = 34;
+  const pp1ok = (x) => !!x && Math.abs(x.ancho - Math.min(x.max, x.contenido - TEMPO_PP)) <= 0.5
+    && Math.abs(x.ancho - x.alto) <= 0.5 && Math.abs(Math.abs(x.centro) - TEMPO_PP / 2) <= 0.5 && x.oculto === 'true';
   ok('pl1_plato_cuadrado_min_240_centrado_y_oculto', colaPp1 && pp1['1440'].A?.ancho === 300 && pp1['1440'].n === 2 && pp1ok(pp1['1440'].A) && pp1ok(pp1['1440'].B) && Object.values(pp1).every((v) => v.n === 2 && pp1ok(v.A) && pp1ok(v.B) && v.t.every((t) => t && t.dentro && t.separados))
     && pp1.cola_900.A.ancho < 240,
   Object.fromEntries(Object.entries(pp1).map(([k, v]) => [k, { n: v.n, A: v.A && { ancho: v.A.ancho, alto: v.A.alto, contenido: v.A.contenido, centro: v.A.centro, oculto: v.A.oculto },
@@ -2293,6 +2296,57 @@ if (soloBloque('principal')) try {   // A1: DJ_SOLO, ver el final
   await p.click(pad('B', 'F'), { modifiers: ['Shift'] });
   ok('h5_los_puntos_son_de_la_pista_y_vuelven_al_recargar', hG.length === 1 && h5.join() === '|||||0:50||,|||||||' && h5b?.pos >= 50 && h5b.pos < 51 && (await guardados()).length === 0, { guardado: hG, h5, h5b });
   ok('h6_sin_errores', errores.length === errH, { errores: errores.slice(errH) });
+  // ── v (DJ-TREN-2, bloque 3): el tempo. Sin pista, el fader de la DDJ no abre audio pero vale (v1); mueve su deck sin renders y la
+  // pista avanza y TERMINA donde dice la posicion (v2, v3); raton, teclado, doble clic y rango (v4); los pads y el jog con tempo (v5).
+  {
+  const errV = errores.length;
+  await recargarDj({ permiso: 'granted' }, '/dj'); await esperarMidi('conectado');
+  const tempo = (lado) => p.evaluate((s) => { const d = document.querySelector(s), f = d.querySelector('.dj-tempo-rango'); return { txt: d.querySelector('.dj-deck-tempo').textContent, v: Number(f.value), tasa: Number(f.dataset.tasa), acc: f.getAttribute('aria-valuetext'), boton: d.querySelector('.dj-tempo-boton').textContent, x: f.getBoundingClientRect().x - d.querySelector('.dj-plato').getBoundingClientRect().x }; }, `.dj-deck[data-lado="${lado}"]`);
+  const v1c = await p.evaluate(() => window.__commits);
+  await enviarMidi([[0xb0, 0, 127], [0xb0, 0x20, 127]]);
+  const v1 = { A: await tempo('A'), B: await tempo('B'), creados: await p.evaluate(() => window.__ac.creados), commits: (await p.evaluate(() => window.__commits)) - v1c };
+  ok('v1_sin_pista_el_tempo_de_la_ddj_vale_y_no_abre_audio', v1.creados === 0 && v1.commits === 0 && v1.A.tasa === 1.1 && v1.A.txt === '+10,0 %' && v1.A.acc === '+10,0 %' && v1.B.tasa === 1 && v1.B.txt === '0,0 %' && v1.A.x < 0 && v1.B.x > 100, v1);
+  await p.evaluate(() => {
+    const S = AudioBufferSourceNode.prototype; window.__vStart = S.start; window.__v = { f: null, fin: null };
+    S.start = function (...a) { if (this.context === window.__ac?.master()) { const j = window.__v; j.f = this; j.fin = null; this.addEventListener('ended', () => { if (j.f === this) j.fin = this.context.currentTime; }); } return window.__vStart.apply(this, a); };
+  });
+  await cargarEn('A', n1); await esperarDeck('A', (d) => d.estado === 'pausa' && d.titulo === n1.title);
+  const leerV = () => p.evaluate((s) => new Promise((res) => requestAnimationFrame(() => { const f = window.__v.f; res({ t: f.context.currentTime, tasa: f.playbackRate.value, pos: Number(document.querySelector(s).value), fin: window.__v.fin }); })), sel('A', '.dj-deck-seek'));
+  await fijar('A', 60); await sleep(80); await tocarKt('A', 'play'); await sleep(150);
+  const v2a = await leerV(); await sleep(1500); const v2b = await leerV();
+  const vel = (v2b.pos - v2a.pos) / (v2b.t - v2a.t);
+  ok('v2_la_fuente_nace_con_el_tempo_y_la_posicion_lo_sigue', Math.abs(v2a.tasa - 1.1) < 1e-6 && Math.abs(vel - 1.1) < 0.015, { v2a, v2b, vel });
+  // Moverlo sonando, cerca del final: la hora REAL en que termina la fuente contra la que predice la posicion.
+  await fijar('A', 116.5); await sleep(120);
+  const v3c = await p.evaluate(() => window.__commits);
+  for (const x of [100, 80, 60, 40, 20, 5, 0]) { await enviarMidi([[0xb0, 0, x], [0xb0, 0x20, 0]]); await sleep(12); }
+  await sleep(700);
+  const v3n = (await p.evaluate(() => window.__commits)) - v3c, v3a = await leerV(), v3t = await tempo('A');
+  const v3f = await esperar(async () => (await leerV()).fin, 6000), v3p = v3a.t + (120 - v3a.pos) / 0.9;
+  ok('v3_mover_el_tempo_sonando_la_pista_termina_donde_dice', v3n === 0 && Math.abs(v3a.tasa - 0.9) < 1e-3 && v3t.txt === '\u221210,0 %' && !!v3f && Math.abs(v3f - v3p) < 0.035, { commits: v3n, v3a, texto: v3t.txt, real: v3f, predicho: v3p });
+  await esperarDeck('A', (d) => d.estado === 'pausa', 2000);
+  // Raton: arrastrar hacia ABAJO acelera; doble clic vuelve a 0; el rango rota 10, 16, 6; las flechas mueven de a 0,1 %.
+  const vf = await p.locator(sel('B', '.dj-tempo-rango')).boundingBox(), vx = vf.x + vf.width / 2, vy = vf.y + vf.height / 2;
+  await p.mouse.move(vx, vy); await p.mouse.down(); await p.mouse.move(vx, vy + 30, { steps: 4 }); await p.mouse.up();
+  const v4a = await tempo('B');
+  await p.dblclick(sel('B', '.dj-tempo-rango')); const v4b = await tempo('B');
+  await p.locator(sel('B', '.dj-tempo-rango')).focus(); for (let i = 0; i < 20; i++) await p.keyboard.press('ArrowDown');
+  const v4c = await tempo('B'); for (let i = 0; i < 40; i++) await p.keyboard.press('ArrowUp'); const v4d = await tempo('B');
+  await p.click(sel('B', '.dj-tempo-boton')); await dosCuadros(); const v4e = await tempo('B'); await p.click(sel('B', '.dj-tempo-boton')); await dosCuadros(); const v4f = await tempo('B');
+  await p.dblclick(sel('B', '.dj-tempo-rango'));
+  ok('v4_abajo_acelera_doble_clic_a_cero_y_rango', v4a.tasa > 1.01 && v4a.tasa < 1.07 && v4b.tasa === 1 && v4b.txt === '0,0 %' && Math.abs(v4c.tasa - 1.0192) < 0.001 && Math.abs(v4d.tasa - 0.9808) < 0.001 && v4d.txt === '\u22121,9 %'
+    && v4e.boton === '±16' && Math.abs(v4e.tasa - 0.9693) < 0.001 && v4f.boton === '±6' && Math.abs(v4f.tasa - 0.9885) < 0.001 && (await tempo('B')).tasa === 1, { v4a, v4b, v4c, v4d, v4e, v4f });
+  // Con tempo, un pad guarda y vuelve al MISMO punto, y el jog empuja desde la velocidad del deck y vuelve a ella.
+  await enviarMidi([[0xb0, 0, 127], [0xb0, 0x20, 127]]);
+  await fijar('A', 25); await sleep(80); await enviarMidi([[0x97, 0, 127]]); await fijar('A', 70); await sleep(80); await enviarMidi([[0x97, 0, 127]]);
+  await esperarDeck('A', (d) => d.estado === 'sonando' && d.pos > 24 && d.pos < 27, 2000);
+  const v5o = await p.evaluate(() => window.__v.f.playbackRate.value);
+  for (let i = 0; i < 12; i++) { await enviarMidi([[0xb0, 0x22, 76]]); await sleep(8); }
+  const v5p = await leerV(); await sleep(700); const v5q = await leerV();
+  ok('v5_pads_y_jog_con_tempo', Math.abs(v5o - 1.1) < 1e-6 && v5p.tasa > 1.12 && v5p.tasa < 1.21 && Math.abs(v5q.tasa - 1.1) < 1e-3, { nace: v5o, empujado: v5p.tasa, vuelve: v5q.tasa });
+  ok('v6_sin_errores', errores.length === errV, { errores: errores.slice(errV) });
+  await p.evaluate(() => { AudioBufferSourceNode.prototype.start = window.__vStart; delete window.__vStart; });
+  }
   // ── cc (sub-paso e2c): con ?diag=1 otra vez, A sonando.
   await recargarDj(null, '/dj?diag=1');
   await cargarEn('A', n1);
@@ -3991,7 +4045,7 @@ function soloCfg() {
   const pref = (process.env.DJ_SOLO ?? '').split(',').map((s) => s.trim()).filter(Boolean);
   soloCfg.v = {
     pref: pref.length ? pref : null, cortar: process.env.DJ_CORTAR === '1', corridos: [], actual: null, sinBloque: [], filtrado: false,
-    bloques: { principal: ['p', 'd', 'f', 'm', 'x', 'cf', 'tp', 'pl', 'sp', 'r', 'k', 'kt', 'js', 'on', 'h', 'cd', 'cc', 'cs', 'ce', 'pc', 'ct', 'cr', 't'], ar: ['ar'], color: ['pe', 'pm'] },
+    bloques: { principal: ['p', 'd', 'f', 'm', 'x', 'cf', 'tp', 'pl', 'sp', 'r', 'k', 'kt', 'js', 'on', 'h', 'v', 'cd', 'cc', 'cs', 'ce', 'pc', 'ct', 'cr', 't'], ar: ['ar'], color: ['pe', 'pm'] },
     depende: { pm12_pl_y_pe_siguen_pasando: ['principal', 'color'] },
   };
   return soloCfg.v;

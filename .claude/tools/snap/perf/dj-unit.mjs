@@ -21,7 +21,7 @@ const { antesDeBajar, cargarPista, MAX_SEG, MEMORIA_AVISO_B, TASA_PEOR_CASO } = 
 const { clasificarRespuesta, crearBajarSonoraRev, aPistaDj, aPistasDj, crearAlmacenSonoraRev, claveReal, crearProveedorSonoraRev, CLAVES_GUARDADAS, PREFIJO_CLAVES, crearAlmacenLocal } = await desde('music-client/src/dj/proveedorSonoraRev.js');
 const { validarProveedor, almacenSeguro, llamarGancho } = await desde('music-client/src/djrev/proveedor.js');
 const { crearMotor, TASA_DJ, TAU, Q_FILTRO, GUARDA_CUE, MEZCLA_INICIAL } = await desde('music-client/src/djrev/motor/motor.js');
-const { interpretar, crearCombinador, crearDeduplicador, valorParaMotor, aplicar, crearColector, crearConexionMidi, MAPA_DDJ400, controlesActivos, PERILLAS_MIDI } = await desde('music-client/src/djrev/motor/midi.js');
+const { interpretar, crearCombinador, crearDeduplicador, valorParaMotor, aplicar, crearColector, crearConexionMidi, MAPA_DDJ400, controlesActivos, PERILLAS_MIDI, SENTIDO_TEMPO } = await desde('music-client/src/djrev/motor/midi.js');
 // DJ-V2 1a T5: el texto accesible con la marca «sin sincronizar» (y textoPerilla, con otro nombre: el bloque de perilla.js
 // de más abajo tiene el suyo).
 const { textoPerilla: textoPerillaT5, textoAccesible, TEXTO_SIN_SYNC } = await desde('music-client/src/djrev/perilla.js');
@@ -1528,6 +1528,8 @@ const motorFalso = (log = []) => ({
   fijarVolumen: (lado, v) => { log.push(['fijarVolumen', lado, v]); return true; },
   fijarCrossfader: (v) => { log.push(['fijarCrossfader', v]); return true; },
   fijarFiltro: (v) => { log.push(['fijarFiltro', v]); return true; },
+  fijarTempo: (lado, v) => { log.push(['fijarTempo', lado, v]); return true; },
+  tempo: () => ({ pos: 0.5, rango: 10, tasa: 1 }),
   fijarTrim: (lado, v) => { log.push(['fijarTrim', lado, v]); return true; },
   fijarEq: (lado, banda, v) => { log.push(['fijarEq', lado, banda, v]); return true; },
   fijarFiltroCanal: (lado, v) => { log.push(['fijarFiltroCanal', lado, v]); return true; },
@@ -1542,13 +1544,13 @@ const motorFalso = (log = []) => ({
   // CFX 17 y 18 en el canal 7); los 13 verificados (2026-12-16: Oscar probó Trim y EQ con la DDJ-400 real); invertir false en
   // todos; congelado. controlesActivos: sin diag los verificados (hoy los 13), con diag todos; con un mapa que tiene uno sin
   // verificar, ése sólo con diag.
-  const CLAVES = ['1:19', '2:19', '7:31', '1:4', '1:7', '1:11', '1:15', '2:4', '2:7', '2:11', '2:15', '7:23', '7:24'];
+  const CLAVES = ['1:19', '2:19', '7:31', '1:4', '1:7', '1:11', '1:15', '2:4', '2:7', '2:11', '2:15', '7:23', '7:24', '1:0', '2:0'];
   const VERIF = CLAVES;
   const mapaUno = { x: { funcion: 'trim', lado: 'A', verificado: false, invertir: false }, y: { funcion: 'trim', lado: 'B', verificado: true, invertir: false } };
   const ent = Object.entries(MAPA_DDJ400);
   const congelado = Object.isFrozen(MAPA_DDJ400) && ent.every(([, c]) => Object.isFrozen(c));
   ok('midi_mapa_ddj400_datos_verificado_e_invertir', JSON.stringify(Object.keys(MAPA_DDJ400).sort()) === JSON.stringify([...CLAVES].sort()) && congelado
-    && ent.every(([k, c]) => c.verificado === VERIF.includes(k) && c.invertir === false)
+    && ent.every(([k, c]) => c.verificado === VERIF.includes(k) && c.invertir === (c.funcion === 'tempo' && SENTIDO_TEMPO < 0))
     && JSON.stringify(Object.keys(controlesActivos(false)).sort()) === JSON.stringify([...VERIF].sort())
     && JSON.stringify(Object.keys(controlesActivos(true)).sort()) === JSON.stringify([...CLAVES].sort())
     && JSON.stringify(Object.keys(controlesActivos(false, mapaUno))) === '["y"]' && JSON.stringify(Object.keys(controlesActivos(true, mapaUno))) === '["x","y"]'
@@ -1560,7 +1562,7 @@ const motorFalso = (log = []) => ({
   ok('midi_mapa_ddj400_al_setter_correcto', JSON.stringify(mf.log) === JSON.stringify([['fijarVolumen', 'A', 0.25], ['fijarVolumen', 'B', 0.25], ['fijarCrossfader', 0.25],
     ['fijarTrim', 'A', 0.25], ['fijarEq', 'A', 'agudos', 0.25], ['fijarEq', 'A', 'medios', 0.25], ['fijarEq', 'A', 'graves', 0.25],
     ['fijarTrim', 'B', 0.25], ['fijarEq', 'B', 'agudos', 0.25], ['fijarEq', 'B', 'medios', 0.25], ['fijarEq', 'B', 'graves', 0.25],
-    ['fijarFiltroCanal', 'A', 0.25], ['fijarFiltroCanal', 'B', 0.25]]) && sinMapa === false && !mf.log.some((x) => x[0] === 'fijarFiltro'), { log: mf.log });
+    ['fijarFiltroCanal', 'A', 0.25], ['fijarFiltroCanal', 'B', 0.25], ['fijarTempo', 'A', SENTIDO_TEMPO < 0 ? 0.75 : 0.25], ['fijarTempo', 'B', SENTIDO_TEMPO < 0 ? 0.75 : 0.25]]) && sinMapa === false && !mf.log.some((x) => x[0] === 'fijarFiltro'), { log: mf.log });
   // invertir: el setter recibe 1 − pos (y nada más cambia).
   const mi = motorFalso();
   aplicar(mi, { ...MAPA_DDJ400['1:4'], invertir: true }, 0.25); aplicar(mi, { ...MAPA_DDJ400['7:24'], invertir: true }, 1); aplicar(mi, MAPA_DDJ400['1:4'], 0.25);
@@ -3204,7 +3206,7 @@ const motorFalso = (log = []) => ({
     ok('midi_nota_mapa_datos_aparte_verificadas', Object.isFrozen(MAPA_NOTAS) && ent.every(([, c]) => Object.isFrozen(c)) && ent.length === 6
       && ent.every(([k, c]) => esperado[k]?.[0] === c.funcion && esperado[k]?.[1] === c.lado && c.verificado === true)
       && claveNota(1, 11) === '1:n11' && cruces.length === 0 && Object.keys(controlesActivos(false, MAPA_NOTAS)).length === 6
-      && Object.keys(MAPA_DDJ400).length === 13, { mapa: MAPA_NOTAS, cruces });
+      && Object.keys(MAPA_DDJ400).length === 15, { mapa: MAPA_NOTAS, cruces });
   }
   {
     const a = await armar();
@@ -3541,7 +3543,7 @@ const motorFalso = (log = []) => ({
     p.setTargetAtTime = (v, t, tau) => { p.ev.push({ v, t, tau }); p.ev.sort((a, b) => a.t - b.t); };
     p.integrar = (desde0, t1, t2) => {
       const h = 2e-5;
-      let v = 1, avance = 0;
+      let v = p.value ?? 1, avance = 0;
       for (let t = desde0; t < t2 - h / 2; t += h) {
         const e = p.ev.filter((x) => x.t <= t + h / 2).at(-1);
         const antes = v;
@@ -3730,9 +3732,64 @@ const motorFalso = (log = []) => ({
       ok('midi_pads_por_lado_y_con_shift_borran', visto.join() === 'A0,A7,B3,A2-,B5-' && otros.length === 0, { visto, otros });
     }
   }
+  // DJ-TREN-2, bloque 3: el tempo. La cuenta (tempo.js), la posicion a cualquier velocidad y los audifonos en fase con ella.
+  {
+    const { tasaTempo, textoTempo, siguienteRango, RANGOS_TEMPO } = await desde('music-client/src/djrev/motor/tempo.js');
+    const extremos = RANGOS_TEMPO.map((r) => [tasaTempo(0, r), tasaTempo(1, r)]), centro = [0.5, 0.4951, 0.5049, 8192 / 16383].map((x) => tasaTempo(x, 16));
+    const sube = Array.from({ length: 101 }, (_, i) => tasaTempo(i / 100, 10));
+    ok('tempo_rangos_centro_exacto_y_mas_es_mas_rapido', JSON.stringify(extremos) === JSON.stringify([[0.94, 1.06], [0.9, 1.1], [0.84, 1.16]]) && centro.every((x) => x === 1) && sube.every((x, i) => i === 0 || x >= sube[i - 1])
+      && RANGOS_TEMPO.map(siguienteRango).join() === '10,16,6' && [1, 1.0213, 0.84, 1.00001].map(textoTempo).join('|') === '0,0 %|+2,1 %|\u221216,0 %|0,0 %', { extremos, centro });
+  }
+  {
+    const r = await conMotor(async (m, dk, c) => {
+      const mal = [m.fijarTempo('C', 1), m.fijarTempo('A', NaN), m.fijarRangoTempo('A', 8), m.tempo('A').tasa === 1];
+      m.fijarTempo('A', 1); const enPausa = c.fuentes.length;
+      dk.play(); const f = c.fuentes[0], inicial = f.playbackRate.value; c.currentTime = 15;
+      const pos10 = dk.posicion(), log = [];
+      const sim = (t) => f.playbackRate.integrar(5, 5, t).avance;
+      const en = (t) => { c.currentTime = t; log.push({ t, pos: dk.posicion(), sim: sim(t) }); };
+      m.fijarTempo('A', 0); en(15.03); en(15.2); m.fijarTempo('A', 0.8); en(15.203); m.fijarTempo('A', 0.9); en(15.3); dk.empujar(0.1); en(15.35); en(15.9);
+      const vuelve = f.playbackRate.integrar(5, 5, 15.9).tasa, tempo = m.tempo('A');
+      m.fijarRangoTempo('A', 16); en(16.5); const tasa16 = m.tempo('A').tasa;
+      dk.empujar(0.1); c.currentTime = 16.56; m.fijarTempo('A', 0.6); en(16.61); const suma = f.playbackRate.integrar(5, 5, 16.61).tasa - m.tempo('A').tasa; en(17);
+      m.fijarTempo('A', 0.9);
+      dk.seek(20); const f2 = c.fuentes.at(-1); c.currentTime = 18; const trasSeek = dk.posicion();
+      dk.cargarBuffer({ duration: 100, length: 4410000, numberOfChannels: 2, sampleRate: 44100 });
+      return { suma, mal, enPausa, inicial, pos10, log, vuelve, tempo, tasa16, nace: f2.playbackRate.value, trasSeek, otra: m.tempo('A').tasa, b: m.tempo('B').tasa };
+    });
+    ok('tempo_la_posicion_es_exacta_a_cualquier_velocidad', !r.lanzo && r.mal.join() === 'false,false,false,true' && r.enPausa === 0 && r.inicial === 1.1 && casi(r.pos10, 11, 1e-9)
+      && r.log.every((x) => casi(x.pos, x.sim, 1.2e-3)) && [1, 3, 5, 6].every((i) => casi(r.log[i].pos, r.log[i].sim, 1e-4)) && casi(r.vuelve, r.tempo.tasa, 1e-6) && casi(r.suma, 0.1, 5e-3) && r.nace === r.tasa16 && casi(r.trasSeek, 20 + r.tasa16, 3e-5)
+      && r.otra === r.tasa16 && r.b === 1, r);
+  }
+  {
+    // Los audifonos: nacen a la velocidad del deck, reciben la misma rampa (tambien un empujon encima) y una fuente creada a mitad
+    // del cambio, con desfase, queda donde el master va a quedar. Se mide la posicion REAL de cada fuente integrando su tasa.
+    const r = await conMotor(async (m, dk, c) => {
+      await m.fijarSalidaCue('salida-1', 'Audifonos', { abrir: true }); m.fijarCue('A', true); m.fijarTempo('A', 0.9);
+      const cc = ACJog.lista[1], K = 45, ir = (t) => { c.currentTime = t; cc.currentTime = t + K; };
+      const real = (f, hasta) => f.inicio.offset + f.playbackRate.integrar(f.inicio.cuando, f.inicio.cuando, hasta).avance;
+      const dif = () => { const f = cc.fuentes.at(-1); return real(f, cc.currentTime) - dk.posicion(); };
+      const out = [];
+      dk.play(); ir(8); out.push(dif());
+      m.fijarTempo('A', 0.1); ir(8.4); out.push(dif());
+      dk.empujar(-0.08); ir(9); out.push(dif());
+      m.fijarTempo('A', 0.7); ir(9.003); m.fijarDesfaseCue(100); ir(9.6); const t1 = m.tempo('A').tasa; out.push(dif() + 0.1 * t1);
+      m.fijarDesfaseCue(250); ir(10); m.fijarTempo('A', 0); ir(10.8); out.push(dif() + 0.25 * m.tempo('A').tasa); m.fijarDesfaseCue(100); m.fijarTempo('A', 0.7); ir(11.2);
+      await new Promise((r2) => setTimeout(r2, 460)); ir(12); out.push(dif() + 0.1 * t1);
+      return { out, fuentes: cc.fuentes.length, tasa: cc.fuentes.at(-1).playbackRate.value, t1 };
+    });
+    // Hasta el relevo, cada contexto alinea su rampa a su rejilla: a lo sumo un bloque (2,9 ms) por el cambio de velocidad.
+    ok('tempo_los_audifonos_van_a_la_misma_velocidad_y_en_fase', !r.lanzo && casi(r.out[0], 0, 5e-5) && r.out.slice(1, 5).every((x) => Math.abs(x) < 6e-4) && casi(r.out[5], 0, 5e-5) && r.tasa === r.t1, r);
+  }
+  {
+    const a = await conMidi();
+    const s = SENTIDO_TEMPO > 0 ? (x) => x : (x) => 1 - x;
+    a.enviar(0xb0, 0, 127); a.enviar(0xb0, 0x20, 127); a.enviar(0xb1, 0, 64); a.enviar(0xb1, 0x20, 0); a.enviar(0xb2, 0, 9);
+    ok('midi_tempo_de_14_bits_por_lado', Math.abs(SENTIDO_TEMPO) === 1 && JSON.stringify(a.log) === JSON.stringify([['fijarTempo', 'A', s(1)], ['fijarTempo', 'B', s(64 / 127)], ['fijarTempo', 'B', s(8192 / 16383)]]) && a.giros.length === 0, { log: a.log });
+  }
   {
     const { readFileSync } = await import('node:fs');
-    const malos = ['jog.js', 'motor/empuje.js', 'hotcues.js'].filter((f) => /\b(import|document|window|performance|Date|setTimeout|Math\.random)\b/.test(readFileSync(join(ROOT, 'music-client/src/djrev', f), 'utf8').split('\n').map((l) => l.replace(/\/\/.*$/, '')).join('\n')));
+    const malos = ['jog.js', 'motor/empuje.js', 'motor/tempo.js', 'hotcues.js'].filter((f) => /\b(import|document|window|performance|Date|setTimeout|Math\.random)\b/.test(readFileSync(join(ROOT, 'music-client/src/djrev', f), 'utf8').split('\n').map((l) => l.replace(/\/\/.*$/, '')).join('\n')));
     ok('jog_y_empuje_puros', malos.length === 0, { malos });
   }
 }

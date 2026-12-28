@@ -75,19 +75,18 @@ export function offsetRelojes({ salidaMaster, salidaCue, tiempoMaster, tiempoCue
 // la posición 0 de la pista mientras suena (cero = currentTime − desde, justo después de start(0, desde)),
 // así que la posición en el instante T del master es T − cero. `cuandoCue` es el instante, en el reloj
 // DEL CUE, en que se quiere arrancar la fuente (currentTime del cue + una guarda: lo elige el motor).
-//   pos    = cuandoCue + K − cero    (la posición del deck en ese instante)
-//   offset = pos − d                 (d = desfaseMs/1000; d > 0 = los audífonos suenan más tarde, así
+//   pos    = (cuandoCue + K − cero) · tasa    (la posición del deck en ese instante; tasa = su velocidad, 1 + el tempo)
+//   offset = pos − d · tasa                 (d = desfaseMs/1000; d > 0 = los audífonos suenan más tarde, así
 //                                     que se reproduce una parte ANTERIOR de la pista)
 //   · offset < 0 (el deck todavía no llegó a esa parte): la fuente arranca más tarde, en
-//     cuando = cuandoCue − offset, desde 0.
+//     cuando = cuandoCue − offset / tasa, desde 0.
 //   · offset ≥ duracion (ya pasó el final), o algún dato no es un número finito → { crear: false }.
 // → { crear: false } · { crear: true, cuando, offset } (cuando en el reloj del cue; offset en s de pista).
-export function planCue({ cero, K, desfaseMs, cuandoCue, duracion } = {}) {
-  if (![cero, K, desfaseMs, cuandoCue, duracion].every(finito)) return { crear: false };
-  const pos = cuandoCue + K - cero;
-  let offset = pos - desfaseMs / 1000;
+export function planCue({ cero, K, desfaseMs, cuandoCue, duracion, tasa = 1 } = {}) {
+  if (![cero, K, desfaseMs, cuandoCue, duracion, tasa].every(finito) || !(tasa > 0)) return { crear: false };
+  let offset = (cuandoCue + K - cero - desfaseMs / 1000) * tasa;
   let cuando = cuandoCue;
-  if (offset < 0) { cuando = cuandoCue - offset; offset = 0; }
+  if (offset < 0) { cuando = cuandoCue - offset / tasa; offset = 0; }
   if (offset >= duracion) return { crear: false };
   return { crear: true, cuando, offset };
 }

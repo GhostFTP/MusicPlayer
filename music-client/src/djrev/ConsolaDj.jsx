@@ -14,6 +14,8 @@ import { RPM_PLATO, anguloPlato, offsetAnillo, debeEscribirAnillo } from './plat
 import { crearJog, difGrados } from './jog.js';
 import { crearPads, tocarPad } from './hotcues.js';
 import PadsDj from './PadsDj.jsx';
+import TempoDj, { pintarTempo } from './TempoDj.jsx';
+import { siguienteRango, TEMPO_INICIAL } from './motor/tempo.js';
 import { calcularPicos, dibujarOnda, SEGUNDOS_VISTA } from './onda.js';
 import { CLAVE_COLORES, leerColores, elegirColor, serializarColores, fondoLetra, PALETA, PREDETERMINADO, nombreMuestra } from './colores.js';
 
@@ -158,7 +160,7 @@ function ConsolaDj({ diag, proveedor }) {
     });
     const conexion = crearConexionMidi({
       motor: m, diag, alCambiar: () => setMidi(conexion.estado()), silencio: enSilencio,
-      alPerilla: (lado, tipo) => perillasRef.current.get(`${lado}:${tipo}`)?.(m.mezcla().canal[lado][CANAL_TIRA[tipo]], conexion.sinSincronizar(lado, tipo)),
+      alPerilla: (lado, tipo) => (tipo === 'tempo' ? pintarTempo(vistasRef.current[lado], m.tempo(lado)) : perillasRef.current.get(`${lado}:${tipo}`)?.(m.mezcla().canal[lado][CANAL_TIRA[tipo]], conexion.sinSincronizar(lado, tipo))),
       // Sub-paso 4: los transportes LOCALES de este efecto (no el ref): con StrictMode cada conexion usa los suyos.
       alTransporte: (lado, accion) => { if (accionMidi(transportes[lado], accion)) setVersion((v) => v + 1); },
       alJog: (lado, grados, t) => { enSilencio(() => jogs[lado].girar(grados, t)); },
@@ -263,6 +265,12 @@ function ConsolaDj({ diag, proveedor }) {
     }, () => { /* sin onda: el deck funciona igual */ });
   }, [ponerUi]);
 
+  // DJ-TREN-2, bloque 3: el tempo. El fader va en silencio y pinta sus nodos (0 renders); el rango si repinta (cambia su boton).
+  const moverTempo = useCallback((lado, v) => {
+    const m = motorRef.current;
+    if (m && enSilencio(() => m.fijarTempo(lado, v))) pintarTempo(vistasRef.current[lado], m.tempo(lado));
+  }, [enSilencio]);
+  const cambiarRango = useCallback((lado) => { const m = motorRef.current; if (m?.fijarRangoTempo(lado, siguienteRango(m.tempo(lado).rango))) refrescar(); }, [refrescar]);
   const cancelarAviso = useCallback((lado) => ponerUi(lado, { aviso: null, confirmar: null }), [ponerUi]);
   // 3a-2: PLAY pasa por el transporte (R6/R7): con CUE apretado deja sonando al soltar (D6); si no, play o pausa como antes.
   const tocarPlay = useCallback((lado) => { transportesRef.current[lado]?.t.play(); }, []);
@@ -309,14 +317,17 @@ function ConsolaDj({ diag, proveedor }) {
         if (o.g && o.cssAncho > 0) {
           const k = Math.min(2, window.devicePixelRatio || 1);
           const ancho = Math.round(o.cssAncho * k), alto = Math.round(o.cssAlto * k), color = coloresRef.current[lado];
-          const px = o.picos ? Math.round((pos * ancho * 4) / SEGUNDOS_VISTA) / 4 : 0;   // al cuarto de pixel
+          // Con tempo entran mas o menos segundos de pista: la onda pasa a la velocidad de siempre y los golpes quedan a la distancia
+          // que se oye (dos pistas a la misma velocidad se ven parejas).
+          const seg = SEGUNDOS_VISTA * m.tempo(lado).tasa;
+          const px = o.picos ? Math.round((pos * ancho * 4) / seg) / 4 : 0;   // al cuarto de pixel
           const h = o.hecho;
-          if (!h || h.px !== px || h.picos !== o.picos || h.color !== color || h.ancho !== ancho || h.alto !== alto) {
+          if (!h || h.px !== px || h.seg !== seg || h.picos !== o.picos || h.color !== color || h.ancho !== ancho || h.alto !== alto) {
             // El tamaño se aplica pegado al dibujo: asignarlo borra el canvas, y al redimensionar se vería vacío.
             if (o.canvas.width !== ancho) o.canvas.width = ancho;
             if (o.canvas.height !== alto) o.canvas.height = alto;
-            dibujarOnda(o.g, { picos: o.picos, pos: (px * SEGUNDOS_VISTA) / ancho, ancho, alto, color });
-            o.hecho = { px, picos: o.picos, color, ancho, alto };
+            dibujarOnda(o.g, { picos: o.picos, pos: (px * seg) / ancho, ancho, alto, color, segundos: seg });
+            o.hecho = { px, seg, picos: o.picos, color, ancho, alto };
           }
         }
       }
@@ -356,7 +367,8 @@ function ConsolaDj({ diag, proveedor }) {
       cueActivo={!!cue?.activo[lado]} Insignia={Insignia} color={colores[lado]} diag={diag}
       colores={colores} onElegirColor={elegirColorDeck} menuAbierto={menuColor === lado} onMenuColor={setMenuColor}
       transporte={transportesRef.current[lado]} onPlay={tocarPlay} onGirar={girarPlato} refrescar={refrescar}
-      puntos={padsRef.current.de(motor?.decks[lado].estado().meta?.pista?.clave)} onPad={tocarPadDe} />
+      puntos={padsRef.current.de(motor?.decks[lado].estado().meta?.pista?.clave)} onPad={tocarPadDe}
+      tempo={motor?.tempo(lado) ?? null} onTempo={moverTempo} onRango={cambiarRango} />
   );
   return (
     <>
@@ -571,7 +583,7 @@ function SelectorColor({ lado, colores, refLetra, punteroEnLetra, onElegir, onCe
   );
 }
 
-function Deck({ lado, deck, estado, ui, vistas, onCargar, onCancelar, cueActivo, Insignia, transporte, onPlay, onGirar, refrescar, color, diag, puntos, onPad,
+function Deck({ lado, deck, estado, ui, vistas, onCargar, onCancelar, cueActivo, Insignia, transporte, onPlay, onGirar, refrescar, color, diag, puntos, onPad, tempo, onTempo, onRango,
   colores, onElegirColor, menuAbierto, onMenuColor }) {
   const cargado = !!estado?.cargado;
   // 3a-3c-3: la letra abre y cierra el menu de colores de este deck. punteroEnLetra: un pointerdown en la letra con el
@@ -589,9 +601,11 @@ function Deck({ lado, deck, estado, ui, vistas, onCargar, onCancelar, cueActivo,
 
   // Refs por callback: el rAF de la consola escribe en estos nodos. `dur`: la duración que usa el anillo del plato.
   const vista = (vistas[lado] ??= { tiempo: null, rango: null, arrastrando: false, ultimo: null, ultimoTxt: null,
-    plato: null, marca: null, anillo: null, ultimoAng: null, ultimoOff: null, dur: 0 });
+    plato: null, marca: null, anillo: null, ultimoAng: null, ultimoOff: null, dur: 0, tempo: null, tempoTxt: null });
   vista.dur = duracion;
   const refTiempo = useCallback((el) => { vista.tiempo = el; vista.ultimoTxt = null; }, [vista]);
+  const refTempoTxt = useCallback((el) => { vista.tempoTxt = el; }, [vista]);
+  useLayoutEffect(() => { pintarTempo(vista, tempo); });
   const refRango = useCallback((el) => { vista.rango = el; vista.ultimo = null; }, [vista]);
 
   // Barra de posición: arrastrando con el puntero sólo se mueve el número; el seek va al soltar (si
@@ -622,6 +636,7 @@ function Deck({ lado, deck, estado, ui, vistas, onCargar, onCancelar, cueActivo,
   const dataEstado = ui.cargando ? 'cargando' : !cargado ? 'vacio' : sonando ? 'sonando' : 'pausa';
   // DJ-V2 rebanada 1, 3a-1: el botón de audífonos (antes «Cue», acá) vive bajo la tira de su canal en la Mezcla (CanalDj).
   // data-cue se queda en el deck: dice si el lado está en los audífonos.
+  const fader = <TempoDj lado={lado} vista={vista} rango={(tempo ?? TEMPO_INICIAL).rango} onTempo={onTempo} onRango={onRango} />;
 
   return (
     <section className={`dj-deck dj-deck--${lado.toLowerCase()}`} data-lado={lado} data-estado={dataEstado} data-cue={cueActivo ? '1' : '0'} aria-label={`Deck ${lado}`}
@@ -655,12 +670,18 @@ function Deck({ lado, deck, estado, ui, vistas, onCargar, onCancelar, cueActivo,
       </div>
 
       {/* 3a-3 (D21): los tiempos, los MISMOS elementos de siempre, al centro del plato; la barra de posición sigue abajo. */}
-      <PlatoDj lado={lado} vista={vista} color={color} cargado={cargado} onGirar={onGirar}>
-        <div className="dj-deck-tiempos">
-          <span className="dj-deck-transcurrido" ref={refTiempo}>0:00</span>
-          <span className="dj-deck-duracion">{mmss(duracion)}</span>
-        </div>
-      </PlatoDj>
+      {/* DJ-TREN-2: el fader de tempo, del lado de afuera: a la izquierda en A y a la derecha en B (tambien en el orden del DOM). */}
+      <div className="dj-plato-fila">
+        {lado === 'A' && fader}
+        <PlatoDj lado={lado} vista={vista} color={color} cargado={cargado} onGirar={onGirar}>
+          <div className="dj-deck-tiempos">
+            <span className="dj-deck-transcurrido" ref={refTiempo}>0:00</span>
+            <span className="dj-deck-duracion">{mmss(duracion)}</span>
+            <span className="dj-deck-tempo" style={{ color }} ref={refTempoTxt}>0,0 %</span>
+          </div>
+        </PlatoDj>
+        {lado === 'B' && fader}
+      </div>
       <input
         type="range" className="dj-deck-seek" ref={refRango}
         min="0" max={cargado ? duracion : 0} step="any" defaultValue="0"

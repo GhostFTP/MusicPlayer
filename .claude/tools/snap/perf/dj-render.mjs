@@ -48,10 +48,42 @@ const paquete = await esbuild.build({
   entryPoints: [join(ROOT, 'music-client', 'src', 'djrev', 'motor', 'cadena.js')], bundle: true, write: false, format: 'iife', globalName: 'DjCadena', logLevel: 'silent',
 });
 
+// DJ-TREN-2, bloque 3: el tempo. (1) La posicion REAL de una fuente a la que se le cambia la velocidad con programarEmpuje, contra la
+// cuenta de enEmpuje: la pista es una rampa, asi que la salida ES la posicion. (2) Cuanto agudo se pierde con tempo: el
+// navegador interpola entre muestras en cuanto la velocidad no es 1. Se fija lo medido (igual con 2 % que con 16 %).
+async function medirTempo(p) {
+  const emp = await esbuild.build({ entryPoints: [join(ROOT, 'music-client', 'src', 'djrev', 'motor', 'empuje.js')], bundle: true, write: false, format: 'iife', globalName: 'DjEmpuje', logLevel: 'silent' });
+  await p.addScriptTag({ content: emp.outputFiles[0].text });
+  return p.evaluate(async () => {
+    const { programarEmpuje, enEmpuje } = window.DjEmpuje, TAU = 0.01, fs = 44100, N = fs * 4;
+    const render = async (datos, n, prep) => {
+      const c = new OfflineAudioContext(1, n, fs), f = c.createBufferSource(), b = c.createBuffer(1, N, fs);
+      b.copyToChannel(datos, 0); f.buffer = b; f.connect(c.destination); prep(f);
+      return (await c.startRendering()).getChannelData(0);
+    };
+    const rampa = Float32Array.from({ length: N }, (_, i) => i / N), pos = {}, agudos = {};
+    for (const [r0, base, desde] of [[1, 1.02, 0.7777], [1, 1.1, 0.3013], [1, 1.16, 0.41], [1, 0.84, 0.5], [1.1, 0.9, 0.6]]) {
+      let e;
+      const o = await render(rampa, fs * 3, (f) => { f.playbackRate.value = r0; f.start(0, 0); e = { ...programarEmpuje(f.playbackRate, desde, base, TAU, fs, base, 0), r0, v: base, base }; e.p0 = e.t0 * r0; });
+      pos[`${r0}-${base}`] = [e.t0 + 0.02, 1.5, 2.5].map((t) => { const i = Math.round(t * fs); return Math.round((o[i] * N - enEmpuje(e, i / fs, TAU).pos * fs) * 100) / 100; });
+    }
+    for (const r of [1, 1.02, 1.06, 1.1, 1.16, 0.9]) {
+      agudos[r] = {};
+      for (const f0 of [1000, 5000, 10000, 16000]) {
+        const o = await render(Float32Array.from({ length: N }, (_, i) => 0.5 * Math.sin((2 * Math.PI * f0 * i) / fs)), fs, (f) => { f.playbackRate.value = r; f.start(0, 0); });
+        const w = (2 * Math.PI * f0 * r) / fs; let re = 0, im = 0, tot = 0;
+        for (let i = 4410; i < fs - 4410; i++) { const h = 0.5 - 0.5 * Math.cos((2 * Math.PI * (i - 4410)) / (fs - 8820)); re += o[i] * Math.cos(w * i) * h; im += o[i] * Math.sin(w * i) * h; tot += h; }
+        agudos[r][f0] = Math.round(20 * Math.log10((4 * Math.hypot(re, im)) / tot) * 100) / 100;
+      }
+    }
+    return { pos, agudos };
+  });
+}
 const b = await chromium.launch();
-let res = null;
+let res = null, tempo = null;
 try {
   const p = await b.newPage();
+  tempo = await medirTempo(p);
   await p.addScriptTag({ content: paquete.outputFiles[0].text });
   res = await p.evaluate(async ({ TASAS, CRUCE }) => {
     const { armarCanal, objetivosCanal, CANAL_INICIAL, Q_CFX } = window.DjCadena;
@@ -201,6 +233,13 @@ if (res) {
   ok('render_cruzado_retardo_de_grupo_60_100', difRet.every((d) => d <= 20e-6) && TASAS.every((fs) => x.retardo[fs].centro[60] > 1e-3 && x.retardo[fs].centro[60] < 3e-3),
     { difUs: difRet.map(us), retardoUs: Object.fromEntries(TASAS.map((fs) => [fs, Object.fromEntries(['centro', 'eq'].map((n) => [n, { 60: us(x.retardo[fs][n][60]), 100: us(x.retardo[fs][n][100]) }]))])) });
   ok('render_cruzado_misma_tasa_identico_hasta_la_suma', x.mismaTasa <= 1e-6, { maxDif: x.mismaTasa, lpIzq: red(x.lpIzq) });
+}
+
+if (tempo) {
+  ok('tempo_la_posicion_real_es_la_de_la_cuenta', Object.values(tempo.pos).every((xs) => xs.every((x) => Math.abs(x) <= 1)), { difMuestras: tempo.pos });
+  const { 1: normal, ...otras } = tempo.agudos;
+  ok('tempo_a_velocidad_1_no_pierde_agudos', Object.values(normal).every((x) => Math.abs(x) <= 0.01), { normal });
+  ok('tempo_agudos_perdidos_no_pasan_de_lo_medido', Object.values(otras).every((x) => x[5000] > -0.5 && x[10000] > -1.7 && x[16000] > -4.3), { otras });
 }
 
 const fails = Object.entries(R).filter(([, v]) => (typeof v === 'object' ? !v.ok : !v));

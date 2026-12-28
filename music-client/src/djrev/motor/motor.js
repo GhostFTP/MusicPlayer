@@ -85,7 +85,8 @@
 
 import { potenciaIgual, gananciaVolumen } from './mezcla.js';
 import { armarCanal, objetivosCanal, Q_CFX, BANDAS, CANAL_INICIAL } from './cadena.js';
-import { enEmpuje, finEmpuje, programarEmpuje, GUARDA_EMPUJE } from './empuje.js';
+import { tasaTempo, RANGOS_TEMPO, TEMPO_INICIAL } from './tempo.js';
+import { bloquesRestantes, enEmpuje, finEmpuje, programarEmpuje, GUARDA_EMPUJE } from './empuje.js';
 import { VOLUMEN_CUE_INICIAL, volumenCue, recortarDesfase, offsetRelojes, planCue, textoAviso, validarCanales } from './cue.js';
 
 // TASA DEL CONTEXTO DEL MODO DJ: 44 100 Hz, no la nativa de la salida. decodeAudioData remuestrea a la
@@ -122,8 +123,8 @@ const recortar = (x, min, max) => (x < min ? min : x > max ? max : x);
 const finito = (v) => typeof v === 'number' && Number.isFinite(v);
 
 // `alFuente(evento)`: el cue se entera cuando el deck arranca una fuente ('arranco': play, seek sonando)
-// y cuando la suelta o termina ('solto': pausa, seek, cargar, descargar, fin), o con un empujón ('empuje', con la
-// velocidad pedida) y su relevo ('relevo'). No cambia nada del master.
+// y cuando la suelta o termina ('solto': pausa, seek, cargar, descargar, fin), o con un empujón o un cambio de tempo
+// ('empuje', con { v, base, bloques } de programarEmpuje) y su relevo ('relevo'). No cambia nada del master.
 function crearDeck(avisar, alFuente = () => {}) {
   const avisarCue = (evento, dato) => { try { alFuente(evento, dato); } catch { /* el cue nunca frena al master */ } };
   let ctx = null;
@@ -133,17 +134,18 @@ function crearDeck(avisar, alFuente = () => {}) {
   let fuente = null;
   let sonando = false;
   let parado = 0;    // posición mientras NO suena (s)
-  let cero = 0;      // context.currentTime que corresponde a la posición 0 mientras suena
-  let emp = null;    // el empujón en curso ({ t0, dur, p0, r0, v } de empuje.js) o null
+  let cero = 0;      // context.currentTime que corresponde a la posición 0 mientras suena (a la velocidad `tasa`)
+  let tasa = 1;      // la velocidad del deck: 1 + el tempo (DJ-TREN-2). Es del deck, no de la pista: cargar otra la conserva
+  let emp = null;    // el empujón o el cambio de tempo en curso ({ t0, dur, p0, r0, v, base } de empuje.js) o null
   let inicio = 0;    // el instante en que arranca la fuente (0 = ya)
   let vieja = null;  // la fuente relevada, hasta que se para
   let relevo = 0;    // el temporizador del relevo
 
   // La posición sin recortar en el instante t, mientras suena. Un empujón que ya terminó se pasa a `cero` y se olvida.
   function posicionEn(t) {
-    if (!emp) return t - cero;
+    if (!emp) return (t - cero) * tasa;
     const { pos } = enEmpuje(emp, t, TAU);
-    if (t >= finEmpuje(emp, TAU)) { cero = t - pos; emp = null; }
+    if (t >= finEmpuje(emp, TAU)) { cero = t - pos / tasa; emp = null; }
     return pos;
   }
 
@@ -163,6 +165,7 @@ function crearDeck(avisar, alFuente = () => {}) {
   function nuevaFuente() {
     const f = ctx.createBufferSource();
     f.buffer = buffer;
+    if (tasa !== 1) f.playbackRate.value = tasa;   // el valor INICIAL de un nodo que todavía no suena; después, sólo rampas
     f.connect(entrada);
     // Llega al final: queda parado AL FINAL (play de nuevo arranca desde 0, ver play()).
     f.onended = () => {
@@ -184,7 +187,7 @@ function crearDeck(avisar, alFuente = () => {}) {
     f.start(0, desde);
     fuente = f;
     inicio = 0;
-    cero = ctx.currentTime - desde;
+    cero = ctx.currentTime - desde / tasa;
     sonando = true;
     avisarCue('arranco');
   }
@@ -205,9 +208,23 @@ function crearDeck(avisar, alFuente = () => {}) {
     vieja = v;
     fuente = f;
     inicio = t;
-    cero = t - desde;
+    cero = t - desde / tasa;
     emp = null;
     avisarCue('relevo');
+  }
+
+  // Lleva la velocidad a la base con una rampa, pasando antes por `v` durante `bloques` (el empujón; 0 = directo, el tempo). La
+  // tasa de antes se lee acá, con la base vieja. Después, el relevo. false = contexto cerrándose.
+  function cambiarVelocidad(v, base, bloques) {
+    let r;
+    try { r = programarEmpuje(fuente.playbackRate, Math.max(ctx.currentTime + GUARDA_EMPUJE, inicio), v, TAU, ctx.sampleRate, base, bloques); } catch { return false; }
+    const antes = emp ? enEmpuje(emp, r.t0, TAU) : { pos: (r.t0 - cero) * tasa, tasa };
+    emp = { ...r, p0: antes.pos, r0: antes.tasa, v, base };
+    tasa = base;
+    clearTimeout(relevo);
+    relevo = setTimeout(relevar, ESPERA_RELEVO_MS);
+    avisarCue('empuje', { v, base, bloques });
+    return true;
   }
 
   const deck = {
@@ -218,12 +235,12 @@ function crearDeck(avisar, alFuente = () => {}) {
     _soltar() { soltarFuente(); sonando = false; buffer = null; meta = null; parado = 0; ctx = null; entrada = null; },
     // Para el cue: el buffer (el MISMO que suena en el master), si suena y su `cero` (el currentTime DEL
     // MASTER que corresponde a la posición 0 mientras suena). Con un empujón en curso, el `cero` que queda AL TERMINAR: una
-    // fuente de cue creada en ese momento nace a velocidad normal y coincide cuando el empujón acaba. Si se sigue girando
+    // fuente de cue creada en ese momento nace a la velocidad del deck y coincide cuando el empujón acaba. Si se sigue girando
     // queda corrida unos ms hasta el relevo, que la vuelve a alinear.
     _reloj() {
-      if (!emp) return { buffer, sonando, cero };
+      if (!emp) return { buffer, sonando, cero, tasa };
       const fin = finEmpuje(emp, TAU);
-      return { buffer, sonando, cero: fin - enEmpuje(emp, fin, TAU).pos };
+      return { buffer, sonando, cero: fin - enEmpuje(emp, fin, TAU).pos / tasa, tasa };
     },
 
     // Reemplaza lo cargado (lo que sonaba se para). `meta`: lo que la página quiera guardar (pista, registro).
@@ -269,19 +286,18 @@ function crearDeck(avisar, alFuente = () => {}) {
       if (!sonando || !ctx) return parado;
       return recortar(posicionEn(ctx.currentTime), 0, buffer.duration);
     },
-    // Suma `v` a la velocidad (0,05 = 5 % más rápido; negativo, más lento; a lo sumo ±50 %) durante EMPUJE_S y vuelve sola
+    // Suma `v` a la velocidad del deck, tempo incluido (0,05 = 5 % más rápido; negativo, más lento; a lo sumo ±50 %) durante EMPUJE_S y vuelve sola
     // a la normal. Llamarlo otra vez antes de que termine lo renueva. Sólo sonando: si no, false y no cambia nada.
     empujar(v) {
       if (!fuente || !sonando || !ctx || !finito(v)) return false;
-      const tasa = 1 + recortar(v, -0.5, 0.5);
-      let r;
-      try { r = programarEmpuje(fuente.playbackRate, Math.max(ctx.currentTime + GUARDA_EMPUJE, inicio), tasa, TAU, ctx.sampleRate); } catch { return false; }   // contexto cerrándose
-      const antes = emp ? enEmpuje(emp, r.t0, TAU) : { pos: r.t0 - cero, tasa: 1 };
-      emp = { ...r, p0: antes.pos, r0: antes.tasa, v: tasa };
-      clearTimeout(relevo);
-      relevo = setTimeout(relevar, ESPERA_RELEVO_MS);
-      avisarCue('empuje', tasa);
-      return true;
+      return cambiarVelocidad(tasa + recortar(v, -0.5, 0.5), tasa, undefined);
+    },
+    // La velocidad base del deck (tempo.js). Sonando va con rampa; en pausa sólo se guarda y la usa la próxima fuente.
+    _fijarTasa(t) {
+      if (t === tasa) return;
+      // Un empujón a medias sigue, sumado a la velocidad nueva, los bloques que le faltaban.
+      const n = ctx ? bloquesRestantes(emp, ctx.currentTime + GUARDA_EMPUJE, ctx.sampleRate) : 0;
+      if (!fuente || !sonando || !ctx || !cambiarVelocidad(n ? t + emp.v - emp.base : t, t, n)) tasa = t;
     },
     // Libera el buffer (y la memoria decodificada, cuando el GC lo recoja).
     descargar() {
@@ -329,6 +345,7 @@ export function crearMotor({ sampleRate = TASA_DJ, latencyHint = 'interactive', 
   // Valores OBJETIVO de la mezcla (los del control, no lo que vale el AudioParam en este instante).
   const mezcla = { volumen: { ...MEZCLA_INICIAL.volumen }, crossfader: MEZCLA_INICIAL.crossfader,
     canal: { A: { ...CANAL_INICIAL }, B: { ...CANAL_INICIAL } } };
+  const tempos = { A: { ...TEMPO_INICIAL }, B: { ...TEMPO_INICIAL } };
   // La tasa con la que se calculan las frecuencias del CFX: la del contexto si existe (la REAL); si todavía no hay, la
   // pedida, y si se pidió la nativa, TASA_DJ (sólo para mezcla(): al crear el contexto se recalcula desde las posiciones).
   const tasa = () => ctx?.sampleRate ?? sampleRate ?? TASA_DJ;
@@ -383,11 +400,12 @@ export function crearMotor({ sampleRate = TASA_DJ, latencyHint = 'interactive', 
     // Los dos relojes en la MISMA tarea.
     const k = offsetRelojes({ salidaMaster: salida(ctx), salidaCue: salida(cc), tiempoMaster: ctx.currentTime, tiempoCue: cc.currentTime });
     if (!k) return;
-    const plan = planCue({ cero: r.cero, K: k.K, desfaseMs: cue.desfaseMs, cuandoCue: cc.currentTime + GUARDA_CUE, duracion: r.buffer.duration });
+    const plan = planCue({ cero: r.cero, K: k.K, desfaseMs: cue.desfaseMs, cuandoCue: cc.currentTime + GUARDA_CUE, duracion: r.buffer.duration, tasa: r.tasa });
     if (!plan.crear) return;
     try {
       const f = cc.createBufferSource();
       f.buffer = r.buffer;
+      if (r.tasa !== 1) f.playbackRate.value = r.tasa;   // valor inicial, como en el master
       f.connect(cue.nodos.canal[lado].entrada);
       f.onended = () => {
         if (cue.fuentes[lado] !== f) return;
@@ -415,8 +433,10 @@ export function crearMotor({ sampleRate = TASA_DJ, latencyHint = 'interactive', 
     if (cerrado) return;
     if (evento === 'arranco') sincronizarCue(lado);
     else if (evento === 'empuje') {   // la MISMA rampa en el reloj del cue: al terminar, los dos avanzaron lo mismo
-      const f = cue.fuentes[lado];
-      if (f && cue.ctx) programarEmpuje(f.playbackRate, Math.max(cue.ctx.currentTime + GUARDA_EMPUJE, cue.cuando[lado]), dato, TAU, cue.ctx.sampleRate);
+      // Con desfase, el cue toca lo que el master tocó hace `desfase`: su rampa también va `desfase` después. Con uno negativo no se
+      // puede adelantar: queda corrido desfase · cambio de velocidad hasta el relevo.
+      const f = cue.fuentes[lado], d = Math.max(0, cue.desfaseMs / 1000);
+      if (f && cue.ctx) programarEmpuje(f.playbackRate, Math.max(cue.ctx.currentTime + GUARDA_EMPUJE + d, cue.cuando[lado]), dato.v, TAU, cue.ctx.sampleRate, dato.base, dato.bloques);
     } else if (evento === 'relevo') relevarCue(lado);
     else pararFuenteCue(lado);
   }
@@ -686,6 +706,21 @@ export function crearMotor({ sampleRate = TASA_DJ, latencyHint = 'interactive', 
       avisar();
       return true;
     },
+    // ── Tempo (DJ-TREN-2, tempo.js): el fader de 0 a 1 (0,5 = 0 %, 1 = lo más rápido) y su rango en %. No finito o un rango que no
+    // existe → false, sin cambiar nada.
+    fijarTempo(lado, v) {
+      if (!(lado in decks) || !finito(v)) return false;
+      tempos[lado].pos = recortar(v, 0, 1);
+      decks[lado]._fijarTasa(tasaTempo(tempos[lado].pos, tempos[lado].rango));
+      avisar();
+      return true;
+    },
+    fijarRangoTempo(lado, rango) {
+      if (!(lado in decks) || !RANGOS_TEMPO.includes(rango)) return false;
+      tempos[lado].rango = rango;
+      return motor.fijarTempo(lado, tempos[lado].pos);
+    },
+    tempo(lado) { return { ...tempos[lado], tasa: tasaTempo(tempos[lado].pos, tempos[lado].rango) }; },
     // Los valores objetivo (copia): los del control y lo que se le pide a cada AudioParam. `tasa` es la de las
     // frecuencias (la del contexto si existe).
     mezcla() {

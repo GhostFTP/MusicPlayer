@@ -37,10 +37,10 @@ export async function calcularPicos(buffer, { vigente = () => true, ceder = () =
 
 // Dibuja la onda con `pos` (s) en el centro. ancho y alto en pixeles del canvas. Antes del inicio y despues del final, nada.
 // Cada columna toma el mayor de los picos que cubre: al desplazarse, un golpe no parpadea ni desaparece.
-export function dibujarOnda(g, { picos, pos, ancho, alto, color }) {
+export function dibujarOnda(g, { picos, pos, ancho, alto, color, segundos = SEGUNDOS_VISTA }) {
   g.clearRect(0, 0, ancho, alto);
   if (!picos || !(ancho > 0)) return;
-  const porCol = (SEGUNDOS_VISTA * PICOS_POR_S) / ancho;
+  const porCol = (segundos * PICOS_POR_S) / ancho;
   const medio = alto / 2;
   // La rejilla de columnas va pegada a la PISTA y no a la pantalla (primera columna entera): asi la forma no tiembla.
   const c0 = Math.floor((pos * PICOS_POR_S) / porCol - ancho / 2);

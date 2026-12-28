@@ -25,7 +25,7 @@
 //   · verificado: false = el control no se probó en el aparato (número y dirección); sólo se escucharía con ?diag=1
 //     (controlesActivos); sin diag el mensaje se ignora como uno sin mapa. Desde el 2026-12-16 los 13 están en true:
 //     Oscar probó con la DDJ-400 real y ?diag=1 que las 10 perillas giran bien (derecha = sube; en el filtro, paso alto).
-//   · invertir: true = el setter recibe 1 − pos. Todos arrancan en false.
+//   · invertir: true = el setter recibe 1 − pos. Todos en false; el del tempo sale de SENTIDO_TEMPO.
 //   · filtro → fijarFiltroCanal(lado, pos) con pos de 0 a 1 (centro 0,5; MSB 64, LSB 0 = 8192 → 0,50003, dentro de
 //     la zona muerta del CFX). El motor ya no tiene fijarFiltro (el que llevaba los DOS canales): se quitó en 1a T6.
 // PERILLAS SIN REACT (1a T5): el setter de una perilla corre dentro de silencio() (la consola calla su render) y
@@ -55,16 +55,20 @@
 // despacha alJog(lado, grados, timeStamp) y alToque(lado, tocando); la consola los lleva a jog.js.
 
 export const NOMBRE_DDJ = 'DDJ-400';
-const ctl = (funcion, lado, verificado) => Object.freeze({ funcion, lado, verificado, invertir: false });
+const ctl = (funcion, lado, verificado, invertir = false) => Object.freeze({ funcion, lado, verificado, invertir });
+// El fader de TEMPO (DJ-TREN-2): CC 0 y 32 (MSB y LSB), canal 1 = A, 2 = B, medidos. El SENTIDO no esta medido: 1 = un valor mayor es
+// mas rapido (se supone que crece al bajarlo). Si bajar el fader frena, se cambia a -1 aca y nada mas.
+export const SENTIDO_TEMPO = 1;
 export const MAPA_DDJ400 = Object.freeze({
   '1:19': ctl('volumen', 'A', true), '2:19': ctl('volumen', 'B', true), '7:31': ctl('crossfader', null, true),
   '1:4': ctl('trim', 'A', true), '1:7': ctl('agudos', 'A', true), '1:11': ctl('medios', 'A', true), '1:15': ctl('graves', 'A', true),
   '2:4': ctl('trim', 'B', true), '2:7': ctl('agudos', 'B', true), '2:11': ctl('medios', 'B', true), '2:15': ctl('graves', 'B', true),
   '7:23': ctl('filtro', 'A', true), '7:24': ctl('filtro', 'B', true),
+  '1:0': ctl('tempo', 'A', true, SENTIDO_TEMPO < 0), '2:0': ctl('tempo', 'B', true, SENTIDO_TEMPO < 0),
 });
 // Las funciones que son una perilla de la tira (el resto, volumen y crossfader, son sliders con render por cuadro).
 export const PERILLAS_MIDI = Object.freeze(['trim', 'agudos', 'medios', 'graves', 'filtro']);
-const ES_PERILLA = new Set(PERILLAS_MIDI);
+const ES_PERILLA = new Set([...PERILLAS_MIDI, 'tempo']);   // el fader de tempo tambien se pinta sin React
 // Las notas de transporte, como DATOS (rebanada 1, sub-paso 2): por deck (canal 1 = A, canal 2 = B) nota 11 = PLAY y nota
 // 12 = CUE. Encendidas para todos desde DJ-TREN-1 (antes, sólo con ?diag=1). Con SHIFT apretado la DDJ manda OTRA nota: 72
 // (0x48) por CUE y 71 (0x47) por PLAY. Apretarlas no hace nada todavía, pero no está medido qué nota llega al SOLTAR CUE con
@@ -167,6 +171,7 @@ export function aplicar(motor, control, pos) {
     case 'crossfader': return motor.fijarCrossfader(v);
     case 'trim': return motor.fijarTrim(control.lado, v);
     case 'agudos': case 'medios': case 'graves': return motor.fijarEq(control.lado, control.funcion, v);
+    case 'tempo': return motor.fijarTempo(control.lado, v);
     case 'filtro': return motor.fijarFiltroCanal(control.lado, v);
     default: return false;
   }
