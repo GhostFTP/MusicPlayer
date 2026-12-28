@@ -35,6 +35,12 @@
 // sonando crean uno nuevo; pausar es pararlo y recordar dónde iba.
 // posicion() = context.currentTime − (momento en que «empezó» la posición 0), recortada a [0, duración].
 // Es la posición en el GRAFO; lo que se OYE va atrasado en context.outputLatency (no se descuenta).
+// EMPUJAR (DJ-TREN-1, el plato y el jog): empujar(v) cambia playbackRate un instante y vuelve solo a 1 (empuje.js). Mientras
+// dura, la posición es la integral de esa rampa; al terminar, `cero` queda corrido y vuelve a valer la cuenta de siempre.
+// Girar no recrea la fuente, y el cue a audífonos recibe la misma rampa en su reloj. RELEVO: un empujón deja a la fuente
+// leyendo ENTRE dos muestras y desde ahí el navegador interpola (medido en Chromium: hasta −4,4 dB a 16 kHz, −1,7 a 10 kHz).
+// Por eso, ESPERA_RELEVO_MS después del último giro, otra fuente toma su lugar en una muestra entera, en el mismo instante en
+// que la vieja se para; y la del cue se vuelve a alinear.
 //
 // CUE A AUDÍFONOS (sub-paso e2). Un SEGUNDO AudioContext, sólo para los audífonos; el master no cambia
 // (sigue en la salida predeterminada y NUNCA se le llama setSinkId):
@@ -79,6 +85,7 @@
 
 import { potenciaIgual, gananciaVolumen } from './mezcla.js';
 import { armarCanal, objetivosCanal, Q_CFX, BANDAS, CANAL_INICIAL } from './cadena.js';
+import { enEmpuje, finEmpuje, programarEmpuje, GUARDA_EMPUJE } from './empuje.js';
 import { VOLUMEN_CUE_INICIAL, volumenCue, recortarDesfase, offsetRelojes, planCue, textoAviso, validarCanales } from './cue.js';
 
 // TASA DEL CONTEXTO DEL MODO DJ: 44 100 Hz, no la nativa de la salida. decodeAudioData remuestrea a la
@@ -105,6 +112,9 @@ export const MEZCLA_INICIAL = Object.freeze({ volumen: Object.freeze({ A: 1, B: 
 // de setSinkId (en Chromium pasa ~5 ms por 'suspended'); si no vuelve, es un error.
 export const GUARDA_CUE = 0.025;
 export const ESPERA_CUE_MS = 2000;
+// El relevo tras un empujón: espera más de lo que dura uno entero (finEmpuje: 0,25 s) y se programa GUARDA_RELEVO s adelante.
+export const ESPERA_RELEVO_MS = 400;
+const GUARDA_RELEVO = 0.03;
 
 let duenoActual = null;   // el motor que tiene un AudioContext abierto ahora (a lo sumo uno)
 
@@ -112,9 +122,10 @@ const recortar = (x, min, max) => (x < min ? min : x > max ? max : x);
 const finito = (v) => typeof v === 'number' && Number.isFinite(v);
 
 // `alFuente(evento)`: el cue se entera cuando el deck arranca una fuente ('arranco': play, seek sonando)
-// y cuando la suelta o termina ('solto': pausa, seek, cargar, descargar, fin). No cambia nada del master.
+// y cuando la suelta o termina ('solto': pausa, seek, cargar, descargar, fin), o con un empujón ('empuje', con la
+// velocidad pedida) y su relevo ('relevo'). No cambia nada del master.
 function crearDeck(avisar, alFuente = () => {}) {
-  const avisarCue = (evento) => { try { alFuente(evento); } catch { /* el cue nunca frena al master */ } };
+  const avisarCue = (evento, dato) => { try { alFuente(evento, dato); } catch { /* el cue nunca frena al master */ } };
   let ctx = null;
   let entrada = null;   // la entrada del canal del deck (el trim, 1a T2): cada fuente nueva se conecta acá
   let buffer = null;
@@ -123,18 +134,33 @@ function crearDeck(avisar, alFuente = () => {}) {
   let sonando = false;
   let parado = 0;    // posición mientras NO suena (s)
   let cero = 0;      // context.currentTime que corresponde a la posición 0 mientras suena
+  let emp = null;    // el empujón en curso ({ t0, dur, p0, r0, v } de empuje.js) o null
+  let inicio = 0;    // el instante en que arranca la fuente (0 = ya)
+  let vieja = null;  // la fuente relevada, hasta que se para
+  let relevo = 0;    // el temporizador del relevo
+
+  // La posición sin recortar en el instante t, mientras suena. Un empujón que ya terminó se pasa a `cero` y se olvida.
+  function posicionEn(t) {
+    if (!emp) return t - cero;
+    const { pos } = enEmpuje(emp, t, TAU);
+    if (t >= finEmpuje(emp, TAU)) { cero = t - pos; emp = null; }
+    return pos;
+  }
 
   function soltarFuente() {
+    clearTimeout(relevo);
+    if (vieja) { const v = vieja; vieja = null; v.onended = null; try { v.stop(); } catch { /* ya parada */ } v.disconnect(); }
     if (!fuente) return;
     const f = fuente;
     fuente = null;
+    emp = null;
     f.onended = null;
     try { f.stop(); } catch { /* ya parada */ }
     f.disconnect();
     avisarCue('solto');
   }
 
-  function arrancar(desde) {
+  function nuevaFuente() {
     const f = ctx.createBufferSource();
     f.buffer = buffer;
     f.connect(entrada);
@@ -142,16 +168,44 @@ function crearDeck(avisar, alFuente = () => {}) {
     f.onended = () => {
       if (fuente !== f) return;
       fuente = null;
+      emp = null;
       sonando = false;
       parado = buffer ? buffer.duration : 0;
       avisarCue('solto');
       avisar();
     };
+    return f;
+  }
+
+  function arrancar(desde) {
+    const f = nuevaFuente();
     f.start(0, desde);
     fuente = f;
+    inicio = 0;
     cero = ctx.currentTime - desde;
     sonando = true;
     avisarCue('arranco');
+  }
+
+  // Ver RELEVO en la cabecera. Cerca del final no vale la pena: la fuente termina sola.
+  function relevar() {
+    if (!fuente || !sonando || !ctx || ctx.state !== 'running') return;
+    const fs = ctx.sampleRate;
+    const t = Math.ceil((ctx.currentTime + GUARDA_RELEVO) * fs) / fs;
+    const desde = Math.round(posicionEn(t) * fs) / fs;
+    if (desde >= buffer.duration - 0.05) return;
+    const v = fuente, f = nuevaFuente();
+    try {
+      f.start(t, desde);
+      v.onended = () => { if (vieja === v) vieja = null; v.disconnect(); };
+      v.stop(t);
+    } catch { return; }   // contexto cerrándose
+    vieja = v;
+    fuente = f;
+    inicio = t;
+    cero = t - desde;
+    emp = null;
+    avisarCue('relevo');
   }
 
   const deck = {
@@ -161,8 +215,14 @@ function crearDeck(avisar, alFuente = () => {}) {
     },
     _soltar() { soltarFuente(); sonando = false; buffer = null; meta = null; parado = 0; ctx = null; entrada = null; },
     // Para el cue: el buffer (el MISMO que suena en el master), si suena y su `cero` (el currentTime DEL
-    // MASTER que corresponde a la posición 0 mientras suena).
-    _reloj() { return { buffer, sonando, cero }; },
+    // MASTER que corresponde a la posición 0 mientras suena). Con un empujón en curso, el `cero` que queda AL TERMINAR: una
+    // fuente de cue creada en ese momento nace a velocidad normal y coincide cuando el empujón acaba. Si se sigue girando
+    // queda corrida unos ms hasta el relevo, que la vuelve a alinear.
+    _reloj() {
+      if (!emp) return { buffer, sonando, cero };
+      const fin = finEmpuje(emp, TAU);
+      return { buffer, sonando, cero: fin - enEmpuje(emp, fin, TAU).pos };
+    },
 
     // Reemplaza lo cargado (lo que sonaba se para). `meta`: lo que la página quiera guardar (pista, registro).
     cargarBuffer(b, m = null) {
@@ -205,7 +265,21 @@ function crearDeck(avisar, alFuente = () => {}) {
     posicion() {
       if (!buffer) return 0;
       if (!sonando || !ctx) return parado;
-      return recortar(ctx.currentTime - cero, 0, buffer.duration);
+      return recortar(posicionEn(ctx.currentTime), 0, buffer.duration);
+    },
+    // Suma `v` a la velocidad (0,05 = 5 % más rápido; negativo, más lento; a lo sumo ±50 %) durante EMPUJE_S y vuelve sola
+    // a la normal. Llamarlo otra vez antes de que termine lo renueva. Sólo sonando: si no, false y no cambia nada.
+    empujar(v) {
+      if (!fuente || !sonando || !ctx || !finito(v)) return false;
+      const tasa = 1 + recortar(v, -0.5, 0.5);
+      let r;
+      try { r = programarEmpuje(fuente.playbackRate, Math.max(ctx.currentTime + GUARDA_EMPUJE, inicio), tasa, TAU, ctx.sampleRate); } catch { return false; }   // contexto cerrándose
+      const antes = emp ? enEmpuje(emp, r.t0, TAU) : { pos: r.t0 - cero, tasa: 1 };
+      emp = { ...r, p0: antes.pos, r0: antes.tasa, v: tasa };
+      clearTimeout(relevo);
+      relevo = setTimeout(relevar, ESPERA_RELEVO_MS);
+      avisarCue('empuje', tasa);
+      return true;
     },
     // Libera el buffer (y la memoria decodificada, cuando el GC lo recoja).
     descargar() {
@@ -242,13 +316,14 @@ export function crearMotor({ sampleRate = TASA_DJ, latencyHint = 'interactive', 
     activo: { A: false, B: false },
     volumen: VOLUMEN_CUE_INICIAL, desfaseMs: 0,
     fuentes: { A: null, B: null },
+    cuando: { A: 0, B: 0 },   // el instante en que arranca cada fuente
     gen: 0, quitarOyentes: null, cortarEspera: null,
     ultimaSync: null,   // { K, t (performance.now) } de la última fuente de cue creada; sólo lo lee diagCue
     canales: '1-2',     // los elegidos (e2c)
     etapa: null,        // { canales, nodos } = la salida armada entre cueVol y el destination
   };
   const ahora = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
-  const decks = { A: crearDeck(avisar, (ev) => alFuenteDeck('A', ev)), B: crearDeck(avisar, (ev) => alFuenteDeck('B', ev)) };
+  const decks = { A: crearDeck(avisar, (ev, dato) => alFuenteDeck('A', ev, dato)), B: crearDeck(avisar, (ev, dato) => alFuenteDeck('B', ev, dato)) };
   // Valores OBJETIVO de la mezcla (los del control, no lo que vale el AudioParam en este instante).
   const mezcla = { volumen: { ...MEZCLA_INICIAL.volumen }, crossfader: MEZCLA_INICIAL.crossfader,
     canal: { A: { ...CANAL_INICIAL }, B: { ...CANAL_INICIAL } } };
@@ -319,13 +394,28 @@ export function crearMotor({ sampleRate = TASA_DJ, latencyHint = 'interactive', 
       };
       f.start(plan.cuando, plan.offset);
       cue.fuentes[lado] = f;
+      cue.cuando[lado] = plan.cuando;
       cue.ultimaSync = { K: k.K, t: ahora() };   // sólo para diagCue
     } catch { /* contexto cerrándose */ }
   }
   const sincronizarCues = () => { for (const lado of ['A', 'B']) sincronizarCue(lado); };
-  function alFuenteDeck(lado, evento) {
+  // El relevo del master (ver RELEVO en la cabecera) también en el cue: la fuente nueva, alineada, arranca cuando la vieja se
+  // para, sin el hueco de GUARDA_CUE.
+  function relevarCue(lado) {
+    const vieja = cue.fuentes[lado];
+    if (!vieja || !cue.activo[lado]) return;
+    cue.fuentes[lado] = null;
+    vieja.onended = () => { try { vieja.disconnect(); } catch { /* ya desconectada */ } };
+    sincronizarCue(lado);
+    try { vieja.stop(cue.fuentes[lado] ? cue.cuando[lado] : 0); } catch { /* ya parada */ }
+  }
+  function alFuenteDeck(lado, evento, dato) {
     if (cerrado) return;
     if (evento === 'arranco') sincronizarCue(lado);
+    else if (evento === 'empuje') {   // la MISMA rampa en el reloj del cue: al terminar, los dos avanzaron lo mismo
+      const f = cue.fuentes[lado];
+      if (f && cue.ctx) programarEmpuje(f.playbackRate, Math.max(cue.ctx.currentTime + GUARDA_EMPUJE, cue.cuando[lado]), dato, TAU, cue.ctx.sampleRate);
+    } else if (evento === 'relevo') relevarCue(lado);
     else pararFuenteCue(lado);
   }
   function ponerEstadoCue(estado, aviso = null) {

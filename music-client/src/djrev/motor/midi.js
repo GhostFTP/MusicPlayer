@@ -47,6 +47,12 @@
 // «cue» acá es el punto cue de transporte, NO el cue a audífonos del motor. Recuerda por lado si CUE está apretado: al
 // perder la entrada (desconexión), cambiar de puerto o cerrar, emite 'cue-soltar' por cada lado apretado (si no, el deck
 // se quedaría sonando en preescucha). Los botones no tienen posición: no tocan «sin sincronizar».
+//
+// JOG (DJ-TREN-1): el giro del plato llega como CC RELATIVO, no como posición: 64 = quieto y la distancia a 64 son los pasos
+// que giró desde el mensaje anterior. CC 34 (0x22) = la cara de arriba, 33 (0x21) = el borde; canal 1 = A, 2 = B. Se lee
+// ANTES que el combinador de 14 bits (que los tomaría por el LSB de los controles 1 y 2) y sin el filtro de duplicados (dos
+// giros iguales seguidos son dos giros). Tocar la cara de arriba es la nota 54 (0x36). El MIDI no sabe qué hace el giro:
+// despacha alJog(lado, grados, timeStamp) y alToque(lado, tocando); la consola los lleva a jog.js.
 
 export const NOMBRE_DDJ = 'DDJ-400';
 const ctl = (funcion, lado, verificado) => Object.freeze({ funcion, lado, verificado, invertir: false });
@@ -69,6 +75,14 @@ export const MAPA_NOTAS = Object.freeze({
   '2:n11': boton('transporte_play', 'B', true), '2:n12': boton('transporte_cue', 'B', true), '2:n72': boton('transporte_cue_soltar', 'B', true),
 });
 export const claveNota = (canal, nota) => `${canal}:n${nota}`;
+// El jog, como DATOS. SENTIDO_JOG NO está medido en el aparato: 1 = un valor mayor que 64 es hacia adelante. Si al girar a la
+// derecha la pista retrocede, se cambia a -1 (en el código, nada más; los casos de prueba que lo fijan hay que darlos vuelta). PASOS_POR_VUELTA tampoco está medido: decide
+// cuánto busca una vuelta entera en pausa (con el número real, una vuelta del plato = una vuelta de la marca en pantalla).
+export const SENTIDO_JOG = 1;
+export const PASOS_POR_VUELTA = 720;
+export const MAPA_JOG = Object.freeze({ '1:33': 'A', '1:34': 'A', '2:33': 'B', '2:34': 'B' });
+export const MAPA_TOQUE = Object.freeze({ '1:n54': 'A', '2:n54': 'B' });
+export const gradosJog = (valor) => ((valor - 64) * SENTIDO_JOG * 360) / PASOS_POR_VUELTA || 0;
 
 // Los controles que se escuchan: los verificados; con diag, todos.
 export function controlesActivos(diag = false, mapa = MAPA_DDJ400) {
@@ -184,7 +198,8 @@ const esDdj = (p) => !!p && p.state !== 'disconnected' && String(p.name ?? '').t
 //   · El manejador va DIRECTO al setter del motor, sin React; la medición va DESPUÉS del setter. Una perilla: setter
 //     en silencio() y alPerilla después de medir.
 export function crearConexionMidi({ motor, diag = false, alCambiar = () => {}, alPerilla = () => {}, silencio = (fn) => fn(),
-  nav = globalThis.navigator, ahora = () => performance.now(), mapa = MAPA_DDJ400, mapaNotas = MAPA_NOTAS, alTransporte = () => {} } = {}) {
+  nav = globalThis.navigator, ahora = () => performance.now(), mapa = MAPA_DDJ400, mapaNotas = MAPA_NOTAS, alTransporte = () => {},
+  alJog = () => {}, alToque = () => {} } = {}) {
   const soportado = typeof nav?.requestMIDIAccess === 'function';
   let estado = soportado ? 'inactivo' : 'sin-soporte';
   let nombre = null;
@@ -213,7 +228,15 @@ export function crearConexionMidi({ motor, diag = false, alCambiar = () => {}, a
 
   // El transporte nunca frena al MIDI: un alTransporte que lanza se traga.
   const despachar = (lado, accion) => { try { alTransporte(lado, accion); } catch { /* sigue */ } };
+  const tocando = { A: false, B: false };   // el plato tocado por lado (para soltarlo si se pierde la entrada)
+  function tocar(lado, si) {
+    if (tocando[lado] === si) return;
+    tocando[lado] = si;
+    try { alToque(lado, si); } catch { /* sigue */ }
+  }
   function alNota(n) {
+    const plato = MAPA_TOQUE[claveNota(n.canal, n.nota)];
+    if (plato) { tocar(plato, n.apretar); return; }
     const c = notasActivas[claveNota(n.canal, n.nota)];
     if (!c || (c.lado !== 'A' && c.lado !== 'B')) return;
     if (c.funcion === 'transporte_play') { if (n.apretar) despachar(c.lado, 'play'); return; }
@@ -226,9 +249,10 @@ export function crearConexionMidi({ motor, diag = false, alCambiar = () => {}, a
       despachar(c.lado, 'cue-soltar');
     }
   }
-  // Suelta el CUE de cada lado que quedó apretado (desconexión, cambio de puerto, cierre). Idempotente.
+  // Suelta el CUE y el plato de cada lado que quedaron apretados (desconexión, cambio de puerto, cierre). Idempotente.
   function soltarCues() {
     for (const lado of ['A', 'B']) {
+      tocar(lado, false);
       if (!cueApretado[lado]) continue;
       cueApretado[lado] = false;
       despachar(lado, 'cue-soltar');
@@ -240,6 +264,8 @@ export function crearConexionMidi({ motor, diag = false, alCambiar = () => {}, a
     if (nota) { alNota(nota); return; }
     const m = interpretar(e.data);
     if (!m) return;
+    const jog = MAPA_JOG[`${m.canal}:${m.cc}`];
+    if (jog) { if (m.valor !== 64) { try { alJog(jog, gradosJog(m.valor), e.timeStamp); } catch { /* sigue */ } } return; }
     const r = combinador.recibir(m);
     if (!r) return;
     const c = activos[r.clave];

@@ -104,6 +104,10 @@
    Sin animaciones CSS: el giro de la marca y el anillo los escribe el rAF de la consola, que respeta
    prefers-reduced-motion (la marca queda en 0 grados; el anillo sigue). */
 .dj-plato { position: relative; width: min(240px, 100%); aspect-ratio: 1; margin: 0 auto; }
+/* DJ-TREN-1, bloque 3: el plato se arrastra (raton) y se aclara mientras se gira o la DDJ lo toca. Sin animacion. */
+.dj-plato[data-cargado="1"] { cursor: grab; touch-action: none; user-select: none; }
+.dj-plato[data-girando] { cursor: grabbing; }
+.dj-plato[data-girando] .dj-plato-ranura, .dj-plato[data-tocado] .dj-plato-ranura { stroke: var(--dj-text-muted, #888888); }
 .dj-plato-svg { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
 .dj-plato-aro, .dj-plato-anillo, .dj-plato-ranura { fill: none; }
 .dj-plato-aro { stroke: var(--dj-border, #2c2c2c); }

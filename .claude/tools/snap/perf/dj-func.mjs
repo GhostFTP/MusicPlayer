@@ -120,6 +120,10 @@
 //         clic (pm2), elegir libre (pm3) y con intercambio (pm4), Enter elige y un Espacio real no (pm5), Escape (pm6),
 //         pointerdown fuera (pm7), Tab fuera (pm8), «Predeterminado» (pm9), un solo menu (pm10), dentro de lo visible y
 //         sin nada encima a 1280 y con la cola a 900 (pm11), pl* y pe* intactos (pm12) y un almacen que lanza (pm13).
+//   · js  (DJ-TREN-1, bloque 3: el plato y el jog) en pausa el raton (js1) y el jog de la DDJ (js2) buscan, 1,8 s por vuelta,
+//         con la marca y el anillo en su lugar; sonando empujan (js3, js5) o frenan (js4) y la velocidad vuelve a 1 con la
+//         posicion corrida y fija; y el final REAL de la pista cae donde lo predice la posicion (js6). El sentido del giro y
+//         los pasos por vuelta del aparato NO estan medidos: aca solo se prueba lo que dicen SENTIDO_JOG y PASOS_POR_VUELTA.
 // El audio es el WAV sintético de tablet-util (120 s). El play()/pause() nativo y history.back/go se
 // cuentan instrumentando los prototipos en la página.
 //
@@ -2020,6 +2024,97 @@ if (soloBloque('principal')) try {   // A1: DJ_SOLO, ver el final
   const k9c = await esperarDeck('A', (d) => d.estado === 'pausa', 2000) && await leerTras('A'), k9cAp = await apretadoCue('A');
   ok('kt9_shift_no_aprieta_y_su_soltar_suelta_el_cue', k9a?.estado === 'pausa' && cerca(k9a.pos, 40) && k9aAp === null && !!k9b2 && !!k9c && cerca(k9c.pos, 40) && k9cAp === null,
     { shift: k9a && [k9a.pos, k9a.estado, k9aAp], cue: !!k9b2, suelta: k9c && [k9c.pos, k9c.estado, k9cAp] });
+  // ── js (DJ-TREN-1, bloque 3): el plato se gira con el raton y con el jog de la DDJ (sin ?diag=1). A en pausa en 40.
+  const errJs = errores.length;
+  await cargarEn('B', n2);
+  await esperarDeck('B', (d) => d.estado === 'pausa');
+  await p.evaluate(() => {   // la ultima fuente de cada arranque en el master y cuando (reloj de audio) avisa que termino
+    if (window.__jsStart) return;
+    const S = AudioBufferSourceNode.prototype;
+    window.__jsStart = S.start; window.__js = { n: 0, f: null, fin: null };
+    S.start = function (...a) {
+      if (this.context === window.__ac?.master()) { const j = window.__js; j.n++; j.f = this; j.muestra = (a[1] ?? 0) * this.context.sampleRate; j.fin = null; this.addEventListener('ended', () => { if (j.f === this) j.fin = this.context.currentTime; }); }
+      return window.__jsStart.apply(this, a);
+    };
+  });
+  // Un arco con el raton sobre el plato, de `de` a `a` grados (0 = a la derecha, crece hacia la derecha del giro), en pasos de 9.
+  const arco = async (lado, de, a, alFinal) => {
+    const c = await p.locator(sel(lado, '.dj-plato')).boundingBox();
+    const en = (g) => [c.x + c.width / 2 + c.width * 0.35 * Math.cos((g * Math.PI) / 180), c.y + c.height / 2 + c.width * 0.35 * Math.sin((g * Math.PI) / 180)];
+    await p.mouse.move(...en(de)); await p.mouse.down();
+    const n = Math.round(Math.abs(a - de) / 9);
+    for (let i = 1; i <= n; i++) await p.mouse.move(...en(de + ((a - de) * i) / n));
+    const r = alFinal ? await alFinal() : null;
+    await p.mouse.up();
+    return r;
+  };
+  const marcas = (lado) => p.evaluate((s) => { const d = document.querySelector(s)?.dataset; return d ? [d.girando ?? null, d.tocado ?? null] : null; }, sel(lado, '.dj-plato'));
+  const platoBien = (x) => !!x && difAng(x.ang, angEsp(x.pos)) <= 0.5 && Math.abs(x.off - x.circ * (1 - x.pos / x.dur)) <= TOL_ANILLO;
+  // js1: en pausa, un cuarto de vuelta a la derecha adelanta 0,45 s (una vuelta = 1,8 s) y a la izquierda los devuelve. La
+  // marca y el anillo quedan en la posicion nueva, no suena nada y el otro deck no se mueve.
+  await fijar('A', 40); await fijar('B', 20); await sleep(100);
+  const j1n = await p.evaluate(() => window.__js.n);
+  const j1m = await arco('A', 0, 90, () => marcas('A'));
+  const j1a = await platoTras('A'), j1m2 = await marcas('A');
+  await arco('A', 90, 0);
+  const j1b = await platoTras('A'), j1c = await platoTras('B');
+  ok('js1_raton_en_pausa_busca_y_el_plato_sigue', !!j1a && Math.abs(j1a.pos - 40.45) < 0.01 && platoBien(j1a) && !!j1b && Math.abs(j1b.pos - 40) < 0.01 && platoBien(j1b) && j1c?.pos === 20
+    && j1a.estado === 'pausa' && j1m?.[0] === '1' && j1m2?.[0] === null && (await p.evaluate(() => window.__js.n)) === j1n, { derecha: j1a, izquierda: j1b, otro: j1c?.pos, girando: [j1m, j1m2] });
+  // js2: en pausa, el jog de la DDJ: 18 mensajes de +10 pasos = 90 grados (720 pasos por vuelta) = +0,45 s; el B, hacia atras.
+  // La nota 0x36 marca el plato tocado y soltarla (velocidad 0) la quita.
+  const j2c = await p.evaluate(() => window.__commits);   // girar no pasa por React
+  await enviarMidi([[0x90, 0x36, 127]]);
+  const j2t = await marcas('A');
+  await enviarMidi(Array.from({ length: 18 }, () => [0xb0, 0x22, 74]));
+  await enviarMidi(Array.from({ length: 18 }, () => [0xb1, 0x21, 54]));
+  const j2a = await platoTras('A'), j2b = await platoTras('B');
+  await enviarMidi([[0x90, 0x36, 0]]);
+  const j2t2 = await marcas('A');
+  ok('js2_jog_de_la_ddj_en_pausa_busca_en_su_lado', Math.abs(j2a?.pos - 40.45) < 0.01 && Math.abs(j2b?.pos - 19.55) < 0.01 && platoBien(j2a) && platoBien(j2b) && j2t?.[1] === '1' && j2t2?.[1] === null && (await p.evaluate(() => window.__commits)) === j2c,
+    { A: j2a?.pos, B: j2b?.pos, tocado: [j2t, j2t2] });
+  // js3/js4: sonando, el jog empuja (js3) o frena (js4); la fuente se releva UNA vez al parar, en una muestra entera; al dejar de girar la velocidad vuelve a 1 y la
+  // posicion queda corrida esa ganancia, FIJA (dos lecturas separadas), con la marca y el anillo en su lugar.
+  const leerJs = () => p.evaluate((s) => new Promise((res) => requestAnimationFrame(() => {   // corre tras el rAF de la consola
+    const j = window.__js; res({ n: j.n, tasa: j.f.playbackRate.value, t: j.f.context.currentTime, pos: Number(document.querySelector(s).value) });
+  })), sel('A', '.dj-deck-seek'));
+  const girarSonando = (valor, ms) => p.evaluate(({ valor, ms }) => new Promise((res) => {
+    const t0 = performance.now(), tasas = [];
+    const paso = () => {
+      window.__fm.enviar([[0xb0, 0x22, valor]]);
+      tasas.push(window.__js.f.playbackRate.value);
+      if (performance.now() - t0 < ms) setTimeout(paso, 8); else res([Math.min(...tasas), Math.max(...tasas)]);
+    };
+    paso();
+  }), { valor, ms });
+  const empujon = async (valor) => {
+    const a = await leerJs(), tasas = await girarSonando(valor, 700);
+    await sleep(350); const b = await leerJs();
+    await sleep(500); const c = await leerJs(), pl = await platoTras('A');
+    return { tasas, tasaFinal: [b.tasa, c.tasa], corrido: [(b.pos - a.pos) - (b.t - a.t), (c.pos - a.pos) - (c.t - a.t)], arranques: c.n - a.n, muestra: await p.evaluate(() => window.__js.muestra), pl: platoBien(pl), pos: pl?.pos };
+  };
+  await fijar('A', 40); await p.locator(sel('A', '.dj-play')).click();
+  await esperarDeck('A', (d) => d.estado === 'sonando', 2000); await sleep(200);
+  const volvio = (x) => x.tasaFinal.every((t) => Math.abs(t - 1) < 1e-3) && x.arranques === 1 && Math.abs(x.muestra - Math.round(x.muestra)) < 1e-3 && x.pl && Math.abs(x.corrido[0] - x.corrido[1]) < 0.025;
+  const j3 = await empujon(90);
+  ok('js3_jog_sonando_empuja_y_vuelve_a_la_normal', j3.tasas[1] > 1.03 && j3.tasas[1] < 1.2 && j3.tasas[0] > 0.999 && volvio(j3) && j3.corrido[1] > 0.03 && j3.corrido[1] < 0.12, j3);
+  const j4 = await empujon(38);
+  ok('js4_jog_sonando_frena_y_vuelve_a_la_normal', j4.tasas[0] < 0.97 && j4.tasas[0] > 0.8 && j4.tasas[1] < 1.001 && volvio(j4) && j4.corrido[1] < -0.03 && j4.corrido[1] > -0.12, j4);
+  // js5: el raton sonando tambien empuja (sin buscar: un solo arranque, el relevo) y vuelve.
+  const j5a = await leerJs();
+  await arco('A', 0, 270);
+  const j5t = await p.evaluate(() => window.__js.f.playbackRate.value);
+  await sleep(650); const j5b = await leerJs();
+  ok('js5_raton_sonando_empuja_y_vuelve', Math.abs(j5b.tasa - 1) < 1e-3 && j5b.n === j5a.n + 1 && (j5b.pos - j5a.pos) - (j5b.t - j5a.t) > 0.005, { alSoltar: j5t, final: j5b.tasa, corrido: (j5b.pos - j5a.pos) - (j5b.t - j5a.t), arranques: j5b.n - j5a.n });
+  // js6: la posicion no miente: tras un empujon cerca del final, la pista termina (el 'ended' REAL del navegador, en el reloj
+  // de audio) cuando la posicion lo predice. Sin contar el empujon la prediccion quedaria corrida unos 70 ms.
+  await fijar('A', 117.6); await sleep(150);
+  const j6e = await empujon(90), j6a = await leerJs();
+  const j6p = j6a.t + (120 - j6a.pos);
+  const j6f = await esperar(() => p.evaluate(() => window.__js.fin), 4000, 50);
+  const j6d = await esperarDeck('A', (d) => d.estado === 'pausa', 1000);
+  ok('js6_tras_el_empujon_la_pista_termina_donde_dice_la_posicion', j6e.corrido[1] > 0.04 && !!j6f && Math.abs(j6f - j6p) < 0.035 && !!j6d, { corrido: j6e.corrido, predicho: j6p, real: j6f, dif: j6f - j6p });
+  ok('js7_sin_errores', errores.length === errJs, { errores: errores.slice(errJs) });
+  await p.evaluate(() => { AudioBufferSourceNode.prototype.start = window.__jsStart; delete window.__jsStart; });
   // ── cc (sub-paso e2c): con ?diag=1 otra vez, A sonando.
   await recargarDj(null, '/dj?diag=1');
   await cargarEn('A', n1);
@@ -3714,7 +3809,7 @@ function soloCfg() {
   const pref = (process.env.DJ_SOLO ?? '').split(',').map((s) => s.trim()).filter(Boolean);
   soloCfg.v = {
     pref: pref.length ? pref : null, cortar: process.env.DJ_CORTAR === '1', corridos: [], actual: null, sinBloque: [], filtrado: false,
-    bloques: { principal: ['p', 'd', 'f', 'm', 'x', 'cf', 'tp', 'pl', 'sp', 'r', 'k', 'kt', 'cd', 'cc', 'cs', 'ce', 'pc', 'ct', 'cr', 't'], ar: ['ar'], color: ['pe', 'pm'] },
+    bloques: { principal: ['p', 'd', 'f', 'm', 'x', 'cf', 'tp', 'pl', 'sp', 'r', 'k', 'kt', 'js', 'cd', 'cc', 'cs', 'ce', 'pc', 'ct', 'cr', 't'], ar: ['ar'], color: ['pe', 'pm'] },
     depende: { pm12_pl_y_pe_siguen_pasando: ['principal', 'color'] },
   };
   return soloCfg.v;

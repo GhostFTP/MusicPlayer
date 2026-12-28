@@ -11,6 +11,7 @@ import { mmss, khz } from './formato.js';
 import { validarProveedor, almacenSeguro, llamarGancho } from './proveedor.js';
 import { crearTransporte } from './transporte.js';
 import { RPM_PLATO, anguloPlato, offsetAnillo, debeEscribirAnillo } from './plato.js';
+import { crearJog, difGrados } from './jog.js';
 import { CLAVE_COLORES, leerColores, elegirColor, serializarColores, fondoLetra, PALETA, PREDETERMINADO, nombreMuestra } from './colores.js';
 
 // DJRev / la consola del Modo DJ: el motor, los dos decks, la Mezcla, el cue y la Biblioteca (DJ-V2 0c2: sale de
@@ -121,11 +122,17 @@ function ConsolaDj({ diag, proveedor }) {
   // (sub-paso 4) use las mismas instancias. Con StrictMode el efecto corre dos veces: la limpieza cancela los suyos y el
   // segundo montaje los reemplaza, así que nunca hay dos por deck.
   const transportesRef = useRef({ A: null, B: null });
+  // DJ-TREN-1, bloque 3: el giro del plato de cada lado (jog.js), el mismo para el raton y para la DDJ. EN SILENCIO: buscar en
+  // pausa avisa en cada movimiento y no debe costar un render; la posicion, la marca y el anillo los escribe el rAF.
+  const jogsRef = useRef({ A: null, B: null });
+  const girarPlato = useCallback((lado, grados, t) => enSilencio(() => !!jogsRef.current[lado]?.girar(grados, t)), [enSilencio]);
   useEffect(() => {
     const m = crearMotor();
     motorRef.current = m;
     const transportes = { A: nuevoCue(m.decks.A), B: nuevoCue(m.decks.B) };
     transportesRef.current = transportes;
+    const jogs = { A: crearJog(m.decks.A, { rpm: RPM_PLATO }), B: crearJog(m.decks.B, { rpm: RPM_PLATO }) };
+    jogsRef.current = jogs;
     // Ventana sin foco o pestaña oculta con un CUE apretado: se suelta (el pointerup o el keyup pueden no llegar nunca).
     const soltarTodos = () => { let hubo = false; for (const lado of LADOS) hubo = cortarCue(transportes[lado]) || hubo; if (hubo) setVersion((v) => v + 1); };
     const alOcultar = () => { if (document.visibilityState === 'hidden') soltarTodos(); };
@@ -143,6 +150,8 @@ function ConsolaDj({ diag, proveedor }) {
       alPerilla: (lado, tipo) => perillasRef.current.get(`${lado}:${tipo}`)?.(m.mezcla().canal[lado][CANAL_TIRA[tipo]], conexion.sinSincronizar(lado, tipo)),
       // Sub-paso 4: los transportes LOCALES de este efecto (no el ref): con StrictMode cada conexion usa los suyos.
       alTransporte: (lado, accion) => { if (accionMidi(transportes[lado], accion)) setVersion((v) => v + 1); },
+      alJog: (lado, grados, t) => { enSilencio(() => jogs[lado].girar(grados, t)); },
+      alToque: (lado, si) => marcarPlato(vistasRef.current[lado]?.plato, 'tocado', si),
     });
     midiRef.current = conexion;
     setMidi(conexion.estado());
@@ -175,6 +184,7 @@ function ConsolaDj({ diag, proveedor }) {
       document.removeEventListener('visibilitychange', alOcultar);
       for (const lado of LADOS) cortarCue(transportes[lado]);   // antes de cerrar el motor: el deck todavía responde
       if (transportesRef.current === transportes) transportesRef.current = { A: null, B: null };
+      if (jogsRef.current === jogs) jogsRef.current = { A: null, B: null };
       for (const lado of LADOS) { controles[lado]?.abort(); controles[lado] = null; }
       m.cerrar();          // también cierra la conexión MIDI (alCerrar)
       conexion.cerrar();   // idempotente
@@ -242,7 +252,7 @@ function ConsolaDj({ diag, proveedor }) {
 
   // Tiempo de los decks: un rAF mientras la consola está montada, escribiendo sólo si cambió. Desde 3a-3 el MISMO cuadro
   // escribe el plato (la marca y el anillo), por ref y sin React.
-  // { tiempo, rango, arrastrando, ultimo, ultimoTxt, marca, anillo, ultimoAng, ultimoOff, dur }
+  // { tiempo, rango, arrastrando, ultimo, ultimoTxt, plato, marca, anillo, ultimoAng, ultimoOff, dur }
   const vistasRef = useRef({ A: null, B: null });
   useEffect(() => {
     let id = 0;
@@ -305,7 +315,7 @@ function ConsolaDj({ diag, proveedor }) {
       ui={ui[lado]} vistas={vistasRef.current} onCargar={cargar} onCancelar={cancelarAviso}
       cueActivo={!!cue?.activo[lado]} Insignia={Insignia} color={colores[lado]}
       colores={colores} onElegirColor={elegirColorDeck} menuAbierto={menuColor === lado} onMenuColor={setMenuColor}
-      transporte={transportesRef.current[lado]} onPlay={tocarPlay} refrescar={refrescar} />
+      transporte={transportesRef.current[lado]} onPlay={tocarPlay} onGirar={girarPlato} refrescar={refrescar} />
   );
   return (
     <>
@@ -377,11 +387,44 @@ function CueTransporte({ lado, c, cargado, refrescar }) {
 // el disco con tres ranuras y la marca que gira. El anillo y la marca los escribe el rAF de la consola por ref (refAnillo,
 // refMarca): React sólo pinta su offset y su giro iniciales, que no cambian entre renders (el color sí, por style).
 // Los tiempos van al centro (children).
-function PlatoDj({ vista, color, children }) {
+// DJ-TREN-1, bloque 3: se arrastra con el puntero (onGirar → jog.js): en pausa busca, sonando empuja o frena. El giro es el
+// cambio de ANGULO del puntero alrededor del centro, a la derecha = adelante; cerca del centro el angulo no dice nada y no
+// cuenta. data-girando (raton) y data-tocado (la DDJ) solo aclaran el disco; los escriben los eventos, sin React. Con el
+// teclado se busca con la barra de posicion.
+const CENTRO_MUERTO = 0.12;   // del ancho del plato, desde el centro
+const marcarPlato = (el, cual, si) => { if (!el) return; if (si) el.dataset[cual] = '1'; else delete el.dataset[cual]; };
+function PlatoDj({ lado, vista, color, cargado, onGirar, children }) {
+  const refPlato = useCallback((el) => { vista.plato = el; }, [vista]);
+  const giro = useRef(null);   // { id, ang } del arrastre en curso
+  const angulo = (e) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    const x = e.clientX - (r.left + r.width / 2), y = e.clientY - (r.top + r.height / 2);
+    return Math.hypot(x, y) < r.width * CENTRO_MUERTO ? null : (Math.atan2(y, x) * 180) / Math.PI;
+  };
+  const alApretar = (e) => {
+    if (!cargado || e.button !== 0 || giro.current) return;
+    try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* sin un puntero activo con ese id */ }
+    giro.current = { id: e.pointerId, ang: angulo(e) };
+    marcarPlato(e.currentTarget, 'girando', true);
+  };
+  const alMover = (e) => {
+    const g = giro.current;
+    if (!g || g.id !== e.pointerId) return;
+    if (!(e.buttons & 1)) { alSoltar(e); return; }   // se solto fuera y no hubo captura
+    const ang = angulo(e);
+    if (ang !== null && g.ang !== null) onGirar(lado, difGrados(g.ang, ang), e.timeStamp);
+    g.ang = ang;
+  };
+  const alSoltar = (e) => {
+    if (giro.current?.id !== e.pointerId) return;
+    giro.current = null;
+    marcarPlato(e.currentTarget, 'girando', false);
+  };
   const refAnillo = useCallback((el) => { vista.anillo = el; vista.ultimoOff = null; }, [vista]);
   const refMarca = useCallback((el) => { vista.marca = el; vista.ultimoAng = null; }, [vista]);
   return (
-    <div className="dj-plato">
+    <div className="dj-plato" ref={refPlato} data-lado={lado} data-cargado={cargado ? '1' : '0'}
+      onPointerDown={alApretar} onPointerMove={alMover} onPointerUp={alSoltar} onPointerCancel={alSoltar} onLostPointerCapture={alSoltar}>
       <svg className="dj-plato-svg" viewBox={`0 0 ${2 * PLATO_C} ${2 * PLATO_C}`} aria-hidden="true" focusable="false">
         <circle className="dj-plato-aro" cx={PLATO_C} cy={PLATO_C} r={PLATO_R} strokeWidth="6" />
         {/* style sólo lleva stroke: stroke-dashoffset es ATRIBUTO y lo escribe el rAF (un style lo taparía). */}
@@ -462,7 +505,7 @@ function SelectorColor({ lado, colores, refLetra, punteroEnLetra, onElegir, onCe
   );
 }
 
-function Deck({ lado, deck, estado, ui, vistas, onCargar, onCancelar, cueActivo, Insignia, transporte, onPlay, refrescar, color,
+function Deck({ lado, deck, estado, ui, vistas, onCargar, onCancelar, cueActivo, Insignia, transporte, onPlay, onGirar, refrescar, color,
   colores, onElegirColor, menuAbierto, onMenuColor }) {
   const cargado = !!estado?.cargado;
   // 3a-3c-3: la letra abre y cierra el menu de colores de este deck. punteroEnLetra: un pointerdown en la letra con el
@@ -480,7 +523,7 @@ function Deck({ lado, deck, estado, ui, vistas, onCargar, onCancelar, cueActivo,
 
   // Refs por callback: el rAF de la consola escribe en estos nodos. `dur`: la duración que usa el anillo del plato.
   const vista = (vistas[lado] ??= { tiempo: null, rango: null, arrastrando: false, ultimo: null, ultimoTxt: null,
-    marca: null, anillo: null, ultimoAng: null, ultimoOff: null, dur: 0 });
+    plato: null, marca: null, anillo: null, ultimoAng: null, ultimoOff: null, dur: 0 });
   vista.dur = duracion;
   const refTiempo = useCallback((el) => { vista.tiempo = el; vista.ultimoTxt = null; }, [vista]);
   const refRango = useCallback((el) => { vista.rango = el; vista.ultimo = null; }, [vista]);
@@ -543,7 +586,7 @@ function Deck({ lado, deck, estado, ui, vistas, onCargar, onCancelar, cueActivo,
       </div>
 
       {/* 3a-3 (D21): los tiempos, los MISMOS elementos de siempre, al centro del plato; la barra de posición sigue abajo. */}
-      <PlatoDj vista={vista} color={color}>
+      <PlatoDj lado={lado} vista={vista} color={color} cargado={cargado} onGirar={onGirar}>
         <div className="dj-deck-tiempos">
           <span className="dj-deck-transcurrido" ref={refTiempo}>0:00</span>
           <span className="dj-deck-duracion">{mmss(duracion)}</span>

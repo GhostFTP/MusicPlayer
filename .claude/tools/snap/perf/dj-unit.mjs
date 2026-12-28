@@ -3483,6 +3483,202 @@ const motorFalso = (log = []) => ({
   }
 }
 
+// -- DJ-TREN-1, bloque 3: el giro del plato. jog.js (que hace un giro), empuje.js (la cuenta), el motor (empujar, con un
+// AudioContext falso cuyo playbackRate anota lo programado y se SIMULA aparte) y midi.js (los CC relativos y el toque).
+{
+  const { crearJog, difGrados, EMPUJE_MAX, VENTANA_MS } = await desde('music-client/src/djrev/jog.js');
+  const { enEmpuje, finEmpuje, programarEmpuje, EMPUJE_BLOQUES } = await desde('music-client/src/djrev/motor/empuje.js');
+  const { TAU } = await desde('music-client/src/djrev/motor/motor.js');
+  const { SENTIDO_JOG, PASOS_POR_VUELTA, MAPA_JOG, gradosJog } = await desde('music-client/src/djrev/motor/midi.js');
+  const casi = (a, b, tol = 1e-9) => Number.isFinite(a) && Math.abs(a - b) <= tol;
+  const deckJog = (o = {}) => {
+    const d = { pos: 10, duracion: 100, sonando: false, cargado: true, seeks: [], empujes: [], ...o };
+    d.api = { estado: () => ({ cargado: d.cargado, sonando: d.sonando, duracion: d.duracion }), posicion: () => d.pos,
+      seek: (s) => { d.seeks.push(s); d.pos = s; }, empujar: (v) => { d.empujes.push(v); return true; } };
+    return d;
+  };
+
+  {
+    const c = [[0, 90, 90], [90, 0, -90], [170, -170, 20], [-170, 170, -20], [0, 180, 180], [10, 10, 0], [350, 10, 20]];
+    ok('jog_dif_grados_camino_corto', c.every(([a, b, e]) => casi(difGrados(a, b), e)), { c: c.map(([a, b]) => difGrados(a, b)) });
+  }
+  {
+    const d = deckJog(), j = crearJog(d.api);
+    const r = [j.girar(360, 0), j.girar(-90, 1)], p1 = d.pos;
+    j.girar(-36000, 2); const p2 = d.pos, tope0 = j.girar(-10, 3);
+    j.girar(360000, 4); const p3 = d.pos, topeF = j.girar(10, 5);
+    ok('jog_en_pausa_busca_una_vuelta_1_8_s', r.every(Boolean) && casi(p1, 10 + 1.8 - 0.45) && p2 === 0 && tope0 === false && p3 === 100 && topeF === false && d.empujes.length === 0,
+      { p1, p2, p3, r, tope0, topeF });
+  }
+  {
+    const d = deckJog({ sonando: true }), j = crearJog(d.api);
+    j.girar(6, 0); j.girar(-6, 1000); j.girar(200, 2000); j.girar(-200, 3000);
+    const [suave, atras, tope, topeAtras] = d.empujes;
+    // La misma vuelta repartida en 10 mensajes dentro de la ventana empuja igual que en uno; fuera de la ventana ya no cuenta.
+    const e = deckJog({ sonando: true }), k = crearJog(e.api);
+    for (let i = 0; i < 10; i++) k.girar(0.6, i);
+    const junta = e.empujes.at(-1);
+    k.girar(0.6, 9 + VENTANA_MS);
+    ok('jog_sonando_empuja_segun_la_velocidad_y_no_busca', suave > 0 && casi(atras, -suave) && tope === EMPUJE_MAX && topeAtras === -EMPUJE_MAX && EMPUJE_MAX <= 0.2
+      && casi(junta, suave) && casi(e.empujes.at(-1), suave / 10) && d.seeks.length === 0 && e.seeks.length === 0, { empujes: d.empujes, junta, sola: e.empujes.at(-1) });
+  }
+  {
+    const d = deckJog({ cargado: false }), j = crearJog(d.api);
+    const r = [j.girar(90, 0), crearJog(null).girar(90, 0), crearJog(deckJog().api).girar(NaN, 0), crearJog(deckJog().api).girar(0, 0)];
+    ok('jog_sin_pista_o_giro_invalido_nada', r.every((x) => x === false) && d.seeks.length === 0 && d.empujes.length === 0, { r });
+  }
+
+  // Un playbackRate falso: guarda lo programado como un AudioParam (cancelScheduledValues quita desde t) y `integrar` avanza
+  // paso a paso con la definicion de setTargetAtTime, sin usar empuje.js. → { avance, tasa } entre t1 y t2.
+  const paramFalso = () => {
+    const p = { ev: [] };
+    p.cancelScheduledValues = (t) => { p.ev = p.ev.filter((e) => e.t < t); };
+    p.setTargetAtTime = (v, t, tau) => { p.ev.push({ v, t, tau }); p.ev.sort((a, b) => a.t - b.t); };
+    p.integrar = (desde0, t1, t2) => {
+      const h = 2e-5;
+      let v = 1, avance = 0;
+      for (let t = desde0; t < t2 - h / 2; t += h) {
+        const e = p.ev.filter((x) => x.t <= t + h / 2).at(-1);
+        const antes = v;
+        if (e) v += (e.v - v) * (1 - Math.exp(-h / e.tau));
+        if (t >= t1 - h / 2) avance += ((antes + v) / 2) * h;
+      }
+      return { avance, tasa: v };
+    };
+    return p;
+  };
+  class NodoJog { constructor(c) { this.context = c; } connect(d) { return d; } disconnect() {} }
+  const prmJog = (v) => ({ value: v, setTargetAtTime() {}, setValueAtTime() {}, cancelScheduledValues() {} });
+  class ACJog {
+    constructor(op) { this.sampleRate = 44100; this.state = 'running'; this.currentTime = op?.sinkId ? 50 : 5; this.sinkId = ''; this.destination = new NodoJog(this); this.fuentes = []; ACJog.lista.push(this); }
+    createGain() { const n = new NodoJog(this); n.gain = prmJog(1); return n; }
+    createBiquadFilter() { const n = new NodoJog(this); Object.assign(n, { type: 'lowpass', frequency: prmJog(350), Q: prmJog(1), gain: prmJog(0), detune: prmJog(0) }); return n; }
+    createBufferSource() { const n = new NodoJog(this); n.playbackRate = paramFalso(); n.start = (cuando, offset) => { n.inicio = { cuando, offset }; }; n.stop = (t) => { n.parada = t ?? 'ya'; }; this.fuentes.push(n); return n; }
+    setSinkId(id) { this.sinkId = id; return Promise.resolve(); }
+    addEventListener() {} removeEventListener() {}
+    resume() { return Promise.resolve(); }
+    close() { this.state = 'closed'; return Promise.resolve(); }
+  }
+  const conMotor = async (fn) => {
+    const AC0 = globalThis.AudioContext;
+    globalThis.AudioContext = ACJog; ACJog.lista = [];
+    let m = null;
+    try {
+      m = crearMotor(); m.asegurarContexto();
+      m.decks.A.cargarBuffer({ duration: 100, length: 4410000, numberOfChannels: 2, sampleRate: 44100 });
+      return await fn(m, m.decks.A, ACJog.lista[0]);
+    } catch (e) { return { lanzo: String(e?.stack ?? e) }; } finally { m?.cerrar(); globalThis.AudioContext = AC0; }
+  };
+
+  {
+    const r = await conMotor(async (m, dk, c) => {
+      const enPausa = dk.empujar(0.1), nan = (dk.play(), dk.empujar(NaN)), f = c.fuentes[0];
+      const log = [];
+      const mirar = (t) => { c.currentTime = t; log.push({ t, pos: dk.posicion(), sim: f.playbackRate.integrar(5, 5, t).avance }); };
+      for (const [t, v] of [[6, 0.1], [6.004, 0.08], [6.05, -0.05], [6.3, 0.1], [6.31, 0.1]]) { mirar(t); dk.empujar(v); }
+      for (const t of [6.33, 6.4, 6.45, 6.6, 7, 9]) mirar(t);
+      return { enPausa, nan, fuentes: c.fuentes.length, log, tasa: f.playbackRate.integrar(5, 5, 7).tasa, corrido: dk.posicion() - 4 };
+    });
+    // En la guarda (10 ms) la posicion supone la tasa del arranque: a lo sumo 10 ms al 10 %. Fuera de ella, la integral exacta.
+    ok('empuje_posicion_es_la_integral_y_vuelve_a_1', !r.lanzo && r.enPausa === false && r.nan === false && r.fuentes === 1 && casi(r.tasa, 1, 1e-6) && r.corrido > 0.01
+      && r.log.every((x) => casi(x.pos, x.sim, x.t >= 6.33 ? 1e-4 : 1.1e-3)), r);
+  }
+  {
+    const r = await conMotor(async (m, dk, c) => {
+      dk.play(); c.currentTime = 6; dk.empujar(0.1); c.currentTime = 6.05; dk.seek(40);
+      const enSeek = dk.posicion(); c.currentTime = 6.5; const trasSeek = dk.posicion();
+      dk.empujar(-0.1); c.currentTime = 6.55; const antes = dk.posicion(); dk.pausa(); c.currentTime = 8;
+      const pausa = dk.posicion();
+      // La pista termina a mitad de un empujon: el proximo play arranca de 0 y cuenta normal.
+      dk.seek(99); dk.play(); c.currentTime = 9; dk.empujar(0.1); c.currentTime = 9.05; c.fuentes.at(-1).onended();
+      const alFinal = dk.posicion(); dk.play(); c.currentTime = 10.05;
+      return { enSeek, trasSeek, antes, pausa, alFinal, otra: dk.posicion(), fuentes: c.fuentes.length };
+    });
+    ok('empuje_seek_y_pausa_lo_cortan', !r.lanzo && r.enSeek === 40 && casi(r.trasSeek, 40.45) && casi(r.pausa, r.antes) && r.antes < 40.5 && r.alFinal === 100 && casi(r.otra, 1) && r.fuentes === 4, r);
+  }
+  {
+    const r = await conMotor(async (m, dk, c) => {
+      await m.fijarSalidaCue('salida-1', 'Audifonos', { abrir: true });
+      m.fijarCue('A', true); dk.play();
+      const cc = ACJog.lista[1], K = 45;
+      const f1 = cc.fuentes.at(-1);
+      const ir = (t) => { c.currentTime = t; cc.currentTime = t + K; };
+      ir(6); dk.empujar(0.1); ir(6.03); dk.empujar(0.06);
+      const evM = c.fuentes[0].playbackRate.ev.map((e) => [e.v, +(e.t).toFixed(6)]), evC = f1.playbackRate.ev.map((e) => [e.v, +(e.t - K).toFixed(6)]);
+      // Cada contexto alinea a SU rejilla de bloques: la hora puede diferir hasta un bloque; las duraciones, no.
+      const paso = (ev) => ev.slice(1).map((e, i) => e[1] - ev[i][1]);
+      ir(6.06); m.fijarDesfaseCue(0);   // resincronizar A MITAD de un empujon: la fuente nueva nace donde el master va a quedar
+      const f2 = cc.fuentes.at(-1);
+      ir(8);
+      return { iguales: evM.length === evC.length && evM.every((e, i) => e[0] === evC[i][0] && casi(e[1], evC[i][1], 0.003)) && casi(paso(evM).at(-1), paso(evC).at(-1), 2e-6), n: evM.length, otra: f2 !== f1, cue: f2.inicio.offset + (cc.currentTime - f2.inicio.cuando), master: dk.posicion() };
+    });
+    // Encender los audifonos A MITAD de un empujon y seguir girando: la fuente que nacio ahi queda corrida, y se rehace una vez
+    // cuando el plato para (400 ms de reloj real).
+    const q = await conMotor(async (m, dk, c) => {
+      await m.fijarSalidaCue('salida-1', 'Audifonos', { abrir: true });
+      const cc = ACJog.lista[1], K = 45, ir = (t) => { c.currentTime = t; cc.currentTime = t + K; };
+      dk.play(); ir(6); dk.empujar(0.1); ir(6.02); m.fijarCue('A', true);
+      for (const t of [6.04, 6.06, 6.08]) { ir(t); dk.empujar(0.1); }
+      const antes = cc.fuentes.length, f0 = cc.fuentes.at(-1);
+      ir(7); await new Promise((r2) => setTimeout(r2, 460));
+      const f = cc.fuentes.at(-1), g = c.fuentes.at(-1);
+      return { antes, despues: cc.fuentes.length, sinHueco: f0.parada === f.inicio.cuando, cue: f.inicio.offset + (7 + K - f.inicio.cuando), master: g.inicio.offset + (7 - g.inicio.cuando) };
+    });
+    ok('empuje_cue_encendido_girando_se_realinea', !q.lanzo && q.antes === 1 && q.despues === 2 && q.sinHueco && casi(q.cue, q.master, 1e-6), q);
+    // El relevo: tras el ultimo giro, otra fuente en una muestra ENTERA, en el instante exacto en que la vieja se para, y en la
+    // posicion que la cuenta da (a media muestra). Pausar antes de que arranque para las dos.
+    const v = await conMotor(async (m, dk, c) => {
+      dk.play(); c.currentTime = 6; dk.empujar(0.0731); c.currentTime = 6.5;
+      const corrido = dk.posicion() - 1.5;
+      await new Promise((r2) => setTimeout(r2, 460));
+      const [a, b] = c.fuentes, m1 = b.inicio.offset * 44100;
+      const o = { n: c.fuentes.length, corrido, entera: Math.abs(m1 - Math.round(m1)), juntas: a.parada === b.inicio.cuando, salto: (b.inicio.offset - (b.inicio.cuando - 5 + corrido)) * 44100, pos: dk.posicion() - 1.5 - corrido };
+      dk.pausa(); return { ...o, paradas: [a.parada, b.parada] };
+    });
+    ok('empuje_relevo_en_una_muestra_entera_sin_hueco', !v.lanzo && v.n === 2 && v.entera < 1e-3 && v.juntas && Math.abs(v.salto) <= 0.51 && casi(v.pos, 0, 2e-5) && v.paradas.every((x) => x === 'ya'), v);
+    ok('empuje_el_cue_recibe_la_misma_rampa_y_sigue_en_fase', !r.lanzo && r.iguales && r.n === 3 && r.otra && casi(r.cue, r.master, 1e-6) && r.master > 3.005, r);
+  }
+  {
+    const q = 128 / 44100, horas = [0.3, 0.3007, 100 * q, 100 * q - 1e-12, 12345.678].map((d) => ({ d, ...programarEmpuje(paramFalso(), d, 1.1, TAU, 44100) }));
+    const emp = { ...horas[1], p0: 20, r0: 1, v: 1.1 };
+    const fin = finEmpuje(emp, TAU), a = enEmpuje(emp, fin, TAU);
+    ok('empuje_dura_poco_y_no_puede_quedar_pegado', emp.dur <= 0.2 && fin - emp.t0 < 0.3 && casi(a.tasa, 1, 1e-5) && casi(a.pos - 20 - (fin - emp.t0), 0.1 * EMPUJE_BLOQUES * q, 1e-6), { a, fin });
+    // A mitad de un bloque de 128 muestras y por bloques enteros: es lo que hace exacta la cuenta (medido en Chromium).
+    ok('empuje_alineado_a_mitad_de_bloque', horas.every((h) => casi((h.t0 / q) % 1, 0.5, 1e-6) && h.t0 > h.d && h.t0 - h.d < 2 * q && casi(h.dur / q, EMPUJE_BLOQUES, 1e-9)), { horas });
+  }
+
+  // midi.js: el jog es RELATIVO (dos mensajes iguales son dos giros) y no pasa por el combinador ni por el motor.
+  const conMidi = async () => {
+    const oy = new Set();
+    const puerto = { name: 'DDJ-400', state: 'connected', addEventListener: (t, fn) => { if (t === 'midimessage') oy.add(fn); }, removeEventListener: (t, fn) => { oy.delete(fn); }, open: () => Promise.resolve() };
+    const acc = { inputs: new Map([['1', puerto]]), addEventListener: (t, fn) => { acc.cambio = fn; }, removeEventListener() {} };
+    const giros = [], toques = [], log = [];
+    const cx = crearConexionMidi({ motor: motorFalso(log), nav: { requestMIDIAccess: () => Promise.resolve(acc) }, ahora: () => 0,
+      alJog: (l, g, t) => giros.push([l, g, t]), alToque: (l, si) => toques.push(`${l}:${si}`) });
+    await cx.conectar();
+    return { giros, toques, log, cx, puerto, acc, enviar: (...b) => { for (const fn of [...oy]) fn({ data: Uint8Array.from(b), timeStamp: 7 }); } };
+  };
+  {
+    const a = await conMidi();
+    a.enviar(0xb0, 0x22, 65); a.enviar(0xb0, 0x22, 65); a.enviar(0xb0, 0x21, 63); a.enviar(0xb1, 0x22, 70); a.enviar(0xb1, 0x21, 64); a.enviar(0xb2, 0x22, 70);
+    const u = (360 / PASOS_POR_VUELTA) * SENTIDO_JOG;
+    ok('midi_jog_relativo_por_lado_sin_duplicados', JSON.stringify(a.giros) === JSON.stringify([['A', u, 7], ['A', u, 7], ['A', -u, 7], ['B', 6 * u, 7]]) && a.log.length === 0
+      && Object.keys(MAPA_JOG).every((k) => !(k in MAPA_DDJ400)), { giros: a.giros, log: a.log });
+    ok('midi_jog_mayor_que_64_es_adelante', [1, -1].includes(SENTIDO_JOG) && gradosJog(65) > 0 && gradosJog(63) < 0 && gradosJog(64) === 0 && gradosJog(65) === -gradosJog(63), { sentido: SENTIDO_JOG });
+  }
+  {
+    const a = await conMidi();
+    a.enviar(0x90, 0x36, 127); a.enviar(0x90, 0x36, 127); a.enviar(0x90, 0x36, 0); a.enviar(0x91, 0x36, 127);
+    a.puerto.state = 'disconnected'; a.acc.cambio({});
+    ok('midi_jog_toque_y_se_suelta_al_desconectar', a.toques.join() === 'A:true,A:false,B:true,B:false', { toques: a.toques });
+  }
+  {
+    const { readFileSync } = await import('node:fs');
+    const malos = ['jog.js', 'motor/empuje.js'].filter((f) => /\b(import|document|window|performance|Date|setTimeout|Math\.random)\b/.test(readFileSync(join(ROOT, 'music-client/src/djrev', f), 'utf8').split('\n').map((l) => l.replace(/\/\/.*$/, '')).join('\n')));
+    ok('jog_y_empuje_puros', malos.length === 0, { malos });
+  }
+}
+
 const fails = Object.entries(R).filter(([, v]) => (typeof v === 'object' ? !v.ok : !v));
 console.log(JSON.stringify(R, null, 1));
 console.log(`\ndj-unit: ${Object.keys(R).length - fails.length}/${Object.keys(R).length}`);
