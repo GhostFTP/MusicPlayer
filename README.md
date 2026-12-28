@@ -126,6 +126,24 @@ Formatos soportados: `.mp3` `.flac` `.ogg` `.m4a` `.aac` `.wav` `.opus` `.wma`
 
 El scanner extrae los tags del archivo y guarda en la base de datos: título, artista, álbum, artista de álbum, año, número de pista, duración y carátula (si está embebida). Puedes re-escanear en cualquier momento — actualiza los existentes y añade los nuevos.
 
+### Calcular los niveles
+
+Los medidores de la app se mueven con los **niveles** de cada canción: su volumen y doce barras, 20 veces por segundo. Se calculan una sola vez, a mano y **después de escanear**:
+
+```bash
+cd music-server
+npm run niveles                     # las que falten
+npm run niveles -- --limite=20      # solo 20, para probar
+```
+
+- Necesita **ffmpeg** (en Docker ya viene; `FFMPEG=<ruta>` si no está en el PATH).
+- Corre en su propio proceso, de a una canción, con la prioridad más baja y 250 ms de pausa entre canciones (`--pausa=MS`). No escribe en la base.
+- Se puede cortar con Ctrl+C y volver a correr: salta lo ya hecho.
+- Una canción dañada se anota en `data/niveles/fallidas.json` y se sigue. Se intenta otra vez si cambia el archivo o su duración, o con `--reintentar`.
+- Se guardan en `data/niveles/` (en Docker, el volumen `musicplayer-data`): ~160 bytes por segundo de música, ~37 KB por canción. Los de una canción que ya no está no se borran solos; borrar la carpeta entera es seguro, se vuelven a calcular.
+- El formato, byte por byte, está en `src/niveles/formato.js`.
+- Pruebas: `npm run test:niveles` (el cálculo y el formato) y `npm run smoke:niveles` (el comando y la ruta, con audio generado y base temporal).
+
 ---
 
 ## Administración de usuarios
@@ -402,6 +420,7 @@ Desde la 1.19.0 el token tiene que ser de una cuenta que **todavía exista**: si
 | GET | `/api/tracks` | Listar canciones (`?search=`, `?artist=`, `?album=`) |
 | GET | `/api/tracks/:id` | Detalle de una canción |
 | GET | `/api/tracks/:id/cover` | Carátula |
+| GET | `/api/tracks/:id/niveles` | Los niveles de la canción, en binario (`src/niveles/formato.js`). La misma sesión que el audio, también con `?token=`. `404` si la canción no existe o no tiene niveles; ver [Calcular los niveles](#calcular-los-niveles) |
 | GET | `/api/tracks/:id/locutor` | La frase de locutor de la canción y sus escuchas previas: `{ estado, frase, escuchas, reintentar_s? }`. Contesta siempre al instante; ver [El locutor](#el-locutor) |
 | GET | `/api/albums` | Listar álbumes |
 | GET | `/api/albums/:album/tracks` | Canciones de un álbum |

@@ -3,6 +3,20 @@
 Novedades destacables de **SonoraRev**. El formato sigue
 [Keep a Changelog](https://keepachangelog.com/es/1.1.0/).
 
+## [1.49.0] - 2026-12-28
+
+### Técnico
+- **Niveles precalculados para los medidores de la app.** `npm run niveles` calcula de cada canción el volumen
+  izquierdo y derecho y doce barras, 20 veces por segundo, y los guarda en `data/niveles/`. Corre aparte del
+  servidor, de a una canción y con prioridad baja; se puede cortar y volver a correr, y una canción dañada se
+  anota y no lo detiene. No cambia la base ni la reproducción.
+- Nueva ruta `GET /api/tracks/:id/niveles`, con la misma sesión que el audio. Contesta `404` si la canción
+  todavía no tiene niveles.
+- La imagen de Docker ahora trae ffmpeg, que usa solo ese comando.
+
+### Para tener en cuenta
+- Por ahora no se ve nada distinto: la app va a mover sus medidores con estos datos en una versión próxima.
+
 ## [1.48.0] - 2026-12-10
 
 ### Nuevo
