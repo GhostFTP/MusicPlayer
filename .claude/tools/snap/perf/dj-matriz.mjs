@@ -48,7 +48,7 @@
 //   · decks_a_la_vista (sólo ventanas SIN cola y de 768 px de alto o más): la PROMESA literal de djrev/dj.css:18-20,
 //     «La lista de la biblioteca scrollea en su PROPIA caja (.dj-lista-scroll, el scroller de useWindowedRows): los
 //     decks quedan siempre a la vista.» → con el scroll de .main-content arriba, los dos .dj-deck enteros dentro de lo
-//     visible de .main-content. djrev/dj.css, .dj-lista-scroll (el 1031 desde DJ-TREN-1; 1082 desde 3a-3; 859 desde 3a-1, 815 antes y 807 antes de 1a T4b) no promete nada visible: es la medida de cs12 (dj-func), que
+//     visible de .main-content. djrev/dj.css, .dj-lista-scroll (el 1143 desde DJ-TREN-1; 1082 desde 3a-3; 859 desde 3a-1, 815 antes y 807 antes de 1a T4b) no promete nada visible: es la medida de cs12 (dj-func), que
 //     no se duplica; acá sólo se REGISTRAN el scroll vertical de .main-content (scrollV) y la X fuera de la lista
 //     (la fórmula de medirAlto, dj-func.mjs:1454-1465).
 //   Antes de medir cada celda, el scroll de .main-content se pone arriba (el clic de Playwright al armar el estado lo
@@ -149,10 +149,10 @@ const REG = { celdas: {}, cola_registro: {}, tablet: {} };   // lo que sólo se 
 // con DJ_MATRIZ_CAPTURAS_TODAS=1, los 11 estados × las 12 ventanas; DJ_MATRIZ_CAPTURAS_ESTADOS y
 // DJ_MATRIZ_CAPTURAS_VENTANAS (listas separadas por comas) reemplazan el subconjunto. La tablet (abajo) captura siempre
 // sus tres estados. Junto a las PNG, medidas.json: por captura, la caja de .dj-cue-fila y de cada hijo, y del select
-// (caja, scrollWidth/clientWidth, el texto elegido y su ancho con la fuente del select) — para el experimento D2. 0a C2: en este modo, raster determinista y registro congelado; con DJ_MATRIZ_ESTILOS=1 ademas estilos.json (dj-matriz-identidad.mjs).
+// (caja, scrollWidth/clientWidth, el texto elegido y su ancho con la fuente del select) — para el experimento D2. 0a C2: en este modo, raster determinista y registro congelado; con DJ_MATRIZ_CAPTURAS_SENAL=1 las pistas suenan a algo (las ondas no salen planas) y van a mitad; con DJ_MATRIZ_ESTILOS=1 ademas estilos.json (dj-matriz-identidad.mjs).
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(HERE, '..', '..', '..', '..');
-const CAPT = process.env.DJ_MATRIZ_CAPTURAS === '1';
+const CAPT = process.env.DJ_MATRIZ_CAPTURAS === '1', SENAL = CAPT && process.env.DJ_MATRIZ_CAPTURAS_SENAL === '1';
 const deComas = (v) => (v ? v.split(',').map((x) => x.trim()).filter(Boolean) : null);
 const TODAS = process.env.DJ_MATRIZ_CAPTURAS_TODAS === '1';
 const CAPT_ESTADOS = deComas(process.env.DJ_MATRIZ_CAPTURAS_ESTADOS) ?? (TODAS ? null : ['e1', 'e3', 'e5', 'e7a', 'e8', 'e10']);
@@ -416,10 +416,30 @@ const medirFilaCue = () => {
   }
   return { fila: f ? { caja: caja(f), scrollWidth: f.scrollWidth, clientWidth: f.clientWidth, hijos: [...f.children].map((h) => ({ clase: nombre(h), caja: caja(h), scrollWidth: h.scrollWidth, clientWidth: h.clientWidth })) } : null, select };
 };
+// Una señal inventada (golpes que decaen sobre un fondo) escrita en cada AudioBuffer al decodificar, y los decks a 40 y 71 s.
+async function ponerSenal(p) {
+  for (const [lado, pos] of [['A', '40'], ['B', '71']]) {
+    const r = p.locator(`.dj-deck[data-lado="${lado}"] .dj-deck-seek`);
+    if (await r.isEnabled().catch(() => false)) await r.fill(pos);
+  }
+  await sleep(300);
+}
+if (SENAL) await p0.addInitScript(() => {
+  const P = BaseAudioContext.prototype, v = P.decodeAudioData; let n = 0;
+  P.decodeAudioData = async function (...a) {
+    const b = await v.apply(this, a), d = b.getChannelData(0), fs = b.sampleRate, golpe = [0.47, 0.54][n++ % 2];
+    for (let i = 0; i < d.length; i++) {
+      const t = i / fs, f = (t % golpe) / golpe, g = (t % (golpe * 2)) / golpe - 1;
+      d[i] = (0.75 * Math.exp(-7 * f) + (g > 0 ? 0.35 * Math.exp(-12 * g) : 0) + 0.12 + 0.08 * Math.sin(t)) * Math.sin(i * 0.9 + n) * (0.8 + 0.2 * Math.sin(t / 3));
+    }
+    return b;
+  };
+});
 async function capturar(nombreArchivo, estado, ventana) {
   if (!CAPT) return;
   if (!(ventana.startsWith('tablet_') || ((!CAPT_ESTADOS || CAPT_ESTADOS.includes(estado)) && (!CAPT_VENTANAS || CAPT_VENTANAS.includes(ventana))))) return;
   medidasCaptura[nombreArchivo] = await p.evaluate(medirFilaCue);
+  if (SENAL) await ponerSenal(p);
   await p.mouse.move(0, 0); await congelarRegistro(p);
   await p.evaluate(() => new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res))));
   await p.screenshot({ path: join(CAPT_DIR, nombreArchivo), animations: 'disabled', caret: 'hide', scale: 'css' }); if (estilos) await estilos.guardar(p, nombreArchivo); await restaurarRegistro(p);

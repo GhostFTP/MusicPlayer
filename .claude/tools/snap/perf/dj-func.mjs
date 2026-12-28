@@ -124,6 +124,9 @@
 //         con la marca y el anillo en su lugar; sonando empujan (js3, js5) o frenan (js4) y la velocidad vuelve a 1 con la
 //         posicion corrida y fija; y el final REAL de la pista cae donde lo predice la posicion (js6). El sentido del giro y
 //         los pasos por vuelta del aparato NO estan medidos: aca solo se prueba lo que dicen SENTIDO_JOG y PASOS_POR_VUELTA.
+//   · on  (DJ-TREN-1, bloque 4: las ondas) apiladas arriba de los decks, a todo el ancho, con la linea al centro (on1); en 0 solo
+//         hay onda a la derecha, en el medio a los dos lados y al final solo a la izquierda, con el color de su deck (on2);
+//         cambiar el color la repinta (on3); en pausa no se dibuja y sonando si (on4); cargar baja la pista UNA vez (on5).
 // El audio es el WAV sintético de tablet-util (120 s). El play()/pause() nativo y history.back/go se
 // cuentan instrumentando los prototipos en la página.
 //
@@ -2113,6 +2116,85 @@ if (soloBloque('principal')) try {   // A1: DJ_SOLO, ver el final
   const j6f = await esperar(() => p.evaluate(() => window.__js.fin), 4000, 50);
   const j6d = await esperarDeck('A', (d) => d.estado === 'pausa', 1000);
   ok('js6_tras_el_empujon_la_pista_termina_donde_dice_la_posicion', j6e.corrido[1] > 0.04 && !!j6f && Math.abs(j6f - j6p) < 0.035 && !!j6d, { corrido: j6e.corrido, predicho: j6p, real: j6f, dif: j6f - j6p });
+  // ── on (DJ-TREN-1, bloque 4): las ondas. A y B cargadas, en pausa. Lo dibujado se lee de los pixeles del canvas.
+  const onda = (lado) => p.evaluate((l) => {
+    const c = document.querySelector(`.dj-onda[data-lado="${l}"]`);
+    if (!c || !c.width) return null;
+    const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+    let izq = 0, der = 0, max = 0, color = null;
+    for (let y = 0; y < c.height; y++) for (let x = 0; x < c.width; x++) {
+      const k = (y * c.width + x) * 4, a = d[k + 3];
+      if (a > max) { max = a; color = [d[k], d[k + 1], d[k + 2]]; }
+      if (a < 128 || Math.abs(x - c.width / 2) < 3) continue;
+      if (x < c.width / 2) izq++; else der++;
+    }
+    return { izq, der, color, picos: Number(c.dataset.picos ?? 0) };
+  }, lado);
+  const ondaTras = async (lado, pos) => { await fijar(lado, pos); await dosCuadros(); return onda(lado); };
+  await esperar(() => p.evaluate(() => [...document.querySelectorAll('.dj-onda')].every((c) => c.dataset.picos)), 3000, 50);
+  const o1 = await p.evaluate(() => {
+    const q = (s) => { const r = document.querySelector(s).getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, b: r.bottom }; };
+    const linea = getComputedStyle(document.querySelector('.dj-ondas'), '::after');
+    return { caja: q('.dj-ondas'), A: q('.dj-onda[data-lado="A"]'), B: q('.dj-onda[data-lado="B"]'), decks: q('.dj-decks'), izq: parseFloat(linea.left), ancho: parseFloat(linea.width), oculto: document.querySelector('.dj-ondas').getAttribute('aria-hidden') };
+  });
+  ok('on1_dos_ondas_apiladas_a_todo_el_ancho_sobre_los_decks', Math.abs(o1.caja.l - o1.decks.l) < 1 && Math.abs(o1.caja.r - o1.decks.r) < 1 && o1.caja.b <= o1.decks.t && o1.A.b <= o1.B.t && o1.A.r - o1.A.l > 900
+    && Math.abs(o1.izq + o1.ancho / 2 - (o1.A.r - o1.A.l) / 2) <= 1 && o1.oculto === 'true', o1);
+  const o2 = { ini: await ondaTras('A', 0), medio: await ondaTras('A', 60), fin: await ondaTras('A', 120), B: await ondaTras('B', 60) };
+  const parecido = (c, hex) => !!c && [1, 3, 5].every((i, k) => Math.abs(parseInt(hex.slice(i, i + 2), 16) - c[k]) <= 3);
+  ok('on2_onda_centrada_en_la_posicion_con_el_color_del_deck', o2.ini?.izq === 0 && o2.ini.der > 500 && o2.medio?.izq > 500 && o2.medio.der > 500 && o2.fin?.der === 0 && o2.fin.izq > 500
+    && o2.ini.picos === 120 * 150 && parecido(o2.medio.color, '#22c55e') && parecido(o2.B?.color, '#60a5fa'), o2);
+  await p.locator(sel('A', '.dj-deck-lado')).click();
+  const hexNuevo = await p.evaluate(() => { const b = [...document.querySelectorAll('.dj-colores-muestra')].find((x) => x.getAttribute('aria-pressed') === 'false' && !/deck/i.test(x.title)); const m = getComputedStyle(b).backgroundColor.match(/\d+/g).map(Number); b.click(); return m; });
+  await sleep(100); await p.evaluate(() => window.scrollTo(0, 0));
+  await dosCuadros();   // en pausa y sin mover la posicion: lo unico que cambia es el color
+  const o3 = await onda('A');
+  ok('on3_el_color_elegido_repinta_la_onda', !!o3?.color && o3.color.every((v, i) => Math.abs(v - hexNuevo[i]) <= 3) && !parecido(o3.color, '#22c55e'), { o3, hexNuevo });
+  await p.locator(sel('A', '.dj-deck-lado')).click(); await p.locator('.dj-colores-fabrica').click(); await sleep(100);
+  const contarDibujos = (ms) => p.evaluate((ms) => new Promise((res) => {
+    const P = CanvasRenderingContext2D.prototype, v = P.clearRect; let n = 0;
+    P.clearRect = function (...a) { n++; return v.apply(this, a); };
+    setTimeout(() => { P.clearRect = v; res(n); }, ms);
+  }), ms);
+  const quieta = await contarDibujos(400);
+  await p.locator(sel('A', '.dj-play')).click(); await esperarDeck('A', (d) => d.estado === 'sonando', 2000);
+  const viva = await contarDibujos(400);
+  await p.locator(sel('A', '.dj-play')).click(); await esperarDeck('A', (d) => d.estado === 'pausa', 2000);
+  ok('on4_en_pausa_no_dibuja_y_sonando_si', quieta === 0 && viva >= 8, { quieta, viva });
+  let bajadas5 = 0;
+  const contarPedido = (r) => { if (/\/stream\//.test(r.url())) bajadas5++; };
+  p.on('request', contarPedido);
+  await cargarEn('B', n1); await esperarDeck('B', (d) => d.estado === 'pausa');
+  const o5 = await esperar(async () => { const o = await onda('B'); return o?.picos ? o : null; }, 3000, 50);
+  await sleep(200); p.off('request', contarPedido);
+  ok('on5_la_onda_no_vuelve_a_bajar_la_pista', bajadas5 === 1 && !!o5, { bajadas5, picos: o5?.picos });
+  // on6: otra pista en el deck corta el calculo de la anterior: los picos se escriben UNA vez. El reloj de la pagina adelantado
+  // (cada mirada, 7 ms) y los setTimeout de 0 demorados alargan el primer calculo a varios segundos.
+  await p.evaluate(() => {
+    const now = performance.now.bind(performance), st = window.setTimeout; let off = 0, freno = true;
+    performance.now = () => now() + (freno ? (off += 7) : off);
+    window.setTimeout = (f, ms, ...a) => st(f, freno && !ms ? 40 : ms, ...a);
+    const c = document.querySelector('.dj-onda[data-lado="B"]'); let n = 0;
+    const mo = new MutationObserver((l) => { for (const m of l) if (m.target.dataset.picos) n++; });
+    mo.observe(c, { attributes: true, attributeFilter: ['data-picos'] });
+    window.__on6 = { soltar() { freno = false; }, fin() { mo.disconnect(); window.setTimeout = st; return n; } };
+  });
+  await cargarEn('B', n2); await esperarDeck('B', (d) => d.titulo === n2.title && d.estado === 'pausa');
+  const o6a = await onda('B');
+  await cargarEn('B', n1); await esperarDeck('B', (d) => d.titulo === n1.title && d.estado === 'pausa');
+  await p.evaluate(() => window.__on6.soltar());
+  await esperar(async () => (await onda('B'))?.picos || null, 5000, 50); await sleep(400);
+  const o6n = await p.evaluate(() => window.__on6.fin());
+  ok('on6_otra_pista_corta_el_calculo_de_la_anterior', o6a?.picos === 0 && o6n === 1, { mientras: o6a?.picos, escrituras: o6n });
+  // on7: al cambiar de ancho el canvas no se pinta vacio ni un cuadro (se mira despues del ResizeObserver de la consola, que es
+  // anterior a este) y termina con el tamano nuevo.
+  const o7 = await p.evaluate(() => new Promise((res) => {
+    const caja = document.querySelector('.dj-ondas'), c = caja.querySelector('.dj-onda[data-lado="A"]'); const vistos = [];
+    const hay = () => { const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; for (let i = 3; i < d.length; i += 4) if (d[i] > 100) return true; return false; };
+    const ro = new ResizeObserver(() => { vistos.push(hay()); if (vistos.length < 6) { caja.style.width = (900 - vistos.length * 20) + 'px'; return; }
+      ro.disconnect(); setTimeout(() => { const r = { vistos, w: c.width, css: c.clientWidth, dpr: devicePixelRatio, fin: hay() }; caja.style.width = ''; res(r); }, 100); });
+    ro.observe(caja);
+  }));
+  ok('on7_al_redimensionar_la_onda_no_queda_vacia', o7.vistos.length === 6 && o7.vistos.every(Boolean) && o7.fin && o7.w === Math.round(o7.css * Math.min(2, o7.dpr)) && o7.css < 850, o7);
   ok('js7_sin_errores', errores.length === errJs, { errores: errores.slice(errJs) });
   await p.evaluate(() => { AudioBufferSourceNode.prototype.start = window.__jsStart; delete window.__jsStart; });
   // ── cc (sub-paso e2c): con ?diag=1 otra vez, A sonando.
@@ -2295,20 +2377,20 @@ if (soloBloque('principal')) try {   // A1: DJ_SOLO, ver el final
     && q10a.sinks.length === q10.sinks.length && q10b.sinks.length === q10.sinks.length && q10a.cues === q10.cues && q10b.cues === q10.cues,
   { q10, q10a, q10b, u10a: u10a.textoEstado, u10b: u10b.textoEstado });
   REG.alto_en_sesion = await medirAlto();
-  // cs12: el alto de la biblioteca (djrev/dj.css desde 0a C4, .dj-lista-scroll = calc(100vh − 1031px), medido en este mismo
+  // cs12: el alto de la biblioteca (djrev/dj.css desde 0a C4, .dj-lista-scroll = calc(100vh − 1143px), medido en este mismo
   // estado: decks cargados con su registro, «Mezcla» y «Audífonos» con una salida lista, el aviso de 3-4 y, desde e3b,
   // la fila de volumen y desfase; 1a T4b: la Mezcla con las dos tiras de perillas, en una fila a 1280, y X medido = 815, era
-  // 807; 3a-1: el botón de audífonos bajo cada tira, X medido = 859; 3a-3: el plato de 240 px en cada deck, X medido = 1082; DJ-TREN-1: el mezclador entre los decks, X medido = 1031).
-  // Desde 3a-3 se mide a 1280×1400 (antes 1200): a 1200 la lista pediría 1200 − 1031 = 169 px y manda su mínimo de 240 (D13:
+  // 807; 3a-1: el botón de audífonos bajo cada tira, X medido = 859; 3a-3: el plato de 240 px en cada deck, X medido = 1082; DJ-TREN-1: el mezclador entre los decks, X medido = 1031, y con las ondas arriba, 1143).
+  // Desde 3a-3 se mide a 1280×1400 (antes 1200): a 1200 la lista pediría 1200 − 1143 = 57 px y manda su mínimo de 240 (D13:
   // la página scrollea hasta 3b), así que ahí el caso no podría afirmar las dos cosas; el alto mínimo que sirve es
-  // 1031 + 240 = 1271, y 1400 deja margen. A 1280×1400 la lista mide 1400 − 1031 = 369 px, la página no scrollea por fuera
+  // 1143 + 240 = 1383, y 1400 deja margen. A 1280×1400 la lista mide 1400 − 1143 = 257 px, la página no scrollea por fuera
   // y debajo de la lista sólo quedan los paddings de abajo (el hueco a 800 px de alto, donde la lista está en su mínimo y
   // la página desborda, es el mismo: lo que hay debajo de la lista no depende del alto).
   await p.setViewportSize({ width: 1280, height: 1400 }); await sleep(300);
   const alto12 = await medirAlto();
   await p.setViewportSize({ width: 1280, height: 800 }); await sleep(300);
   const pie = REG.alto_en_sesion ? REG.alto_en_sesion.scrollH - (REG.alto_en_sesion.clientH - REG.alto_en_sesion.hueco) : null;   // lo que hay debajo de la lista, a 800
-  ok('cs12_biblioteca_llena_el_alto_sin_scroll_exterior', !!alto12 && alto12.lista === 1400 - 1031 && alto12.scrollH <= alto12.clientH && pie !== null && Math.abs(alto12.hueco - pie) <= 1,
+  ok('cs12_biblioteca_llena_el_alto_sin_scroll_exterior', !!alto12 && alto12.lista === 1400 - 1143 && alto12.scrollH <= alto12.clientH && pie !== null && Math.abs(alto12.hueco - pie) <= 1,
     { alto12, pie });
 
   // cs12b (DJ-TREN-1, bloque 2): deck A | mezclador | deck B. Las columnas a 1280, 1366 y 1440 sin la cola y a 1280 con ella
@@ -3809,7 +3891,7 @@ function soloCfg() {
   const pref = (process.env.DJ_SOLO ?? '').split(',').map((s) => s.trim()).filter(Boolean);
   soloCfg.v = {
     pref: pref.length ? pref : null, cortar: process.env.DJ_CORTAR === '1', corridos: [], actual: null, sinBloque: [], filtrado: false,
-    bloques: { principal: ['p', 'd', 'f', 'm', 'x', 'cf', 'tp', 'pl', 'sp', 'r', 'k', 'kt', 'js', 'cd', 'cc', 'cs', 'ce', 'pc', 'ct', 'cr', 't'], ar: ['ar'], color: ['pe', 'pm'] },
+    bloques: { principal: ['p', 'd', 'f', 'm', 'x', 'cf', 'tp', 'pl', 'sp', 'r', 'k', 'kt', 'js', 'on', 'cd', 'cc', 'cs', 'ce', 'pc', 'ct', 'cr', 't'], ar: ['ar'], color: ['pe', 'pm'] },
     depende: { pm12_pl_y_pe_siguen_pasando: ['principal', 'color'] },
   };
   return soloCfg.v;

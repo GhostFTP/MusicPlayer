@@ -12,6 +12,7 @@ import { validarProveedor, almacenSeguro, llamarGancho } from './proveedor.js';
 import { crearTransporte } from './transporte.js';
 import { RPM_PLATO, anguloPlato, offsetAnillo, debeEscribirAnillo } from './plato.js';
 import { crearJog, difGrados } from './jog.js';
+import { calcularPicos, dibujarOnda, SEGUNDOS_VISTA } from './onda.js';
 import { CLAVE_COLORES, leerColores, elegirColor, serializarColores, fondoLetra, PALETA, PREDETERMINADO, nombreMuestra } from './colores.js';
 
 // DJRev / la consola del Modo DJ: el motor, los dos decks, la Mezcla, el cue y la Biblioteca (DJ-V2 0c2: sale de
@@ -238,6 +239,17 @@ function ConsolaDj({ diag, proveedor }) {
     m.decks[lado].cargarBuffer(r.buffer, { pista, registro: r.registro });
     cueLado?.t.reiniciar();
     ponerUi(lado, { cargando: null, aviso: null });
+    // DJ-TREN-1, bloque 4: la onda, del MISMO buffer ya decodificado y por partes (onda.js). Otra pista o la consola cerrada la
+    // cortan; mientras se calcula, la onda va vacia y el deck ya se puede tocar.
+    const onda = ondasRef.current[lado];
+    const gen = ++onda.gen;
+    onda.picos = null;
+    if (onda.canvas) delete onda.canvas.dataset.picos;
+    calcularPicos(r.buffer, { vigente: () => motorRef.current === m && onda.gen === gen }).then((picos) => {
+      if (!picos) return;
+      onda.picos = picos;
+      if (onda.canvas) onda.canvas.dataset.picos = String(picos.length);
+    }, () => { /* sin onda: el deck funciona igual */ });
   }, [ponerUi]);
 
   const cancelarAviso = useCallback((lado) => ponerUi(lado, { aviso: null, confirmar: null }), [ponerUi]);
@@ -254,6 +266,9 @@ function ConsolaDj({ diag, proveedor }) {
   // escribe el plato (la marca y el anillo), por ref y sin React.
   // { tiempo, rango, arrastrando, ultimo, ultimoTxt, plato, marca, anillo, ultimoAng, ultimoOff, dur }
   const vistasRef = useRef({ A: null, B: null });
+  // DJ-TREN-1, bloque 4: la onda de cada lado = { canvas, g, picos, gen, hecho }. `hecho` = lo ultimo dibujado (posicion en
+  // pixeles, picos, color y tamano): si nada cambio, el cuadro no dibuja.
+  const ondasRef = useRef({ A: { canvas: null, g: null, picos: null, gen: 0, hecho: null }, B: { canvas: null, g: null, picos: null, gen: 0, hecho: null } });
   useEffect(() => {
     let id = 0;
     // 3a-3 (D14/D23): con movimiento reducido la marca queda fija en 0 grados y el anillo sigue (es el progreso).
@@ -278,6 +293,20 @@ function ConsolaDj({ diag, proveedor }) {
         if (v.anillo) {
           const off = offsetAnillo(pos, v.dur, PLATO_CIRC);
           if (debeEscribirAnillo(off, v.ultimoOff)) { v.anillo.setAttribute('stroke-dashoffset', off.toFixed(2)); v.ultimoOff = off; }
+        }
+        const o = ondasRef.current[lado];
+        if (o.g && o.cssAncho > 0) {
+          const k = Math.min(2, window.devicePixelRatio || 1);
+          const ancho = Math.round(o.cssAncho * k), alto = Math.round(o.cssAlto * k), color = coloresRef.current[lado];
+          const px = o.picos ? Math.round((pos * ancho * 4) / SEGUNDOS_VISTA) / 4 : 0;   // al cuarto de pixel
+          const h = o.hecho;
+          if (!h || h.px !== px || h.picos !== o.picos || h.color !== color || h.ancho !== ancho || h.alto !== alto) {
+            // El tamaño se aplica pegado al dibujo: asignarlo borra el canvas, y al redimensionar se vería vacío.
+            if (o.canvas.width !== ancho) o.canvas.width = ancho;
+            if (o.canvas.height !== alto) o.canvas.height = alto;
+            dibujarOnda(o.g, { picos: o.picos, pos: (px * SEGUNDOS_VISTA) / ancho, ancho, alto, color });
+            o.hecho = { px, picos: o.picos, color, ancho, alto };
+          }
         }
       }
       id = requestAnimationFrame(paso);
@@ -319,6 +348,7 @@ function ConsolaDj({ diag, proveedor }) {
   );
   return (
     <>
+      <OndasDj ondas={ondasRef.current} />
       <div className="dj-decks" ref={decksRef}>
         {deck('A')}
         <MezclaDj motor={motor} refrescar={refrescar} enSilencio={enSilencio} midi={midi} onConectarMidi={conectarMidi}
@@ -334,6 +364,28 @@ function ConsolaDj({ diag, proveedor }) {
       <CueDj motor={motor} refrescar={refrescar} alFaltar={setCueFalta} almacen={almacen} />
       <BibliotecaDj onCargar={cargar} biblioteca={proveedor.biblioteca} Insignia={Insignia} />
     </>
+  );
+}
+
+// DJ-TREN-1, bloque 4: las dos ondas, A arriba y B abajo, a todo el ancho; la linea fija del centro es donde va la pista
+// (dj.css). Decorativas (aria-hidden: la posicion la dicen la barra y los tiempos). React monta los canvas una vez; el
+// ResizeObserver solo anota su tamano CSS, y el rAF de la consola les pone los pixeles (a lo sumo 2 por pixel CSS) y los dibuja. Con movimiento reducido
+// siguen avanzando, como el anillo: son la posicion de la pista, no un adorno.
+function OndasDj({ ondas }) {
+  const ref = useRef(null);
+  useLayoutEffect(() => {
+    const lienzos = LADOS.map((lado) => [ondas[lado], ref.current.querySelector(`canvas[data-lado="${lado}"]`)]);
+    const medir = () => { for (const [o, c] of lienzos) { o.cssAncho = c.clientWidth; o.cssAlto = c.clientHeight; } };
+    for (const [o, c] of lienzos) { o.canvas = c; o.g = c.getContext('2d'); }
+    medir();
+    const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(medir) : null;
+    ro?.observe(ref.current);
+    return () => { ro?.disconnect(); for (const [o] of lienzos) { o.canvas = null; o.g = null; o.hecho = null; } };
+  }, [ondas]);
+  return (
+    <div className="dj-ondas" ref={ref} aria-hidden="true">
+      {LADOS.map((lado) => <canvas key={lado} className="dj-onda" data-lado={lado} />)}
+    </div>
   );
 }
 

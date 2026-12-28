@@ -3679,6 +3679,41 @@ const motorFalso = (log = []) => ({
   }
 }
 
+// -- DJ-TREN-1, bloque 4: la onda (onda.js). Los picos, de un AudioBuffer falso, y el dibujo, en un contexto 2D que anota.
+{
+  const { calcularPicos, dibujarOnda, PICOS_POR_S, SEGUNDOS_VISTA } = await desde('music-client/src/djrev/onda.js');
+  const buffer = (canales, sampleRate = 44100) => ({ numberOfChannels: canales.length, length: canales[0].length, sampleRate, getChannelData: (c) => canales[c] });
+  {
+    const n = 44100 * 2, L = new Float32Array(n), D = new Float32Array(n);
+    L[Math.floor(44100 * 0.5) + 3] = 0.5; D[Math.floor(44100 * 1.5) + 3] = -1; D[n - 1] = 1.7;
+    const p = await calcularPicos(buffer([L, D]));
+    const conAlgo = [...p].map((v, i) => [i, v]).filter(([, v]) => v > 0);
+    ok('onda_picos_maximo_absoluto_de_todos_los_canales', p.length === 2 * PICOS_POR_S && JSON.stringify(conAlgo) === JSON.stringify([[0.5 * PICOS_POR_S, 128], [1.5 * PICOS_POR_S, 255], [2 * PICOS_POR_S - 1, 255]]), { largo: p.length, conAlgo });
+  }
+  {
+    // Cede el hilo: con un reloj que avanza 2 ms por mirada, ninguna parte pasa de unas pocas miradas; y otra pista lo corta.
+    const b = buffer([new Float32Array(44100 * 60)]);
+    let t = 0, cedidas = 0, vivas = 0;
+    const p = await calcularPicos(b, { ahora: () => (t += 2), ceder: async () => { cedidas++; } });
+    const cortado = await calcularPicos(b, { ahora: () => (t += 2), ceder: async () => {}, vigente: () => ++vivas < 3 });
+    ok('onda_picos_por_partes_y_se_cortan', p?.length === 60 * PICOS_POR_S && cedidas >= 10 && cortado === null && vivas === 3, { cedidas, vivas, largo: p?.length });
+  }
+  {
+    const pintar = (pos, picos) => {
+      const rs = [];
+      const g = { clearRect() { rs.length = 0; }, beginPath() {}, fill() {}, rect: (x, y, w, h) => rs.push([x, y, h]), set fillStyle(c) { g.color = c; } };
+      dibujarOnda(g, { picos, pos, ancho: 800, alto: 40, color: '#123456' });
+      return { rs, color: g.color };
+    };
+    const picos = new Uint8Array(100 * PICOS_POR_S); picos[50 * PICOS_POR_S] = 255;
+    const golpe = (pos) => pintar(pos, picos).rs.filter((r) => r[2] > 30).map((r) => r[0]);
+    const enCentro = golpe(50), antes = golpe(49), px1s = 800 / SEGUNDOS_VISTA;
+    const ini = pintar(0, picos), fin = pintar(100, picos), nada = pintar(5, null);
+    ok('onda_dibujo_la_posicion_va_al_centro', enCentro.length >= 1 && enCentro.every((x) => Math.abs(x - 400) <= 1.5) && antes.length >= 1 && antes.every((x) => Math.abs(x - 400 - px1s) <= 1.5)
+      && ini.rs.length > 0 && ini.rs.every((r) => r[0] >= 398) && fin.rs.length > 0 && fin.rs.every((r) => r[0] <= 401) && nada.rs.length === 0 && ini.color === '#123456', { enCentro, antes, ini: ini.rs.length, fin: fin.rs.length });
+  }
+}
+
 const fails = Object.entries(R).filter(([, v]) => (typeof v === 'object' ? !v.ok : !v));
 console.log(JSON.stringify(R, null, 1));
 console.log(`\ndj-unit: ${Object.keys(R).length - fails.length}/${Object.keys(R).length}`);
