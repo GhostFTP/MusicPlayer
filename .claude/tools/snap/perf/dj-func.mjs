@@ -32,8 +32,8 @@
 //   · kt  (rebanada 1, sub-paso 4: PLAY y CUE de la DDJ por notas, con el mismo MIDI falso, tras k9b y con sus propias
 //         recargas) sin pista no abre ningun contexto (kt6); CUE en pausa suena y vuelve, con 0x80 y con velocidad 0 (kt1);
 //         cada canal mueve solo su deck (kt2); PLAY con CUE apretado sigue al soltar (kt3); raton, DDJ y foco del boton no se
-//         cortan entre si (kt4); data-apretado sigue al MIDI (kt5); sin ?diag=1 no hace nada (kt7); la ventana sin foco
-//         suelta el CUE de la DDJ y el soltar tardio no hace nada (kt8).
+//         cortan entre si (kt4); data-apretado sigue al MIDI (kt5); sin ?diag=1 funciona igual (kt7) y las notas con SHIFT
+//         no hacen nada salvo soltar el CUE (kt9); la ventana sin foco suelta el CUE de la DDJ (kt8).
 //   · cd  (sub-paso e2b, la puerta de diagnóstico del cue, sin hardware) sin ?diag=1 no hay window.__djCue,
 //         ni con la consola montada ni tras recargar (cd0); con ?diag=1 está con sus 6 funciones y el cue
 //         'sin-salida' (cd1); cargar en A crea UN contexto sin ningún setSinkId (cd2); con A sonando, una
@@ -1869,8 +1869,8 @@ if (soloBloque('principal')) try {   // A1: DJ_SOLO, ver el final
   const cd0b = await p.evaluate(() => ({ existe: '__djCue' in window, consola: !!document.querySelector('.dj-mezcla'), url: location.pathname + location.search }));
   ok('cd0_sin_diag_no_hay_djCue', !cd0a.existe && cd0a.consola && cd0a.url === '/dj' && !cd0b.existe && cd0b.consola && cd0b.url === '/dj', { cd0a, cd0b });
   // ── kt (rebanada 1, sub-paso 4): PLAY y CUE de la DDJ por NOTAS. Nota 11 = PLAY, nota 12 = CUE; deck A = status 0x90 y
-  // deck B = 0x91. Soltar = 0x80 o 0x90 con velocidad 0. Las 4 notas siguen sin verificar en el aparato: solo responden con
-  // ?diag=1 (kt7 lo comprueba sin diag). Recarga con el permiso de MIDI ya dado (conecta solo, sin clic); el bloque cc de
+  // deck B = 0x91. Soltar = 0x80 o 0x90 con velocidad 0. Desde DJ-TREN-1 responden tambien
+  // sin ?diag=1 (kt7 lo comprueba). Recarga con el permiso de MIDI ya dado (conecta solo, sin clic); el bloque cc de
   // abajo vuelve a recargar.
   const NOTA_KT = { play: 11, cue: 12 }, ST_KT = { A: 0x90, B: 0x91 };
   const apretarKt = async (lado, n) => { await enviarMidi([[ST_KT[lado], NOTA_KT[n], 127]]); await dosCuadros(); };
@@ -1988,17 +1988,37 @@ if (soloBloque('principal')) try {   // A1: DJ_SOLO, ver el final
   ok('kt8_ventana_sin_foco_suelta_el_cue_de_la_ddj', !!k8a && !!k8b && cerca(k8b.pos, 45) && k8bAp === null && k8c?.estado === 'pausa' && cerca(k8c.pos, 45)
     && !!k8d && !!k8e && cerca(k8e.pos, 45),
   { sonando: !!k8a, corte: k8b && k8b.pos, apretado: k8bAp, tardio: k8c && { pos: k8c.pos, estado: k8c.estado }, otraVez: [!!k8d, k8e && k8e.pos] });
-  // kt7: SIN ?diag=1 (las notas sin verificar no se escuchan) el PLAY y el CUE de la DDJ no hacen nada, aunque llegan.
+  // kt7 (DJ-TREN-1): SIN ?diag=1 el PLAY y el CUE de la DDJ mueven su deck; soltar llega como 0x90 con velocidad 0.
   await recargarDj({ permiso: 'granted' }, '/dj');
   const tkt7 = await esperarMidi('conectado');
   await cargarEn('A', n1); await esperarDeck('A', (d) => d.estado === 'pausa' && d.titulo === n1.title);
   const env7 = await p.evaluate(() => window.__fm.enviados);
-  await tocarKt('A', 'play'); await apretarKt('A', 'cue'); await tocarKt('B', 'play');
-  await sleep(400);
-  const k7a = await leerTras('A'), k7Ap = await apretadoCue('A'), k7env = (await p.evaluate(() => window.__fm.enviados)) - env7;
-  await soltarKt('A', 'cue');
-  ok('kt7_sin_diag_la_ddj_no_mueve_el_transporte', !!tkt7 && k7a?.estado === 'pausa' && cerca(k7a.pos, 0) && k7Ap === null && k7env === 5 && errores.length === errKt,
-    { conectado: !!tkt7, deck: k7a && { pos: k7a.pos, estado: k7a.estado }, apretado: k7Ap, enviados: k7env, errores: errores.slice(errKt) });
+  await apretarKt('A', 'play'); await soltarKt('A', 'play', false);
+  const k7a = await esperarDeck('A', (d) => d.estado === 'sonando', 2000);
+  await apretarKt('A', 'play'); await soltarKt('A', 'play', false);
+  const k7b = await esperarDeck('A', (d) => d.estado === 'pausa', 2000);
+  await fijar('A', 30); await sleep(100);
+  await apretarKt('A', 'cue');
+  const k7c = await esperarDeck('A', (d) => d.estado === 'sonando', 2000), k7Ap = await apretadoCue('A');
+  await sleep(300);
+  await soltarKt('A', 'cue', false);
+  const k7d = await esperarDeck('A', (d) => d.estado === 'pausa', 2000) && await leerTras('A');
+  const k7env = (await p.evaluate(() => window.__fm.enviados)) - env7;
+  ok('kt7_sin_diag_la_ddj_mueve_el_transporte', !!tkt7 && !!k7a && !!k7b && !!k7c && k7Ap === '1' && !!k7d && cerca(k7d.pos, 30) && k7env === 6 && errores.length === errKt,
+    { conectado: !!tkt7, play: !!k7a, pausa: !!k7b, cue: !!k7c, apretado: k7Ap, vuelve: k7d && k7d.pos, enviados: k7env, errores: errores.slice(errKt) });
+  // kt9 (DJ-TREN-1): las notas con SHIFT (0x48 = CUE, 0x47 = PLAY). Apretarlas en pausa no hace nada; con el CUE apretado
+  // (0x0C), soltarlo como 0x48 lo suelta: el deck vuelve al punto en pausa y data-apretado se va.
+  await fijar('A', 40); await sleep(100);
+  await enviarMidi([[0x90, 0x48, 127]]); await enviarMidi([[0x90, 0x47, 127]]); await sleep(300);
+  const k9a = await leerTras('A'), k9aAp = await apretadoCue('A');
+  await enviarMidi([[0x90, 0x47, 0]]); await enviarMidi([[0x90, 0x48, 0]]);
+  await apretarKt('A', 'cue');
+  const k9b2 = await esperarDeck('A', (d) => d.estado === 'sonando', 2000);
+  await sleep(300);
+  await enviarMidi([[0x90, 0x48, 0]]); await dosCuadros();
+  const k9c = await esperarDeck('A', (d) => d.estado === 'pausa', 2000) && await leerTras('A'), k9cAp = await apretadoCue('A');
+  ok('kt9_shift_no_aprieta_y_su_soltar_suelta_el_cue', k9a?.estado === 'pausa' && cerca(k9a.pos, 40) && k9aAp === null && !!k9b2 && !!k9c && cerca(k9c.pos, 40) && k9cAp === null,
+    { shift: k9a && [k9a.pos, k9a.estado, k9aAp], cue: !!k9b2, suelta: k9c && [k9c.pos, k9c.estado, k9cAp] });
   // ── cc (sub-paso e2c): con ?diag=1 otra vez, A sonando.
   await recargarDj(null, '/dj?diag=1');
   await cargarEn('A', n1);

@@ -3198,11 +3198,12 @@ const motorFalso = (log = []) => ({
   }
   {
     const ent = Object.entries(MAPA_NOTAS);
-    const esperado = { '1:n11': ['transporte_play', 'A'], '1:n12': ['transporte_cue', 'A'], '2:n11': ['transporte_play', 'B'], '2:n12': ['transporte_cue', 'B'] };
+    const esperado = { '1:n11': ['transporte_play', 'A'], '1:n12': ['transporte_cue', 'A'], '2:n11': ['transporte_play', 'B'], '2:n12': ['transporte_cue', 'B'],
+      '1:n72': ['transporte_cue_soltar', 'A'], '2:n72': ['transporte_cue_soltar', 'B'] };
     const cruces = Object.keys(MAPA_NOTAS).filter((k) => k in MAPA_DDJ400).concat(Object.keys(MAPA_DDJ400).filter((k) => k in MAPA_NOTAS));
-    ok('midi_nota_mapa_datos_aparte_sin_verificar', Object.isFrozen(MAPA_NOTAS) && ent.every(([, c]) => Object.isFrozen(c)) && ent.length === 4
-      && ent.every(([k, c]) => esperado[k]?.[0] === c.funcion && esperado[k]?.[1] === c.lado && c.verificado === false)
-      && claveNota(1, 11) === '1:n11' && cruces.length === 0 && Object.keys(controlesActivos(false, MAPA_NOTAS)).length === 0
+    ok('midi_nota_mapa_datos_aparte_verificadas', Object.isFrozen(MAPA_NOTAS) && ent.every(([, c]) => Object.isFrozen(c)) && ent.length === 6
+      && ent.every(([k, c]) => esperado[k]?.[0] === c.funcion && esperado[k]?.[1] === c.lado && c.verificado === true)
+      && claveNota(1, 11) === '1:n11' && cruces.length === 0 && Object.keys(controlesActivos(false, MAPA_NOTAS)).length === 6
       && Object.keys(MAPA_DDJ400).length === 13, { mapa: MAPA_NOTAS, cruces });
   }
   {
@@ -3302,12 +3303,34 @@ const motorFalso = (log = []) => ({
       && JSON.stringify(a.perillas) === JSON.stringify(['A:trim']) && c1 === c0 && a.cambios() === c2, { s0, s1, s2, s3, botones, perillas: a.perillas, cambios: [c0, c1, c2, a.cambios()] });
   }
   {
-    const a = await armar({ diag: false });
+    // Una nota SIN verificar solo se escucha con diag; las del mapa real (verificadas) suenan sin el.
+    const crudas = Object.fromEntries(Object.entries(MAPA_NOTAS).map(([k, c]) => [k, { ...c, verificado: false }]));
+    const a = await armar({ diag: false, mapaNotas: crudas });
     a.ddj.enviar([0x90, 11, 127]); a.ddj.enviar([0x90, 12, 127]); a.ddj.enviar([0x80, 12, 0]);
-    const verif = Object.fromEntries(Object.entries(MAPA_NOTAS).map(([k, c]) => [k, { ...c, verificado: true }]));
-    const b = await armar({ diag: false, mapaNotas: verif });
+    const b = await armar({ diag: false });
     b.ddj.enviar([0x91, 11, 127]);
     ok('midi_nota_sin_verificar_solo_con_diag', a.ev.length === 0 && JSON.stringify(b.ev) === JSON.stringify(['B:play']), { a: a.ev, b: b.ev });
+  }
+  // DJ-TREN-1: con SHIFT la DDJ manda 0x48 (CUE) y 0x47 (PLAY). Apretarlas (y soltarlas sin CUE apretado) no hace nada.
+  {
+    const a = await armar({ diag: false });
+    for (const st of [0x90, 0x91]) for (const n of [0x47, 0x48]) { a.ddj.enviar([st, n, 127]); a.ddj.enviar([st, n, 0]); a.ddj.enviar([st, n, 127]); a.ddj.enviar([st - 0x10, n, 0]); }
+    ok('midi_nota_shift_apretar_no_hace_nada', a.ev.length === 0 && a.log.length === 0, { ev: a.ev });
+  }
+  // CUE apretado y despues SHIFT: el soltar puede llegar como 0x0C o como 0x48. Suelta con el primero que llegue, una vez y en
+  // su lado; el que llegue despues, o el 0x47, no hace nada.
+  {
+    const casos = [];
+    for (const [i, lado] of ['A', 'B'].entries()) for (const fin of [[0x90 + i, 0x48, 0], [0x80 + i, 0x48, 64], [0x90 + i, 0x0c, 0]]) {
+      const a = await armar({ diag: false });
+      a.ddj.enviar([0x90 + i, 0x0c, 127]); a.ddj.enviar([0x90 + i, 0x47, 0]); a.ddj.enviar([0x91 - i, 0x48, 0]);
+      const antes = a.ev.length;
+      a.ddj.enviar(fin);
+      const tras = a.ev.join();
+      a.ddj.enviar([0x90 + i, 0x48, 0]); a.ddj.enviar([0x90 + i, 0x0c, 0]);
+      casos.push({ lado, fin, antes, bien: antes === 1 && tras === `${lado}:cue-apretar,${lado}:cue-soltar` && a.ev.length === 2 });
+    }
+    ok('midi_nota_shift_soltar_suelta_el_cue', casos.length === 6 && casos.every((c) => c.bien), casos);
   }
   {
     let lanzo = null, llamadas = 0;

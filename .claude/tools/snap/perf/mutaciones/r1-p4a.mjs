@@ -10,7 +10,7 @@
 // M5 = el onBlur del boton CUE sin restringir (suelta tambien el CUE de la DDJ).
 // M6 = sin render despues de la accion del MIDI.
 // M7 = el MIDI llama asegurarContexto (abre contexto sin gesto).
-// M8 = se pasa un mapaNotas con las 4 notas en verificado: true (responden sin ?diag=1).
+// M8 = se pasa un mapaNotas con las 4 notas en verificado: false (DJ-TREN-1: ya no responden sin ?diag=1).
 // M9 = soltarTodos (ventana sin foco) ignora el gesto 'midi'.
 // M10 = 'cue-apretar' sin la guarda de gesto en curso (la DDJ pisa el gesto del raton).
 export const suites = ['dj-func'];
@@ -89,13 +89,13 @@ export const mutaciones = [
   },
   {
     id: 'M8',
-    que: 'mapaNotas con las 4 notas verificadas (responden sin ?diag=1)',
+    que: 'mapaNotas con las 4 notas sin verificar (no responden sin ?diag=1)',
     cambios: [{
       archivo: CONSOLA,
       ancla: '      // Sub-paso 4: los transportes LOCALES de este efecto',
-      reemplazo: "      mapaNotas: { '1:n11': { funcion: 'transporte_play', lado: 'A', verificado: true }, '1:n12': { funcion: 'transporte_cue', lado: 'A', verificado: true }, '2:n11': { funcion: 'transporte_play', lado: 'B', verificado: true }, '2:n12': { funcion: 'transporte_cue', lado: 'B', verificado: true } },\n      // Sub-paso 4: los transportes LOCALES de este efecto",
+      reemplazo: "      mapaNotas: { '1:n11': { funcion: 'transporte_play', lado: 'A', verificado: false }, '1:n12': { funcion: 'transporte_cue', lado: 'A', verificado: false }, '2:n11': { funcion: 'transporte_play', lado: 'B', verificado: false }, '2:n12': { funcion: 'transporte_cue', lado: 'B', verificado: false } },\n      // Sub-paso 4: los transportes LOCALES de este efecto",
     }],
-    esperados: ['kt7_sin_diag_la_ddj_no_mueve_el_transporte'],
+    esperados: ['kt7_sin_diag_la_ddj_mueve_el_transporte'],
   },
   {
     id: 'M9',

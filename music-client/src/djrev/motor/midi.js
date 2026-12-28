@@ -1,7 +1,7 @@
 // MODO DJ · Web MIDI (sub-paso d): el DDJ-400 mueve la mezcla del motor. Sin React. Al importar NO toca
 // nada del navegador (lo importa dj-unit.mjs con node): navigator y performance se usan al llamar.
 //
-// QUÉ SE LEE: sólo Control Change (0xB0–0xBF). El canal se numera DESDE 1, como en el prototipo
+// QUÉ SE LEE: Control Change (0xB0–0xBF) y, más abajo, las NOTAS de PLAY y CUE. El canal se numera DESDE 1, como en el prototipo
 // ((status & 0x0f) + 1): «7:31» es el canal 7 = status 0xB6, control 31.
 //
 // 14 BITS, como el prototipo (C:\Dev\dj-prototipo, LEEME §1 y valorDe() de dj.js). Un control se
@@ -40,10 +40,10 @@
 // no incluye USB, ni la rampa de setTargetAtTime (TAU), ni el búfer de salida. Últimos 5000.
 //
 // NOTAS (rebanada 1, sub-paso 2): PLAY y CUE de TRANSPORTE por deck. Se leen note on (0x90–0x9F) y note off (0x80–0x8F);
-// un note on con velocidad 0 es SOLTAR, igual que un note off (no está medido cuál de las dos manda el aparato). Van en
+// un note on con velocidad 0 es SOLTAR (es lo que manda la DDJ), igual que un note off. Van en
 // un mapa de datos APARTE (MAPA_NOTAS) con claves con prefijo «canal:nN» (claveNota): la nota 11 del canal 1 es
 // «1:n11» y nunca choca con el CC «1:11» (Medios A). El MIDI NO conoce al transporte: despacha alTransporte(lado, accion)
-// con accion 'play' | 'cue-apretar' | 'cue-soltar' (no-op por defecto); el cableado a transporte.js es de otro sub-paso.
+// con accion 'play' | 'cue-apretar' | 'cue-soltar' (no-op por defecto); la consola lo lleva a transporte.js.
 // «cue» acá es el punto cue de transporte, NO el cue a audífonos del motor. Recuerda por lado si CUE está apretado: al
 // perder la entrada (desconexión), cambiar de puerto o cerrar, emite 'cue-soltar' por cada lado apretado (si no, el deck
 // se quedaría sonando en preescucha). Los botones no tienen posición: no tocan «sin sincronizar».
@@ -60,11 +60,13 @@ export const MAPA_DDJ400 = Object.freeze({
 export const PERILLAS_MIDI = Object.freeze(['trim', 'agudos', 'medios', 'graves', 'filtro']);
 const ES_PERILLA = new Set(PERILLAS_MIDI);
 // Las notas de transporte, como DATOS (rebanada 1, sub-paso 2): por deck (canal 1 = A, canal 2 = B) nota 11 = PLAY y nota
-// 12 = CUE. verificado: false = igual que en el mapa de CC, sólo se escuchan con ?diag=1 hasta probarlas en el aparato.
+// 12 = CUE. Encendidas para todos desde DJ-TREN-1 (antes, sólo con ?diag=1). Con SHIFT apretado la DDJ manda OTRA nota: 72
+// (0x48) por CUE y 71 (0x47) por PLAY. Apretarlas no hace nada todavía, pero no está medido qué nota llega al SOLTAR CUE con
+// SHIFT: por eso soltar la 72 también suelta el CUE (transporte_cue_soltar: sólo suelta, nunca aprieta) y no queda pegado.
 const boton = (funcion, lado, verificado) => Object.freeze({ funcion, lado, verificado });
 export const MAPA_NOTAS = Object.freeze({
-  '1:n11': boton('transporte_play', 'A', false), '1:n12': boton('transporte_cue', 'A', false),
-  '2:n11': boton('transporte_play', 'B', false), '2:n12': boton('transporte_cue', 'B', false),
+  '1:n11': boton('transporte_play', 'A', true), '1:n12': boton('transporte_cue', 'A', true), '1:n72': boton('transporte_cue_soltar', 'A', true),
+  '2:n11': boton('transporte_play', 'B', true), '2:n12': boton('transporte_cue', 'B', true), '2:n72': boton('transporte_cue_soltar', 'B', true),
 });
 export const claveNota = (canal, nota) => `${canal}:n${nota}`;
 
@@ -215,9 +217,10 @@ export function crearConexionMidi({ motor, diag = false, alCambiar = () => {}, a
     const c = notasActivas[claveNota(n.canal, n.nota)];
     if (!c || (c.lado !== 'A' && c.lado !== 'B')) return;
     if (c.funcion === 'transporte_play') { if (n.apretar) despachar(c.lado, 'play'); return; }
-    if (c.funcion !== 'transporte_cue') return;
+    const aprieta = c.funcion === 'transporte_cue';
+    if (!aprieta && c.funcion !== 'transporte_cue_soltar') return;
     if (n.apretar) {
-      if (!cueApretado[c.lado]) { cueApretado[c.lado] = true; despachar(c.lado, 'cue-apretar'); }
+      if (aprieta && !cueApretado[c.lado]) { cueApretado[c.lado] = true; despachar(c.lado, 'cue-apretar'); }
     } else if (cueApretado[c.lado]) {
       cueApretado[c.lado] = false;
       despachar(c.lado, 'cue-soltar');

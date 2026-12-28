@@ -48,11 +48,11 @@ export const mutaciones = [
       },
       {
         archivo: 'music-client/src/djrev/motor/midi.js',
-        ancla: "  '1:n11': boton('transporte_play', 'A', false), '1:n12': boton('transporte_cue', 'A', false),\n  '2:n11': boton('transporte_play', 'B', false), '2:n12': boton('transporte_cue', 'B', false),",
-        reemplazo: "  '1:11': boton('transporte_play', 'A', false), '1:12': boton('transporte_cue', 'A', false),\n  '2:11': boton('transporte_play', 'B', false), '2:12': boton('transporte_cue', 'B', false),",
+        ancla: "  '1:n11': boton('transporte_play', 'A', true), '1:n12': boton('transporte_cue', 'A', true), '1:n72': boton('transporte_cue_soltar', 'A', true),\n  '2:n11': boton('transporte_play', 'B', true), '2:n12': boton('transporte_cue', 'B', true), ",
+        reemplazo: "  '1:11': boton('transporte_play', 'A', true), '1:12': boton('transporte_cue', 'A', true), '1:n72': boton('transporte_cue_soltar', 'A', true),\n  '2:11': boton('transporte_play', 'B', true), '2:12': boton('transporte_cue', 'B', true), ",
       },
     ],
-    esperados: ['midi_nota_mapa_datos_aparte_sin_verificar'],
+    esperados: ['midi_nota_mapa_datos_aparte_verificadas'],
   },
   {
     id: 'P4',
@@ -69,10 +69,10 @@ export const mutaciones = [
     que: 'el canal 2 despacha al lado A',
     cambios: [{
       archivo: 'music-client/src/djrev/motor/midi.js',
-      ancla: "  '2:n11': boton('transporte_play', 'B', false), '2:n12': boton('transporte_cue', 'B', false),",
-      reemplazo: "  '2:n11': boton('transporte_play', 'A', false), '2:n12': boton('transporte_cue', 'A', false),",
+      ancla: "  '2:n11': boton('transporte_play', 'B', true), '2:n12': boton('transporte_cue', 'B', true), ",
+      reemplazo: "  '2:n11': boton('transporte_play', 'A', true), '2:n12': boton('transporte_cue', 'A', true), ",
     }],
-    esperados: ['midi_nota_mapa_datos_aparte_sin_verificar', 'midi_nota_apretar_va_al_lado_correcto'],
+    esperados: ['midi_nota_mapa_datos_aparte_verificadas', 'midi_nota_apretar_va_al_lado_correcto'],
   },
   {
     id: 'P6',
