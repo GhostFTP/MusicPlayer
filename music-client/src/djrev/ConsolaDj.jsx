@@ -353,13 +353,13 @@ function ConsolaDj({ diag, proveedor }) {
       <div className="dj-decks" ref={decksRef}>
         {deck('A')}
         <MezclaDj motor={motor} refrescar={refrescar} enSilencio={enSilencio} midi={midi} onConectarMidi={conectarMidi}
-          conexion={midiRef.current} registro={perillasRef.current} cue={cue} botones={{ A: textosA.boton, B: textosB.boton }} onCue={alternarCue} />
+          conexion={midiRef.current} registro={perillasRef.current} cue={cue} colores={colores} botones={{ A: textosA.boton, B: textosB.boton }} onCue={alternarCue} />
         {deck('B')}
         <LectorNotas textos={{ A: textosA, B: textosB }} />
         {(textosA.texto || textosB.texto) && (
           <div className="dj-canal-notas">
-            <NotaCanal lado="A" textos={textosA} otro={textosB} />
-            <NotaCanal lado="B" textos={textosB} otro={textosA} />
+            <NotaCanal lado="A" textos={textosA} otro={textosB} color={colores.A} />
+            <NotaCanal lado="B" textos={textosB} otro={textosA} color={colores.B} />
           </div>
         )}
       </div>
@@ -638,7 +638,7 @@ function Deck({ lado, deck, estado, ui, vistas, onCargar, onCancelar, cueActivo,
         )}
         <div className="dj-deck-pista">
           <div className="dj-deck-titulo">{pista ? pista.titulo : 'Sin pista'}</div>
-          <div className="dj-deck-artista">{pista ? (pista.artista ?? '') : 'Carga una canción con el botón ' + lado}</div>
+          <div className="dj-deck-artista" style={{ color }}>{pista ? (pista.artista ?? '') : 'Carga una canción con el botón ' + lado}</div>
         </div>
         {pista && Insignia && <Insignia pista={pista} />}
       </div>
@@ -666,7 +666,7 @@ function Deck({ lado, deck, estado, ui, vistas, onCargar, onCancelar, cueActivo,
           onClick={() => onPlay(lado)}>
           {sonando ? 'Pausa' : 'Play'}
         </button>
-        <span className="dj-deck-estado">{textoEstado}</span>
+        <span className="dj-deck-estado" style={{ color }}>{textoEstado}</span>
       </div>
 
       {/* La linea tecnica es para diagnosticar: solo con ?diag=1. Los mismos datos van siempre en los data-* del deck. */}
@@ -749,13 +749,13 @@ const textosCanal = (motor, cue, cueFalta, lado) => {
 };
 // La nota o el motivo de un lado. `otro` = los textos del otro lado: si los dos dicen lo mismo se ve uno solo («A y B») y el de
 // B queda oculto en el DOM, donde aria-describedby lo sigue leyendo.
-function NotaCanal({ lado, textos, otro }) {
+function NotaCanal({ lado, textos, otro, color }) {
   if (!textos.texto) return null;
   const igual = textos.texto === otro.texto;
   return (
     <p className={`${textos.esNota ? 'dj-deck-cue-nota' : 'dj-deck-cue-motivo'} dj-canal-nota dj-canal-nota-${lado.toLowerCase()}`}
       id={textos.esNota ? undefined : `dj-deck-cue-motivo-${lado}`} aria-hidden={textos.esNota ? 'true' : undefined}
-      data-lados={igual ? 'A y B' : lado} hidden={igual && lado === 'B'}>
+      data-lados={igual ? 'A y B' : lado} hidden={igual && lado === 'B'} style={igual ? undefined : { borderLeftColor: color }}>
       {textos.texto}
     </p>
   );
@@ -804,7 +804,7 @@ const teclasFader = (valor, fijar) => ({ onKeyDown: (e) => {
   fijar(Math.min(1, Math.max(0, valor + paso)));
 } });
 
-function MezclaDj({ motor, refrescar, enSilencio, midi, onConectarMidi, conexion, registro, cue, botones, onCue }) {
+function MezclaDj({ motor, refrescar, enSilencio, midi, onConectarMidi, conexion, registro, cue, colores, botones, onCue }) {
   const m = motor?.mezcla() ?? MEZCLA_INICIAL;
   const canal = (lado) => ({ lado, m, con, enSilencio, motor, refrescar, conexion, registro, cueActivo: !!cue?.activo[lado], boton: botones[lado], onCue });
   // Con el ratón: el setter y el render en el MISMO evento (ver la cabecera: el <input> es controlado).
@@ -823,11 +823,11 @@ function MezclaDj({ motor, refrescar, enSilencio, midi, onConectarMidi, conexion
       </div>
       <div className="dj-mezcla-controles">
         <CanalDj {...canal('A')} />
-        <ControlDj clase="dj-vol-a" etiqueta="Volumen A" min={0} max={1} valor={m.volumen.A} porDefecto={1}
+        <ControlDj clase="dj-vol-a" etiqueta="Volumen A" color={colores.A} min={0} max={1} valor={m.volumen.A} porDefecto={1}
           texto={num(m.volumen.A)} onCambio={con((mo, v) => mo.fijarVolumen('A', v))} entrada={teclasFader(m.volumen.A, con((mo, v) => mo.fijarVolumen('A', v)))} />
         <ControlDj clase="dj-crossfader" etiqueta="Crossfader" min={0} max={1} valor={m.crossfader} porDefecto={0.5}
-          texto={num(m.crossfader)} extremos={['A', 'B']} onCambio={con((mo, v) => mo.fijarCrossfader(v))} />
-        <ControlDj clase="dj-vol-b" etiqueta="Volumen B" min={0} max={1} valor={m.volumen.B} porDefecto={1}
+          texto={num(m.crossfader)} extremos={['A', 'B']} coloresExtremos={[colores.A, colores.B]} onCambio={con((mo, v) => mo.fijarCrossfader(v))} />
+        <ControlDj clase="dj-vol-b" etiqueta="Volumen B" color={colores.B} min={0} max={1} valor={m.volumen.B} porDefecto={1}
           texto={num(m.volumen.B)} onCambio={con((mo, v) => mo.fijarVolumen('B', v))} entrada={teclasFader(m.volumen.B, con((mo, v) => mo.fijarVolumen('B', v)))} />
         <CanalDj {...canal('B')} />
       </div>

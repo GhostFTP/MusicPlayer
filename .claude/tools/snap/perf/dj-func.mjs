@@ -1246,21 +1246,21 @@ if (soloBloque('principal')) try {   // A1: DJ_SOLO, ver el final
   { reducido: [a5a && [a5a.pos, a5a.ang, a5a.off], a5b && [a5b.pos, a5b.ang, a5b.off]], vuelve: [a5c && [a5c.pos, a5c.ang], a5d && [a5d.pos, a5d.ang]] });
 
   // pl6 (D8, D10, D24): el anillo de A es #22c55e y el de B #60a5fa (estilo calculado), la letra del deck lleva su color, y
-  // ningún otro elemento del deck usa ninguno de los dos (color, fondo, bordes, contorno, stroke ni fill).
+  // DJ-TREN-2: también el artista y el estado; lo que nunca pasa es que algo de un deck use el color del OTRO (color, fondo, bordes, contorno, stroke ni fill).
   const p6 = await p.evaluate(() => {
-    const COL = { A: 'rgb(34, 197, 94)', B: 'rgb(96, 165, 250)' }, MARCAS = ['34, 197, 94', '96, 165, 250'];
+    const COL = { A: 'rgb(34, 197, 94)', B: 'rgb(96, 165, 250)' }, AJENO = { A: '96, 165, 250', B: '34, 197, 94' };
     const PROPS = ['color', 'backgroundColor', 'borderTopColor', 'borderRightColor', 'borderBottomColor', 'borderLeftColor', 'outlineColor', 'stroke', 'fill'];
     return Object.fromEntries(['A', 'B'].map((l) => {
       const d = document.querySelector(`.dj-deck[data-lado="${l}"]`), an = d?.querySelector('.dj-plato-anillo'), et = d?.querySelector('.dj-deck-lado');
       if (!d || !an || !et) return [l, null];
-      const otros = [d, ...d.querySelectorAll('*')].filter((e) => e !== an && e !== et && !et.contains(e)).flatMap((e) => {
+      const otros = [d, ...d.querySelectorAll('*')].flatMap((e) => {
         const cs = getComputedStyle(e);
-        return PROPS.filter((k) => MARCAS.some((m) => String(cs[k]).includes(m))).map((k) => `${e.getAttribute('class') ?? e.tagName}:${k}`);
+        return PROPS.filter((k) => String(cs[k]).includes(AJENO[l])).map((k) => `${e.getAttribute('class') ?? e.tagName}:${k}`);
       });
-      return [l, { anillo: getComputedStyle(an).stroke, etiqueta: getComputedStyle(et).color, esperado: COL[l], otros: otros.slice(0, 8), nOtros: otros.length }];
+      return [l, { anillo: getComputedStyle(an).stroke, etiqueta: getComputedStyle(et).color, secundarios: ['.dj-deck-artista', '.dj-deck-estado'].map((s) => getComputedStyle(d.querySelector(s)).color === COL[l]), esperado: COL[l], otros: otros.slice(0, 8), nOtros: otros.length }];
     }));
   });
-  ok('pl6_colores_de_deck_solo_en_anillo_y_etiqueta', ['A', 'B'].every((l) => p6[l] && p6[l].anillo === p6[l].esperado && p6[l].etiqueta === p6[l].esperado && p6[l].nOtros === 0), p6);
+  ok('pl6_colores_de_deck_en_lo_suyo_y_nunca_en_el_otro', ['A', 'B'].every((l) => p6[l] && p6[l].anillo === p6[l].esperado && p6[l].etiqueta === p6[l].esperado && p6[l].secundarios.every(Boolean) && p6[l].nOtros === 0), p6);
 
   // pl7 (D21): los tiempos son los MISMOS nodos (uno de cada uno por deck, dentro del plato; el nodo marcado antes sigue ahí
   // tras otro render) y se siguen escribiendo: el transcurrido con la posición y la duración con la pista.

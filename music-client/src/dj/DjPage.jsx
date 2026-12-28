@@ -141,7 +141,7 @@ export default function DjPage({ frenado = false, diag: diagDiferido }) {
             <h1 className="section-title">Modo DJ</h1>
           </div>
         </div>
-        {frenado && <p className="dj-nota-normal" role="status">El Modo DJ está abierto: el reproductor normal no suena aquí.</p>}
+        {frenado && <p className="dj-nota-normal" role="status" style={{ color: '#ddd6fe', fontSize: 14 }}>El Modo DJ está abierto: el reproductor normal no suena aquí.</p>}
       </div>
 
       {/* Sólo se ve por debajo de 900 px (main.css). */}

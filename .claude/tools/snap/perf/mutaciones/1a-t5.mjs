@@ -115,7 +115,7 @@ export const mutaciones = [
     que: 'sin el aro punteado en dj.css',
     cambios: [{
       archivo: 'music-client/src/djrev/dj.css',
-      ancla: '.dj-perilla-dial[data-sin-sync] { border: 2px dotted var(--dj-text-muted, #888888); }\n',
+      ancla: '.dj-perilla-dial[data-sin-sync] { border: 2px dotted #c4b5fd; }\n',
       reemplazo: '',
     }],
     esperados: ['k11_marca_sin_diag_al_conectar_y_se_limpia_por_perilla'],

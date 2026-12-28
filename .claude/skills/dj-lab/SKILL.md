@@ -63,11 +63,11 @@ con hardware y prototipos: `sonorarev-dj-audio`. Esta skill no las repite.
     de las cadenas prohibidas.
   - **Al revés** (`revisarCssAnfitrion`, `frontera-djrev.mjs:185`): en el CSS de `music-client/src` fuera de
     `djrev/` sólo quedan las clases `dj-` del anfitrión (`.dj-page`, `.dj-nota-normal`, `.dj-solo-escritorio`,
-    `.dj-cargando` y su `@keyframes`). Ninguna regla de DJRev en el anfitrión (`frontera-djrev.mjs:43`).
+    `.dj-cargando` y su `@keyframes`, y `.dj-error-carga`). Ninguna regla de DJRev en el anfitrión (`frontera-djrev.mjs:43`).
 - **Los tokens `--dj-*` (0a C5).** `dj.css` no lee ninguna variable de SonoraRev: cada color sale de
   `var(--dj-<nombre>, <respaldo literal>)`. El respaldo es el valor que esa variable tiene HOY en el `:root` de
-  `main.css`. Los colores literales propios de DJRev (el fondo, el borde y el texto ámbar de los avisos, el borde lavanda del deck que suena) no son tokens. Los dos colores de deck tampoco: desde 3a-3c-2 no viven en `dj.css` sino en `colores.js` y llegan como estilo inline (D26).
-  - **El anfitrión mapea** los 9 tokens SÓLO en la regla `.dj-page` de `main.css` (`main.css:6852`), con la forma
+  `main.css`. Los colores literales propios de DJRev (el fondo, el borde y el texto ámbar de los avisos, el borde lavanda del deck que suena) no son tokens; tampoco los tonos del texto secundario (DJ-TREN-2, bloque 1: **en /dj no hay texto gris**: lila `#c4b5fd` para rótulos, casi blanco `#ddd6fe` para datos y explicaciones, el color del deck para su artista, su estado y su volumen; 12 px o más y 4.5:1 o más, también lo deshabilitado, que ya no usa opacity). Los dos colores de deck tampoco: desde 3a-3c-2 no viven en `dj.css` sino en `colores.js` y llegan como estilo inline (D26).
+  - **El anfitrión mapea** los 7 tokens (DJ-TREN-2 quitó los dos grises de texto) SÓLO en la regla `.dj-page` de `main.css` (`main.css:6852`), con la forma
     `--dj-x: var(--x)` (`main.css:6855`). Dentro de `/dj` manda el mapeo; el respaldo sólo se ve donde no hay mapeo
     (DJRev montado por otro anfitrión, o el arnés).
   - **La guarda de la hoja** (`frontera-djrev.mjs:142`) da FALLA si: un `var(` no es `--dj-*`; no tiene respaldo; tiene
@@ -122,11 +122,11 @@ con hardware y prototipos: `sonorarev-dj-audio`. Esta skill no las repite.
 | `music-client/src/djrev/PerillaDj.jsx` | (1a T4b) La perilla de la tira de canal: `role="slider"` (`PerillaDj.jsx:73`) con el valor en `aria-valuetext` (no hay valor visible), teclado (`PerillaDj.jsx:79`), arrastre vertical, doble clic al centro (`PerillaDj.jsx:101`), sin rueda. Lo puro vive en `perilla.js`. Desde 1a T5 deja su pintor en un registro de la consola y el MIDI la pinta SIN render; el valor vigente vive en una ref (teclado y arrastre parten de ahí) y la marca «sin sincronizar» es `data-sin-sync` (aro punteado, dj.css) más una coletilla en `aria-valuetext` (`textoAccesible`, `perilla.js`). |
 | `music-client/src/djrev/perilla.js` | (1a T4a) PURO (lo prueba dj-unit con node): ángulo (±135°), teclado (flechas ±0,01; Mayús+flecha y RePág/AvPág ±0,1; Inicio/Fin; Espacio y Enter → `null`), arrastre vertical (200 px = el rango, hacia arriba sube, Mayús ×0,1) y el texto accesible de cada perilla con las curvas de `canal.js`. También `textoFiltro`, el texto del slider Filtro de V1, que salió de `ConsolaDj.jsx` sin cambiar su salida (desde 1a T4b no lo usa ninguna pantalla: sólo dj-unit). Sólo importa `motor/canal.js` y `formato.js`. |
 | `music-client/src/djrev/transporte.js` | (rebanada 1, sub-paso 1) PURO (lo prueba dj-unit, reglas R1–R13): el CUE de transporte de un deck (`puntoCue`, nada que ver con el cue a audífonos). Desde 3a-2 lo cablea la consola: un transporte por lado creado con el motor (`ConsolaDj.jsx:133`), PLAY pasa por él (`ConsolaDj.jsx:258`) y cargar otra pista lo reinicia (`ConsolaDj.jsx:241`). Desde el sub-paso 4 también lo mueve la DDJ: midi.js despacha `alTransporte` y la consola lo lleva a estas mismas instancias (`accionMidi`), con el CUE como gesto `'midi'`, sin `?diag=1` desde DJ-TREN-1. |
-| `music-client/src/djrev/plato.js` | (rebanada 1, sub-paso 1) PURO (lo prueba dj-unit): las cuentas del plato. Desde 3a-3 las usa `PlatoDj` (`ConsolaDj.jsx:451`), escritas por ref en el MISMO rAF del tiempo de los decks, sin un segundo `requestAnimationFrame` ni React por cuadro: la marca gira con `anguloPlato` de la POSICIÓN, nunca del reloj (`ConsolaDj.jsx:292`), y el anillo con `offsetAnillo` sólo cuando `debeEscribirAnillo` lo pide (`ConsolaDj.jsx:295`). Con `prefers-reduced-motion: reduce` la marca queda en 0 grados y el anillo sigue (`ConsolaDj.jsx:276`, oyente quitado al desmontar, `ConsolaDj.jsx:316`). El color de deck llega como estilo inline, sólo al anillo (`ConsolaDj.jsx:486`: el `style` lleva sólo `stroke`; `stroke-dashoffset` sigue siendo el atributo que escribe el rAF) y a la letra (`ConsolaDj.jsx:625`); el plato mide min(240px, 100%) (`dj.css:120`). Lo fijan dj-func pl1 a pl8 (`dj-func.mjs:1194`, `dj-func.mjs:1288`). |
+| `music-client/src/djrev/plato.js` | (rebanada 1, sub-paso 1) PURO (lo prueba dj-unit): las cuentas del plato. Desde 3a-3 las usa `PlatoDj` (`ConsolaDj.jsx:451`), escritas por ref en el MISMO rAF del tiempo de los decks, sin un segundo `requestAnimationFrame` ni React por cuadro: la marca gira con `anguloPlato` de la POSICIÓN, nunca del reloj (`ConsolaDj.jsx:292`), y el anillo con `offsetAnillo` sólo cuando `debeEscribirAnillo` lo pide (`ConsolaDj.jsx:295`). Con `prefers-reduced-motion: reduce` la marca queda en 0 grados y el anillo sigue (`ConsolaDj.jsx:276`, oyente quitado al desmontar, `ConsolaDj.jsx:316`). El color de deck llega como estilo inline, sólo al anillo (`ConsolaDj.jsx:486`: el `style` lleva sólo `stroke`; `stroke-dashoffset` sigue siendo el atributo que escribe el rAF) y a la letra (`ConsolaDj.jsx:625`); el plato mide min(240px, 100%) (`dj.css:123`). Lo fijan dj-func pl1 a pl8 (`dj-func.mjs:1194`, `dj-func.mjs:1288`). |
 | `music-client/src/djrev/jog.js` · `motor/empuje.js` | (DJ-TREN-1) El giro del plato, PURO: el mismo para el ratón (`PlatoDj`) y el jog de la DDJ (`midi.js`, `MAPA_JOG`: CC 33 y 34 RELATIVOS, 64 = quieto). En pausa busca (1,8 s por vuelta); sonando llama `deck.empujar(v)`: `playbackRate` hasta ±10 % y vuelta a 1 programadas JUNTAS en el AudioParam, sin temporizadores. La posición es la integral de esa rampa y el cue a audífonos recibe la misma. Al parar de girar, un RELEVO cambia la fuente en una muestra entera (si no, el navegador interpola y se pierden agudos: hasta −4,4 dB a 16 kHz, medido). Sin scratch. **NO medidos en el aparato:** `SENTIDO_JOG` (el sentido del giro) y `PASOS_POR_VUELTA`. |
 | `music-client/src/djrev/onda.js` | (DJ-TREN-1) Las ondas: `calcularPicos` saca un pico por 1/150 s del AudioBuffer YA decodificado, por partes de 6 ms que ceden el hilo y se cortan con otra pista; `dibujarOnda` pinta 8 s con la posición al centro. `OndasDj` (ConsolaDj) pone los dos canvas arriba de los decks y los dibuja el MISMO rAF, sólo si algo cambió. No vuelve a bajar ni a decodificar nada. |
 | `music-client/src/djrev/colores.js` | (rebanada 1, 3a-3c-1/2) PURO (lo prueba dj-unit, `colores_*`, con el contraste WCAG de toda la paleta en `dj-unit.mjs:3477`): la PALETA de 12, `POR_DEFECTO` A verde y B azul (`colores.js:30`, D24), `elegirColor` con intercambio y 'predeterminado' (`colores.js:47`, D30), leer/serializar y `fondoLetra`. Desde 3a-3c-2 el estado vive en `ConsolaDj`: se lee UNA vez en un inicializador puro (`ConsolaDj.jsx:83`) y se escribe sólo desde `elegirColorDeck` cuando cambió (`ConsolaDj.jsx:91`), por el almacén del proveedor con la clave lógica 'colores' (en SonoraRev, 'djrev:sonorarev:colores'); un almacén que falla no impide cambiar el color en la sesión. La puerta `window.__djColores` = { elegir, leer } existe sólo con ?diag=1, como `__djCue` (`ConsolaDj.jsx:96`). Lo fijan dj-func pe1 a pe9 (`dj-func.mjs:3562`, `dj-func.mjs:3583`). |
-| `music-client/src/djrev/ConsolaDj.jsx` (menú de colores) | (rebanada 1, 3a-3c-3, D32 y D33) La letra del deck es un `<button>` con el mismo aspecto cerrado (`ConsolaDj.jsx:625`): `aria-label` «Color del deck A», `aria-expanded` y `title`. Es un DISCLOSURE: `aria-controls` = `dj-colores-A` (el `id` del grupo) sólo con el menú abierto, porque cerrado no existe en el DOM. SIN `aria-haspopup`: "true" equivale a "menu" y el panel no lo es (grupo de botones, sin flechas ni `role="menu"`); tampoco "dialog" (no es modal ni atrapa el foco). El menú `SelectorColor` (`ConsolaDj.jsx:509`) existe sólo abierto, `position: absolute` bajo la letra con `z-index: 2` (`dj.css:86`; sin él el plato lo tapa): un `role="group"` «Colores del deck A» con las 12 muestras de la PALETA (botones con `aria-pressed` sólo en el color actual; la que usa el otro deck se anuncia «…, lo usa el deck B: se intercambian», texto de `nombreMuestra`, `colores.js:76`) y «Predeterminado». No es un radiogroup y no hay flechas. Toda elección pasa por `elegirColorDeck`. UN solo menú en toda la consola: el estado `menuColor` vive en `ConsolaDj` (`ConsolaDj.jsx:102`). Cierra: elegir y Escape (devuelven el foco a la letra; Escape hace `stopPropagation` para que el Escape del anfitrión no cierre además la cola), un pointerdown fuera y el Tab que sale (sin robar el foco). El Espacio lo tapan la letra y cada muestra por su cuenta (`tapaEspacio`, `ConsolaDj.jsx:501`, el patrón del CUE); Enter abre y elige. Lo fijan dj-func pm1 a pm13 (`dj-func.mjs:3697`; dentro de lo visible a 1280 y con la cola a 900, pm11 en `dj-func.mjs:3820`) y dj-unit `colores_nombre_muestra_*`. |
+| `music-client/src/djrev/ConsolaDj.jsx` (menú de colores) | (rebanada 1, 3a-3c-3, D32 y D33) La letra del deck es un `<button>` con el mismo aspecto cerrado (`ConsolaDj.jsx:625`): `aria-label` «Color del deck A», `aria-expanded` y `title`. Es un DISCLOSURE: `aria-controls` = `dj-colores-A` (el `id` del grupo) sólo con el menú abierto, porque cerrado no existe en el DOM. SIN `aria-haspopup`: "true" equivale a "menu" y el panel no lo es (grupo de botones, sin flechas ni `role="menu"`); tampoco "dialog" (no es modal ni atrapa el foco). El menú `SelectorColor` (`ConsolaDj.jsx:509`) existe sólo abierto, `position: absolute` bajo la letra con `z-index: 2` (`dj.css:89`; sin él el plato lo tapa): un `role="group"` «Colores del deck A» con las 12 muestras de la PALETA (botones con `aria-pressed` sólo en el color actual; la que usa el otro deck se anuncia «…, lo usa el deck B: se intercambian», texto de `nombreMuestra`, `colores.js:76`) y «Predeterminado». No es un radiogroup y no hay flechas. Toda elección pasa por `elegirColorDeck`. UN solo menú en toda la consola: el estado `menuColor` vive en `ConsolaDj` (`ConsolaDj.jsx:102`). Cierra: elegir y Escape (devuelven el foco a la letra; Escape hace `stopPropagation` para que el Escape del anfitrión no cierre además la cola), un pointerdown fuera y el Tab que sale (sin robar el foco). El Espacio lo tapan la letra y cada muestra por su cuenta (`tapaEspacio`, `ConsolaDj.jsx:501`, el patrón del CUE); Enter abre y elige. Lo fijan dj-func pm1 a pm13 (`dj-func.mjs:3697`; dentro de lo visible a 1280 y con la cola a 900, pm11 en `dj-func.mjs:3820`) y dj-unit `colores_nombre_muestra_*`. |
 | `music-client/src/djrev/motor/motor.js` | El motor: AudioContext del master (decks, mezcla) y el SEGUNDO AudioContext del cue. Nunca lanza. |
 | `music-client/src/djrev/motor/cue.js` | PURO (lo prueba dj-unit con node): desfase, volumen, relojes, salidas, canales, textos, estado del botón de audífonos, y todo lo de `djCue`. |
 | `music-client/src/djrev/motor/salidas.js` | La lista de salidas del navegador (permiso de micrófono sólo para leer nombres, `devicechange`). |
@@ -296,7 +296,7 @@ siendo de Edge con la DDJ-400.
 5. **Sin radio, el reproductor normal no suena encima del DJ (f1).** `FrenoDj` (`Layout.jsx:347`), un componente sin UI
    montado con `activo = djActivo` (`Layout.jsx:281`; la misma condición que oculta la barra), lo pausa en cuanto
    `isPlaying` PASA a true, venga de donde venga (una fila de la cola, la tecla multimedia play o siguiente vía
-   MediaSession), y DjPage muestra la nota neutra (no ámbar, `main.css:6867`) «El Modo DJ está abierto: el reproductor
+   MediaSession), y DjPage muestra la nota neutra (no ámbar, `main.css:6865`) «El Modo DJ está abierto: el reproductor
    normal no suena aquí.» a la derecha del título (`DjPage.jsx:144`). Lo que ya sonaba al entrar NO es suyo: lo pausa
    DjPage, que guarda el «Reanuda con play». Al activarse el Modo DJ, Layout cierra la cola (`Layout.jsx:183`; con la
    barra oculta no queda botón para cerrarla); al dejar de estar activo borra la nota. Con radio o fuera de `/dj` no hace
@@ -317,7 +317,7 @@ siendo de Edge con la DDJ-400.
 |---|---|---|
 | `dj-unit.mjs` (node, sin navegador) | Lo puro: `mezcla.js`, `carga.js`, `motor.js` con un AudioContext falso, `midi.js` y `cue.js` (`dj-unit.mjs:1`–`12`). | Nada de DOM ni de navegador. |
 | `dj-func.mjs` (Chromium headless, build de producción) | La página entera con `mediaDevices`, `setSinkId` y los canales del cue falsos (sección 2): cuenta contextos de cue, `setSinkId` y fuentes. | El sonido, el corte al resincronizar, clics (`dj-func.mjs:68`); que el audio salga por otro dispositivo y los eventos reales al desenchufar (`dj-func.mjs:56`); el getter de `window.localStorage` que lanza, dos pestañas, «sólo esta vez» de Edge (`dj-func.mjs:79`–`80`). |
-| `dj-matriz.mjs` (Chromium headless, build de producción, biblioteca fija) | El LAYOUT de `/dj`: 11 estados × 10 ventanas con 7 métricas (sección 9); en `baseline.json` con 739/739 (`baseline.json:104`). | El sonido, el `setSinkId` real, Edge, el dedo real, el texto dentro de un select o un botón, solapes entre elementos que no son hermanos (sección 9). |
+| `dj-matriz.mjs` (Chromium headless, build de producción, biblioteca fija) | El LAYOUT de `/dj`: 11 estados × 10 ventanas con 8 métricas (sección 9); en `baseline.json` con 761/761 (`baseline.json:104`). | El sonido, el `setSinkId` real, Edge, el dedo real, el texto dentro de un select o un botón, solapes entre elementos que no son hermanos (sección 9). |
 | `regresion.mjs` | Build + las suites del baseline contra `vite preview` (`regresion.mjs:22`, `regresion.mjs:380`). | — |
 
 - **El flag de autoplay es de la suite, no del runner:** dj-func lanza Chromium con
@@ -402,7 +402,7 @@ siendo de Edge con la DDJ-400.
 `dj-matriz.mjs` (`.claude/tools/snap/perf/`) mide el **layout** de `/dj` en Chromium headless contra el build de
 producción. No lee la base real: la biblioteca son 40 pistas fijas servidas con `ctx.route`
 (`dj-biblioteca-fija.mjs:48`), y el audio, el MIDI y `mediaDevices` son una COPIA de los falsos de dj-func, con un
-`setSinkId` falso (`dj-falsos.mjs:42`) y los canales del cue falsos (`dj-falsos.mjs:57`, sección 2). Está en el baseline normal con 739/739 y la cuenta en su nota
+`setSinkId` falso (`dj-falsos.mjs:42`) y los canales del cue falsos (`dj-falsos.mjs:57`, sección 2). Está en el baseline normal con 761/761 y la cuenta en su nota
 (`baseline.json:104`).
 
 **Cómo correrla**
@@ -442,10 +442,10 @@ producción. No lee la base real: la biblioteca son 40 pistas fijas servidas con
 **Ventanas** (con ratón): 900×800, 1024×768, 1280×800, 1366×768, 1440×900 y 1920×1080 sin cola
 (`dj-matriz.mjs:114`); con la cola abierta cuentan 1280×800, 1366×768, 1440×900 y 1920×1080 (`dj-matriz.mjs:115`);
 900×800 y 1024×768 con cola sólo se registran (`dj-matriz.mjs:116`). La tablet (820×1180 y 1180×820, dedo emulado)
-sólo va al registro, con E1, E3 y E10 (`dj-matriz.mjs:483`, `dj-matriz.mjs:484`).
+sólo va al registro, con E1, E3 y E10 (`dj-matriz.mjs:485`, `dj-matriz.mjs:486`).
 
 **Estados** (cada uno armado por la interfaz y AFIRMADO antes y después de recorrer las ventanas: si no se alcanza,
-falla `<estado>_alcanzado` y no se mide nada, `dj-matriz.mjs:534`):
+falla `<estado>_alcanzado` y no se mide nada, `dj-matriz.mjs:536`):
 E1 sin salida (`dj-matriz.mjs:372`) · E2 salida lista con decks vacíos (`dj-matriz.mjs:373`) · E3 dos pistas cargadas
 y los audífonos en A (`dj-matriz.mjs:375`) · E4 la salida guardada que falta (`dj-matriz.mjs:378`) · E5 lo mismo con un nombre de
 120 caracteres (`dj-matriz.mjs:381`) · E7a la biblioteca bajada hasta el fondo (`dj-matriz.mjs:384`) · E7b búsqueda
@@ -453,7 +453,7 @@ con resultados (`dj-matriz.mjs:388`) · E7c «Nada coincide» (`dj-matriz.mjs:39
 (`dj-matriz.mjs:392`) · E9 la confirmación «Usarla igual» sin confirmar (`dj-matriz.mjs:394`) · E10 la DDJ con 3-4,
 los dos decks cargados y los audífonos A y B encendidos (`dj-matriz.mjs:396`).
 
-**Las 7 métricas**, un caso por celda. Cada una exige además la medida estable (dos frames y dos medidas iguales,
+**Las 8 métricas**, un caso por celda. Cada una exige además la medida estable (dos frames y dos medidas iguales,
 `dj-matriz.mjs:292`, `dj-matriz.mjs:297`):
 
 | Caso | Falla si | Línea |
@@ -464,10 +464,11 @@ los dos decks cargados y los audífonos A y B encendidos (`dj-matriz.mjs:396`).
 | `sin_texto_cortado` | con overflow ≠ visible, el contenido pasa la caja en más de 1 px y no hay `text-overflow: ellipsis`. Con ellipsis sólo se registra; el eje que scrollea no cuenta. | `dj-matriz.mjs:248`, `dj-matriz.mjs:474` |
 | `objetivos_24px` | un control visible y habilitado (no range; desde 1a T4b, también `[role=slider]`, `dj-matriz.mjs:256`) mide menos de 24×24 px, o los medidos no cuadran con los contados aparte. | `dj-matriz.mjs:262`, `dj-matriz.mjs:475` |
 | `sin_colapsados` | un control visible por CSS tiene caja de menos de 1 px. | `dj-matriz.mjs:272`, `dj-matriz.mjs:477` |
-| `decks_a_la_vista` | sin cola y con 768 px de alto o más: con el scroll arriba, un deck no entra entero en lo visible. Es la promesa de `dj.css:31`–`33`. | `dj-matriz.mjs:479` |
+| `texto_con_color` | (DJ-TREN-2) sin cola, a 1280x800 y 1440x900: un texto visible (también el placeholder y lo elegido en un select) queda en gris neutro, mide menos de 12 px o tiene menos de 4.5:1 sobre su fondo compuesto. La cuenta vive en `dj-textos.mjs`. No la ejercita con música sonando, el menú de colores, radio, la DDJ conectada ni `?diag=1`. | sin línea |
+| `decks_a_la_vista` | sin cola y con 768 px de alto o más: con el scroll arriba, un deck no entra entero en lo visible. Es la promesa de `dj.css:34`–`36`. | `dj-matriz.mjs:481` |
 
 **Qué NO mide:** el sonido ni el `setSinkId` real (`dj-falsos.mjs:42`); Edge ni nada que no sea Chromium
-(`tablet-util.mjs:26`); el dedo real (la tablet arma con el clic de Playwright, `dj-matriz.mjs:540`); el texto
+(`tablet-util.mjs:26`); el dedo real (la tablet arma con el clic de Playwright, `dj-matriz.mjs:542`); el texto
 dentro de un `select` o de un botón [no verificado: lo mostró el experimento D2 de h5e, sin línea]; solapes entre
 elementos que no son hermanos (sólo se comparan hijos de un mismo contenedor, `dj-matriz.mjs:229`).
 
@@ -479,7 +480,7 @@ elementos que no son hermanos (sólo se comparan hijos de un mismo contenedor, `
 - D5, el título del deck sin ellipsis (`h5.mjs:66`): DETECTADA por texto cortado, con el título largo.
 - D6, los ±1 del desfase a 18 px de alto (`h5.mjs:77`): DETECTADA por objetivos.
 
-**Por qué D2 sobrevive:** el select y los canales tienen `min-width: 0` (`dj.css:279`–`282`, `dj.css:292`), así que con
+**Por qué D2 sobrevive:** el select y los canales tienen `min-width: 0` (`dj.css:283`–`286`, `dj.css:296`), así que con
 `nowrap` se encogen en vez de desbordar. En las ventanas que cuentan, la fila entra en una línea igual. Sólo degrada
 con la cola a 900 (que sólo se registra, `dj-matriz.mjs:116`) y en la tablet vertical, por debajo de 900, donde `/dj`
 ya avisa «solo para escritorio» (`DjPage.jsx:148`, `main.css:6869`–`6870`): en las dos queda un select más angosto
@@ -493,9 +494,9 @@ si `/dj` pasa a soportar tablet o táctil.**
 
 **CONOCIDOS y ARREGLADO** (lista en `dj-matriz.mjs:123`):
 - Un caso que falla y está en la lista sale CONOCIDO y cuenta como pasado. Si la entrada trae `evidencia`, sólo cuando
-  TODA la evidencia del caso está en ella; algo más hace FALLAR la celda (`dj-matriz.mjs:582`).
-- Un CONOCIDO que ahora pasa sale ARREGLADO y FALLA, para obligar a quitar la entrada (`dj-matriz.mjs:583`).
-- Una entrada sin caso falla (`dj-matriz.mjs:584`).
+  TODA la evidencia del caso está en ella; algo más hace FALLAR la celda (`dj-matriz.mjs:584`).
+- Un CONOCIDO que ahora pasa sale ARREGLADO y FALLA, para obligar a quitar la entrada (`dj-matriz.mjs:585`).
+- Una entrada sin caso falla (`dj-matriz.mjs:586`).
 - `DJ_MATRIZ_CONOCIDOS` suma entradas sólo en una corrida, para probar el mecanismo (`dj-matriz.mjs:130`).
 - Un fallo nuevo en limpio NO se tapa con un umbral: va a la lista con su id (H2…), su evidencia y su motivo, y se
   decide si se arregla, se acepta o se cambia la ventana.

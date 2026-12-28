@@ -8,13 +8,14 @@
 
 // num (dos decimales, coma decimal, signo menos tipográfico) vive en formato.js desde 1a T4a; se sigue exportando
 // desde acá para que CueDj y ConsolaDj lo importen igual que antes.
+//  · DJ-TREN-2: `color` (el del nombre) y `coloresExtremos` (uno por extremo), opcionales: el color del deck, inline (D26).
 export { num } from './formato.js';
 
-export default function ControlDj({ clase, etiqueta, min, max, valor, porDefecto, texto, extremos, onCambio, onPorDefecto, base = 'dj-control', paso = '0.01', entrada }) {
+export default function ControlDj({ clase, etiqueta, min, max, valor, porDefecto, texto, extremos, onCambio, onPorDefecto, base = 'dj-control', paso = '0.01', entrada, color, coloresExtremos }) {
   return (
     <div className={`${base} ${clase}`}>
       <div className="dj-control-cabeza">
-        <span className="dj-control-nombre">{etiqueta}</span>
+        <span className="dj-control-nombre" style={color ? { color } : undefined}>{etiqueta}</span>
         <output className="dj-control-valor" data-valor={valor}>{texto}</output>
       </div>
       <input
@@ -25,7 +26,7 @@ export default function ControlDj({ clase, etiqueta, min, max, valor, porDefecto
         {...entrada}
       />
       {extremos && (
-        <div className="dj-control-extremos" aria-hidden="true"><span>{extremos[0]}</span><span>{extremos[1]}</span></div>
+        <div className="dj-control-extremos" aria-hidden="true">{extremos.map((x, i) => <span key={x} style={coloresExtremos ? { color: coloresExtremos[i] } : undefined}>{x}</span>)}</div>
       )}
     </div>
   );

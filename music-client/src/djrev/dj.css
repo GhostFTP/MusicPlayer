@@ -4,6 +4,9 @@
    la consola y .dj-aviso), en el mismo orden; solo los comentarios se pasaron a ASCII. Desde C5 los colores del
    anfitrion salen de tokens --dj-* con respaldo literal (los mapea .dj-page). Lo del anfitrion (.dj-page, .dj-nota-normal,
    .dj-solo-escritorio, .layout--dj, la perilla de los sliders y .dj-cargando) sigue en main.css. */
+/* DJ-TREN-2: SIN TEXTO GRIS. El texto secundario va en uno de tres tonos: el color del deck (estilo inline, D26), lila
+   (#c4b5fd: rotulos) o casi blanco con tinte (#ddd6fe: datos y explicaciones). Todo de 12 px o mas y 4.5:1 o mas, tambien
+   lo deshabilitado (dj-matriz lo mide: metrica texto_con_color). */
 .dj-aviso {
   margin: 16px 0 0;
   padding: 12px 16px;
@@ -109,7 +112,7 @@
 .dj-deck-pista { flex: 1 1 100px; min-width: 0; }   /* en un deck angosto baja la insignia, no se corta el titulo */
 .dj-deck-titulo, .dj-deck-artista { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dj-deck-titulo { font-weight: 600; }
-.dj-deck-artista { color: var(--dj-text-muted, #888888); font-size: 13px; }
+.dj-deck-artista { font-size: 13px; font-weight: 500; }
 /* 3a-3: el PLATO de cada deck (PlatoDj): min(240px, 100%) (320 en tres columnas), cuadrado y centrado; el SVG lo llena. El anillo de progreso
    y la etiqueta de la letra llevan el color del deck, y ese color NO vive aca: desde 3a-3c-2 sale de djrev/colores.js
    (POR_DEFECTO, A verde y B azul, D24, y la PALETA elegible) y llega como estilo inline desde ConsolaDj (D26). No es una
@@ -121,13 +124,13 @@
 /* DJ-TREN-1, bloque 3: el plato se arrastra (raton) y se aclara mientras se gira o la DDJ lo toca. Sin animacion. */
 .dj-plato[data-cargado="1"] { cursor: grab; touch-action: none; user-select: none; }
 .dj-plato[data-girando] { cursor: grabbing; }
-.dj-plato[data-girando] .dj-plato-ranura, .dj-plato[data-tocado] .dj-plato-ranura { stroke: var(--dj-text-muted, #888888); }
+.dj-plato[data-girando] .dj-plato-ranura, .dj-plato[data-tocado] .dj-plato-ranura { stroke: var(--dj-accent, #a78bfa); }
 .dj-plato-svg { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
 .dj-plato-aro, .dj-plato-anillo, .dj-plato-ranura { fill: none; }
 .dj-plato-aro { stroke: var(--dj-border, #2c2c2c); }
 .dj-plato-disco { fill: var(--dj-surface-hover, #2a2a2a); }
 .dj-plato-ranura { stroke: var(--dj-surface, #1a1a1a); }
-.dj-plato-marca { stroke: var(--dj-text-muted, #888888); stroke-linecap: round; }
+.dj-plato-marca { stroke: var(--dj-text, #f0f0f0); stroke-linecap: round; }
 /* D21: el transcurrido y la duracion, los mismos elementos de antes, al centro del disco (encima del SVG). Con la cola
    abierta a 900 o 1024 el plato baja a ~136 px y los dos siguen cabiendo (el disco interior mide ~118 px). */
 .dj-deck-tiempos {
@@ -135,7 +138,7 @@
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
   font-variant-numeric: tabular-nums;
   font-size: 13px;
-  color: var(--dj-text-time, #a8a8a8);
+  color: #ddd6fe;
   pointer-events: none;
 }
 .dj-deck-transcurrido { color: var(--dj-time-elapsed, #b7a3f5); }
@@ -155,19 +158,20 @@ input.dj-deck-seek[type="range"], input.dj-control-rango[type="range"] { flex: n
   cursor: pointer;
 }
 .dj-btn:hover:not(:disabled) { border-color: var(--dj-accent, #a78bfa); }
-.dj-btn:disabled { opacity: .45; cursor: default; }
+/* Deshabilitado: sin opacity (dejaria el texto gris): fondo transparente, borde de guiones y el texto en lila apagado. */
+.dj-btn:disabled { background: transparent; border-style: dashed; color: #a99bd6; cursor: default; }
 /* 3a-2: CUE de transporte, a la izquierda de Play y con su mismo minimo. Momentaneo: sin aria-pressed; apretado lleva
    data-apretado="1" y el acento del boton de audifonos activo (abajo). Sin arrastre tactil ni seleccion de texto al
    mantenerlo (un pointercancel lo soltaria). Sin colores nuevos ni animacion. */
 .dj-play, .dj-cue-transporte { min-width: 76px; }
 .dj-cue-transporte { touch-action: none; user-select: none; }
-.dj-deck-estado { margin-left: auto; color: var(--dj-text-muted, #888888); font-size: 13px; }
-.dj-deck-registro { margin: 0; color: var(--dj-text-muted, #888888); font-size: 12px; font-variant-numeric: tabular-nums; }
+.dj-deck-estado { margin-left: auto; font-size: 13px; font-weight: 600; }
+.dj-deck-registro { margin: 0; color: #ddd6fe; font-size: 12px; font-variant-numeric: tabular-nums; }
 /* Sub-paso e3b: el boton de AUDIFONOS de cada lado (desde 3a-1, bajo su tira en la Mezcla). Activo = la identidad del
-   deck (la letra A/B): fondo accent-dim, borde y texto accent. Inactivo, el .dj-btn de siempre; deshabilitado, su
-   opacity. La nota del limite de V1 va con el gris del registro. Sin colores nuevos ni animacion. */
+   deck (la letra A/B): fondo accent-dim, borde y texto accent. Inactivo, el .dj-btn de siempre; deshabilitado, el
+   de .dj-btn:disabled. La nota del limite de V1 lleva a la izquierda un filo del color de su deck. Sin animacion. */
 .dj-audifonos[aria-pressed="true"], .dj-cue-transporte[data-apretado="1"] { background: var(--dj-accent-dim, #7c3aed33); border-color: var(--dj-accent, #a78bfa); color: var(--dj-accent, #a78bfa); }
-.dj-deck-cue-nota, .dj-deck-cue-motivo { margin: 0; color: var(--dj-text-muted, #888888); font-size: 12px; }
+.dj-deck-cue-nota, .dj-deck-cue-motivo { margin: 0; padding-left: 8px; border-left: 3px solid var(--dj-accent, #a78bfa); color: #ddd6fe; font-size: 13px; }
 .dj-deck-aviso, .dj-cue-aviso {
   padding: 10px 12px;
   border-radius: 10px;
@@ -188,11 +192,11 @@ input.dj-deck-seek[type="range"], input.dj-control-rango[type="range"] { flex: n
   border-radius: 12px;
   padding: 12px 16px 14px;
 }
-.dj-mezcla-titulo { margin: 0 0 8px; font-size: 14px; font-weight: 600; color: var(--dj-text-muted, #888888); }
+.dj-mezcla-titulo { margin: 0 0 8px; font-size: 14px; font-weight: 600; color: var(--dj-accent, #a78bfa); }
 /* Sub-paso d: titulo de la mezcla y, a la derecha, el boton y el estado del DDJ-400 (Web MIDI). */
 .dj-mezcla-cabeza { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 32px; margin-bottom: 8px; }
 .dj-mezcla-cabeza .dj-mezcla-titulo { margin: 0; }
-.dj-midi { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 13px; color: var(--dj-text-muted, #888888); }
+.dj-midi { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 13px; color: #c4b5fd; }
 .dj-midi[data-estado="conectado"] .dj-midi-estado { color: var(--dj-text, #f0f0f0); }
 .dj-midi-estado { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* Con el mezclador DEBAJO de los decks: las dos tiras arriba y los faders abajo (data-cols="dos") o cada tira en su fila
@@ -236,7 +240,7 @@ input.dj-deck-seek[type="range"], input.dj-control-rango[type="range"] { flex: n
    -135 a +135 grados) alrededor del centro del dial. Sin valor visible: va en aria-valuetext. */
 .dj-tira { display: flex; justify-content: center; gap: 8px; min-width: 0; }
 .dj-perilla { display: flex; flex-direction: column; align-items: center; gap: 4px; flex: 0 0 48px; width: 48px; }
-.dj-perilla-nombre { font-size: 13px; color: var(--dj-text-muted, #888888); white-space: nowrap; }
+.dj-perilla-nombre { font-size: 13px; color: #ddd6fe; white-space: nowrap; }
 .dj-perilla-dial {
   position: relative;
   width: 40px;
@@ -250,8 +254,8 @@ input.dj-deck-seek[type="range"], input.dj-control-rango[type="range"] { flex: n
 }
 .dj-perilla-dial:focus-visible { outline: 2px solid var(--dj-accent, #a78bfa); outline-offset: 2px; }
 /* 1a T5: «sin sincronizar» (DDJ-400 conectado y esta perilla todavia no mando nada): aro PUNTEADO de 2 px en el tono
-   apagado. El giro sigue centrado (transform-origin al pie de la marca = centro del dial). Sin animacion. */
-.dj-perilla-dial[data-sin-sync] { border: 2px dotted var(--dj-text-muted, #888888); }
+   lila. El giro sigue centrado (transform-origin al pie de la marca = centro del dial). Sin animacion. */
+.dj-perilla-dial[data-sin-sync] { border: 2px dotted #c4b5fd; }
 .dj-perilla-marca {
   position: absolute;
   left: calc(50% - 1px);
@@ -264,16 +268,16 @@ input.dj-deck-seek[type="range"], input.dj-control-rango[type="range"] { flex: n
 }
 .dj-control, .dj-cue-control { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .dj-control-cabeza { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 13px; min-width: 0; }
-.dj-control-nombre { color: var(--dj-text-muted, #888888); white-space: nowrap; }
+.dj-control-nombre { color: #c4b5fd; font-weight: 600; white-space: nowrap; }
 .dj-control-valor { font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.dj-control-extremos { display: flex; justify-content: space-between; color: var(--dj-text-muted, #888888); font-size: 12px; }
+.dj-control-extremos { display: flex; justify-content: space-between; color: #c4b5fd; font-size: 12px; font-weight: 700; }
 
 /* Sub-paso e3a: la seccion "Audifonos", entre la mezcla y la biblioteca. El panel es el de .dj-mezcla y los
    avisos, el ambar de .dj-deck-aviso (los dos por selector agregado arriba). Una sola fila compacta
    (salida, canales, "Usar", "Quitar") que se parte sola cuando no entra. Sin colores nuevos ni animacion. */
 .dj-cue-cabeza { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 32px; margin-bottom: 8px; }
-.dj-cue-titulo { margin: 0; font-size: 14px; font-weight: 600; color: var(--dj-text-muted, #888888); }
-.dj-cue-estado { min-width: 0; font-size: 13px; color: var(--dj-text-muted, #888888); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dj-cue-titulo { margin: 0; font-size: 14px; font-weight: 600; color: var(--dj-accent, #a78bfa); }
+.dj-cue-estado { min-width: 0; font-size: 13px; color: #c4b5fd; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dj-cue[data-contexto="1"] .dj-cue-estado { color: var(--dj-text, #f0f0f0); }
 .dj-cue-fila { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
 .dj-cue-salida {
@@ -290,9 +294,9 @@ input.dj-deck-seek[type="range"], input.dj-control-rango[type="range"] { flex: n
   font-size: 14px;
 }
 .dj-cue-canales { display: flex; align-items: center; gap: 12px; margin: 0; padding: 0; border: 0; min-width: 0; font-size: 14px; }
-.dj-cue-leyenda { float: left; padding: 0; margin-right: 4px; color: var(--dj-text-muted, #888888); font-size: 13px; }
+.dj-cue-leyenda { float: left; padding: 0; margin-right: 4px; color: #c4b5fd; font-size: 13px; }
 .dj-cue-canal { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; white-space: nowrap; }
-.dj-cue-ayuda { margin: 8px 0 0; color: var(--dj-text-muted, #888888); font-size: 12px; }
+.dj-cue-ayuda { margin: 8px 0 0; color: #ddd6fe; font-size: 12px; }
 .dj-cue-fila .dj-cue-ayuda { margin: 0; font-size: 13px; flex: 1 1 320px; }
 .dj-cue-ojo { color: #fcd34d; }
 .dj-cue-aviso { margin-top: 10px; }
@@ -302,7 +306,7 @@ input.dj-deck-seek[type="range"], input.dj-control-rango[type="range"] { flex: n
 .dj-cue-desfase-caja { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .dj-cue-pasos { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .dj-cue-paso { min-height: 28px; padding: 0 10px; font-size: 13px; font-variant-numeric: tabular-nums; }
-.dj-cue-ayuda-desfase { min-width: 0; color: var(--dj-text-muted, #888888); font-size: 12px; }
+.dj-cue-ayuda-desfase { min-width: 0; color: #ddd6fe; font-size: 12px; }
 
 .dj-biblioteca { margin-top: 20px; }
 .dj-buscar {
@@ -317,7 +321,8 @@ input.dj-deck-seek[type="range"], input.dj-control-rango[type="range"] { flex: n
   font: inherit;
   font-size: 16px;
 }
-.dj-biblioteca-nota { color: var(--dj-text-muted, #888888); font-size: 14px; }
+.dj-buscar::placeholder { color: #c4b5fd; opacity: 1; }
+.dj-biblioteca-nota { color: #ddd6fe; font-size: 14px; }
 .dj-lista-scroll {
   margin-top: 10px;
   /* 1143: medido con dj-func (cs12) a 1280x1400, con los decks cargados (con su registro), el mezclador entre los dos
@@ -344,8 +349,8 @@ input.dj-deck-seek[type="range"], input.dj-control-rango[type="range"] { flex: n
 .dj-fila:hover { background: var(--dj-surface-hover, #2a2a2a); }
 .dj-fila-texto { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .dj-fila-titulo, .dj-fila-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.dj-fila-sub { color: var(--dj-text-muted, #888888); font-size: 13px; }
-.dj-fila-dur { flex: none; width: 44px; text-align: right; color: var(--dj-text-time, #a8a8a8); font-size: 13px; font-variant-numeric: tabular-nums; }
+.dj-fila-sub { color: #c4b5fd; font-size: 13px; }
+.dj-fila-dur { flex: none; width: 44px; text-align: right; color: #ddd6fe; font-size: 13px; font-variant-numeric: tabular-nums; }
 .dj-cargar {
   flex: none;
   width: 36px; height: 32px;

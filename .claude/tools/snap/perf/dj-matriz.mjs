@@ -109,7 +109,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BASE } from '../session.mjs';
 import { preparar, instalarFalsos } from './dj-falsos.mjs';
-import { PISTAS, servirBiblioteca, TITULO_LARGO, ARTISTA_LARGO, BUSQUEDA, BUSQUEDA_N, NADA } from './dj-biblioteca-fija.mjs'; import { crearEstilos, FLAGS_CAPTURA, congelarRegistro, restaurarRegistro } from './dj-matriz-identidad.mjs';
+import { PISTAS, servirBiblioteca, TITULO_LARGO, ARTISTA_LARGO, BUSQUEDA, BUSQUEDA_N, NADA } from './dj-biblioteca-fija.mjs'; import { crearEstilos, FLAGS_CAPTURA, congelarRegistro, restaurarRegistro } from './dj-matriz-identidad.mjs'; import { medirTextos } from './dj-textos.mjs';
 
 const SIN_COLA = [[900, 800], [1024, 768], [1280, 800], [1366, 768], [1440, 900], [1920, 1080]];
 const CON_COLA = [[1280, 800], [1366, 768], [1440, 900], [1920, 1080]];
@@ -284,7 +284,7 @@ const medir = () => {
     contenedores, solapes,
     cortados, conElipsis,
     ctrl: { medidos: medidosCtrl.length, contados, chicos, menos44, lista44, rangos: rangos.length, rangosMenos44, altoRango, cajasRango, etiquetasCanales }, colapsados,
-    alto: { scrollTop: sc.scrollTop, scrollV: sc.scrollHeight - sc.clientHeight, visible: sc.clientHeight, X: lista === null ? null : Math.round(innerHeight - sc.clientHeight + (sc.scrollHeight - lista)), decks },
+    alto: { scrollTop: sc.scrollTop, scrollV: sc.scrollHeight - sc.clientHeight, visible: sc.clientHeight, X: lista === null ? null : Math.round(innerHeight - sc.clientHeight + (sc.scrollHeight - lista)), decks, platos: [...pg.querySelectorAll('.dj-plato')].map((e) => Math.round(e.getBoundingClientRect().width)) },
   };
 };
 
@@ -458,7 +458,7 @@ async function celda(e, w, h, cola, cuenta) {
   const red = { medidos: m?.medidos ?? null, intentos, inestable: !!inestable };
   // h5c: lo que sólo se registra en cada celda (también en las de la cola a 900 y 1024).
   const reg5c = m?.pagina ? { contenedores: m.contenedores, conElipsis: m.conElipsis, menos44: `${m.ctrl.menos44}/${m.ctrl.medidos}`, rangos: `${m.ctrl.rangosMenos44}/${m.ctrl.rangos}`, cajasRango: m.ctrl.cajasRango, etiquetasCanales: m.ctrl.etiquetasCanales,
-    scrollV: m.alto.scrollV, X: m.alto.X, decks: m.alto.decks.map((d) => `${d.top}–${d.bottom}`).join(' ') } : null;
+    scrollV: m.alto.scrollV, X: m.alto.X, decks: m.alto.decks.map((d) => `${d.top}–${d.bottom}`).join(' '), platos: m.alto.platos.join(' ') } : null;
   if (!cuenta) {
     REG.cola_registro[e][v] = { ...red, area: m?.area ?? null, main: m?.main ?? null, nFuera: m?.nFuera ?? null, fuera: m?.fuera?.slice(0, 4) ?? null,
       solapes: m?.solapes?.slice(0, 4) ?? null, cortados: m?.cortados?.slice(0, 4) ?? null, chicos: m?.ctrl?.chicos.slice(0, 4) ?? null, colapsados: m?.colapsados ?? null, ...reg5c };
@@ -475,6 +475,8 @@ async function celda(e, w, h, cola, cuenta) {
   ok(`${e}_${v}_objetivos_24px`, medido && m.ctrl.medidos > 0 && m.ctrl.medidos === m.ctrl.contados && m.ctrl.chicos.length === 0,
     { ...red, medidosCtrl: m?.ctrl?.medidos ?? null, contados: m?.ctrl?.contados ?? null, chicos: m?.ctrl?.chicos?.slice(0, 8) ?? null, nChicos: m?.ctrl?.chicos?.length ?? null, evid: m && m.ctrl && m.ctrl.medidos > 0 && m.ctrl.medidos === m.ctrl.contados ? m.ctrl.chicos : null });
   ok(`${e}_${v}_sin_colapsados`, medido && m.colapsados.length === 0, { ...red, colapsados: m?.colapsados ?? null, evid: m?.colapsados ?? null });
+  // DJ-TREN-2: ningun texto gris, chico ni con poco contraste (dj-textos.mjs), a 1280 y 1440 sin la cola.
+  if (!cola && (w === 1280 || w === 1440)) { const tx = await p.evaluate(medirTextos); ok(`${e}_${v}_texto_con_color`, !!tx && tx.n > 20 && tx.malos.length === 0, { ...red, n: tx?.n ?? null, malos: tx?.malos ?? null, evid: tx?.malos ?? null }); }
   // (D) La promesa de djrev/dj.css:18-20 («los decks quedan siempre a la vista»): sólo sin cola y con 768 px de alto o más.
   if (!cola && h >= 768) ok(`${e}_${v}_decks_a_la_vista`, medido && m.alto.scrollTop === 0 && m.alto.decks.length === 2 && m.alto.decks.every((d) => d.dentro),
     { ...red, scrollTop: m?.alto?.scrollTop ?? null, visible: m?.alto?.visible ?? null, decks: m?.alto?.decks ?? null });
@@ -496,8 +498,8 @@ function resumenTablet(m) {
     scrollV: m.alto.scrollV, X: m.alto.X, area: m.area,
   };
 }
-const METRICAS = ['sin_scroll_horizontal', 'nada_fuera_del_area', 'sin_solapes', 'sin_texto_cortado', 'objetivos_24px', 'sin_colapsados', 'decks_a_la_vista'];
-const LETRA = { sin_scroll_horizontal: 'S', nada_fuera_del_area: 'F', sin_solapes: 'P', sin_texto_cortado: 'T', objetivos_24px: 'O', sin_colapsados: 'C', decks_a_la_vista: 'D' };
+const METRICAS = ['sin_scroll_horizontal', 'nada_fuera_del_area', 'sin_solapes', 'sin_texto_cortado', 'objetivos_24px', 'sin_colapsados', 'texto_con_color', 'decks_a_la_vista'];
+const LETRA = { sin_scroll_horizontal: 'S', nada_fuera_del_area: 'F', sin_solapes: 'P', sin_texto_cortado: 'T', objetivos_24px: 'O', sin_colapsados: 'C', texto_con_color: 'G', decks_a_la_vista: 'D' };
 
 try {
   await servirBiblioteca(ctx);

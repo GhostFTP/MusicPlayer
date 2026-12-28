@@ -50,8 +50,8 @@ export const mutaciones = [
     que: 'dj.css vuelve a leer var(--text-muted) del anfitrion',
     cambios: [{
       archivo: 'music-client/src/djrev/dj.css',
-      ancla: '.dj-deck-cue-nota, .dj-deck-cue-motivo { margin: 0; color: var(--dj-text-muted, #888888); font-size: 12px; }\n',
-      reemplazo: '.dj-deck-cue-nota, .dj-deck-cue-motivo { margin: 0; color: var(--text-muted); font-size: 12px; }\n',
+      ancla: '.dj-deck-cue-nota, .dj-deck-cue-motivo { margin: 0; padding-left: 8px; border-left: 3px solid var(--dj-accent, #a78bfa); color: #ddd6fe; font-size: 13px; }\n',
+      reemplazo: '.dj-deck-cue-nota, .dj-deck-cue-motivo { margin: 0; padding-left: 8px; border-left: 3px solid var(--dj-accent, #a78bfa); color: var(--text-muted); font-size: 13px; }\n',
     }],
     esperados: ['frontera_djrev_imports_dentro_o_lista_blanca'],
   },

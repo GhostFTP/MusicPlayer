@@ -36,7 +36,7 @@ export const HOJA_OBLIGATORIA = true;
 // Las clases dj- (y los keyframes dj-) que son del ANFITRION y pueden quedar en el CSS de music-client/src fuera de
 // djrev/ (0a-DIAG: .dj-page, .dj-nota-normal, .dj-solo-escritorio, .dj-cargando y sus keyframes; .layout--dj no empieza
 // con dj- y no entra en la regla). Cualquier otra clase dj- ahi es regla-de-djrev-en-anfitrion.
-export const CLASES_DJ_ANFITRION = Object.freeze(['dj-page', 'dj-nota-normal', 'dj-solo-escritorio', 'dj-cargando']);
+export const CLASES_DJ_ANFITRION = Object.freeze(['dj-page', 'dj-nota-normal', 'dj-solo-escritorio', 'dj-cargando', 'dj-error-carga']);
 export const KEYFRAMES_DJ_ANFITRION = Object.freeze(['dj-cargando-aparece']);
 // Reglas de DJRev que pueden quedar en el CSS del anfitrion: NINGUNA desde C4 (las 73 de antes, 72 de djrev/ y
 // .dj-aviso, se mudaron a djrev/dj.css). dj-unit afirma este numero EXACTO.

@@ -2638,7 +2638,7 @@ const motorFalso = (log = []) => ({
   // exactamente los que mapea .dj-page, cada mapeo es var(--x) y cada respaldo es el valor de hoy en :root.
   let tok = null; let lanzoTok = null;
   try { tok = revisarTokensDj({ raiz: ROOT, postcss: pcss }); } catch (e) { lanzoTok = String(e?.message ?? e).split('\n')[0]; }
-  ok('frontera_tokens_anfitrion_consistentes', !lanzoTok && !errPcss && tok.ok && tok.usados.length >= 9 && JSON.stringify(tok.usados) === JSON.stringify(tok.mapeados),
+  ok('frontera_tokens_anfitrion_consistentes', !lanzoTok && !errPcss && tok.ok && tok.usados.length >= 7 && JSON.stringify(tok.usados) === JSON.stringify(tok.mapeados),
     { errPcss, lanzoTok, usados: tok?.usados, mapeados: tok?.mapeados, fallas: tok?.fallas });
   const tokens = (archivos, op, mas = {}) => revisarTokensDj({ raiz: RF, postcss: pcss, fs: fsFalso(archivos, op), ...mas });
   const RAIZ_T = ':root { --text: #f0f0f0; --border: #2c2c2c; --accent: #a78bfa; }\n';
