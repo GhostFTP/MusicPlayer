@@ -209,7 +209,7 @@ await ctx.addInitScript(() => {
   reg.grafo = () => {
     const c = reg.master();
     if (!c) return null;
-    const ar = reg.aristas.filter(([s]) => s.context === c && !(s instanceof AudioBufferSourceNode));
+    const ar = reg.aristas.filter(([s, d]) => s.context === c && !(s instanceof AudioBufferSourceNode) && !(d instanceof GainNode && d.channelCountMode === 'explicit'));   // sin las ramas de los medidores (DJ-TREN-3)
     const entra = (n) => [...new Set(ar.filter(([, d]) => d === n).map(([s]) => s))];
     const sale = (n) => [...new Set(ar.filter(([s]) => s === n).map(([, d]) => d))];
     const uno = (n) => (n ? entra(n)[0] ?? null : null);
@@ -2349,6 +2349,55 @@ if (soloBloque('principal')) try {   // A1: DJ_SOLO, ver el final
   ok('v6_sin_errores', errores.length === errV, { errores: errores.slice(errV) });
   await p.evaluate(() => { AudioBufferSourceNode.prototype.start = window.__vStart; delete window.__vStart; });
   }
+  // ── md (DJ-TREN-3, bloque 1): los medidores, con un tono de 1 kHz de verdad (el WAV de la suite es silencio: se escribe al
+  // decodificar). La barra se lee de la tapa: escala = -dB / 48. Sin pista vacias y sin audio (md1); cada una mide lo suyo y no
+  // la mueve el fader (md2); SATURA sale al llegar a 0 dBFS y se va solo, sin renders (md3); cada una junto a su fader y sin
+  // pisar nada (md4).
+  {
+  const errMd = errores.length;
+  await recargarDj({ permiso: 'granted' }, '/dj');
+  await p.evaluate(() => {
+    const P = BaseAudioContext.prototype, v = P.decodeAudioData; window.__mdDec = v; window.__mdTono = 0.6;
+    P.decodeAudioData = async function (...a) { const b = await v.apply(this, a); for (let c = 0; c < b.numberOfChannels; c++) { const d = b.getChannelData(c), w = (2 * Math.PI * 1000) / b.sampleRate; for (let i = 0; i < d.length; i++) d[i] = window.__mdTono * Math.sin(w * i); } return b; };
+  });
+  const leerMd = () => p.evaluate(() => { const o = {}; for (const b of document.querySelectorAll('.dj-medidor')) { const t = b.firstElementChild.style.transform; o[b.dataset.cual] = -48 * Number(/scale[XY]\(([\d.]+)\)/.exec(t)?.[1] ?? NaN); } const sa = document.querySelector('.dj-satura'); o.satura = sa.textContent; o.cabe = sa.scrollWidth <= sa.clientWidth; o.nombre = getComputedStyle(document.querySelector('.dj-master-nombre')).visibility; return o; });
+  const md1 = { ...await leerMd(), creados: await p.evaluate(() => window.__ac.creados), oculto: await p.evaluate(() => [...document.querySelectorAll('.dj-medidor')].every((x) => x.closest('[aria-hidden="true"]')) && document.querySelector('.dj-satura').getAttribute('role') === 'status') };
+  ok('md1_sin_pista_vacios_y_sin_audio', md1.creados === 0 && md1.oculto && ['A', 'B', 'L', 'R'].every((b) => md1[b] === -48) && md1.satura === '' && md1.nombre === 'visible', md1);
+  await cargarEn('A', n1); await esperarDeck('A', (d) => d.estado === 'pausa' && d.titulo === n1.title);
+  await tocarKt('A', 'play'); await esperarDeck('A', (d) => d.estado === 'sonando', 2000); await sleep(400);
+  const md2a = await leerMd();
+  await moverMezcla('vol-a', 0.5); await sleep(900); const md2b = await leerMd();
+  await moverMezcla('vol-a', 1); await fijarPerilla('A', 'medios', 0); await sleep(1600); const md2c = await leerMd();
+  await fijarPerilla('A', 'medios', 0.5); await sleep(300);
+  const db = (x, v) => Math.abs(x - v) <= 0.4;
+  ok('md2_cada_medidor_mide_lo_suyo', db(md2a.A, -4.44) && md2a.B === -48 && db(md2a.L, -7.45) && db(md2a.R, -7.45) && db(md2b.A, -4.44) && db(md2b.L, -19.49) && db(md2b.R, -19.49) && md2c.A < -34 && md2c.L < md2c.A + 1 && md2a.satura === '', { md2a, md2b, md2c });
+  // Trim al maximo (+6 dB) y crossfader en A: el master pasa de 0 dBFS. Un segundo de barras y el aviso: 0 renders.
+  await moverMezcla('xf', 0); await fijarPerilla('A', 'trim', 1); await sleep(300); const md3a = await leerMd();
+  const md3c = await p.evaluate(() => window.__commits); await sleep(1000); const md3n = (await p.evaluate(() => window.__commits)) - md3c;
+  await fijarPerilla('A', 'trim', 0.5); await sleep(500); const md3b = await leerMd(); await sleep(1600); const md3d = await leerMd();
+  await tocarKt('A', 'play'); await sleep(2700); const md3e = await leerMd();
+  ok('md3_satura_sale_en_0_dbfs_y_se_va_solo', md3a.L === 0 - 48 * 0.002 && md3a.satura === 'SATURA' && md3a.nombre === 'hidden' && md3n === 0 && md3b.satura === 'SATURA' && md3d.satura === '' && md3d.nombre === 'visible' && db(md3d.L, -4.44) && md3a.cabe
+    && ['A', 'B', 'L', 'R'].every((b) => md3e[b] === -48), { md3a, commits: md3n, md3b, md3d, md3e });
+  await moverMezcla('xf', 0.5);
+  const md4 = {};
+  for (const [w, h] of [[1280, 800], [1440, 900], [1024, 768], [900, 800]]) {
+    await p.setViewportSize({ width: w, height: h }); await sleep(300);
+    md4[w] = await p.evaluate(() => {
+      const r = (e) => { const b = e.getBoundingClientRect(); return { l: b.left, r: b.right, t: b.top, b: b.bottom, w: b.width, h: b.height }; };
+      const pisa = (a, b) => Math.min(a.r, b.r) - Math.max(a.l, b.l) > 0.5 && Math.min(a.b, b.b) - Math.max(a.t, b.t) > 0.5;
+      const q = (s) => r(document.querySelector(s)), master = q('.dj-master');
+      const otros = [...document.querySelectorAll('.dj-vol-a input, .dj-vol-b input, .dj-control .dj-medidor, .dj-control-cabeza, .dj-crossfader input, .dj-audifonos')].map(r);
+      return { cols: document.querySelector('.dj-decks').dataset.cols, master, L: q('[data-cual="L"]'), A: q('[data-cual="A"]'), fA: q('.dj-vol-a input'), B: q('[data-cual="B"]'), fB: q('.dj-vol-b input'), pisa: otros.filter((o) => pisa(o, master)).length, fondo: q('.dj-mezcla').b };
+    });
+  }
+  await p.setViewportSize({ width: 1280, height: 800 }); await sleep(200);
+  const juntoV = (m, f) => m.h > 10 * m.w && Math.abs(m.t - f.t) < 1 && Math.abs(m.b - f.b) < 1 && Math.max(m.l - f.r, f.l - m.r) >= 0 && Math.max(m.l - f.r, f.l - m.r) <= 6;
+  const juntoH = (m, f) => m.w > 10 * m.h && m.t >= f.b && m.t - f.b <= 6 && Math.abs(m.w - f.w) < 1;
+  ok('md4_cada_uno_junto_a_su_fader_y_el_master_al_centro', Object.values(md4).every((c) => c.pisa === 0 && c.master.b <= c.fondo && Math.abs((c.master.l + c.master.r) - (c.fA.l + c.fB.r)) < 14 && (c.cols === 'tres' ? juntoV(c.A, c.fA) && juntoV(c.B, c.fB) && c.L.h > c.L.w && c.master.l > c.A.r && c.master.r < c.B.l : juntoH(c.A, c.fA) && juntoH(c.B, c.fB) && c.L.w > c.L.h))
+    && md4[1280].cols === 'tres' && md4[900].cols === 'dos', md4);
+  await p.evaluate(() => { BaseAudioContext.prototype.decodeAudioData = window.__mdDec; });
+  ok('md5_sin_errores', errores.length === errMd, { errores: errores.slice(errMd) });
+  }
   // ── cc (sub-paso e2c): con ?diag=1 otra vez, A sonando.
   await recargarDj(null, '/dj?diag=1');
   await cargarEn('A', n1);
@@ -2848,7 +2897,7 @@ if (soloBloque('principal')) try {   // A1: DJ_SOLO, ver el final
     await p.locator('.dj-buscar').fill('');
     // ce4b (DJ-TREN-2): A y B en pausa con la MISMA nota: se ve una sola, pero hay una region viva por lado, con su deck en el
     // texto, y las visibles van aria-hidden (si no, se leerian dos veces).
-    const v4 = await p.evaluate(() => ({ vivas: [...document.querySelectorAll('.dj-decks [role="status"]')].map((e) => [e.dataset.lado, e.textContent, e.checkVisibility()]), notas: [...document.querySelectorAll('.dj-canal-nota')].map((e) => [e.getAttribute('aria-hidden'), e.getBoundingClientRect().height > 0]) }));
+    const v4 = await p.evaluate(() => ({ vivas: [...document.querySelectorAll('.dj-decks [role="status"][data-lado]')].map((e) => [e.dataset.lado, e.textContent, e.checkVisibility()]), notas: [...document.querySelectorAll('.dj-canal-nota')].map((e) => [e.getAttribute('aria-hidden'), e.getBoundingClientRect().height > 0]) }));
     ok('ce4b_el_lector_anuncia_las_notas_de_a_y_b', JSON.stringify(v4) === JSON.stringify({ vivas: [['A', `Deck A. ${TXT_E.pausa}`, true], ['B', `Deck B. ${TXT_E.pausa}`, true]], notas: [['true', true], ['true', false]] }), v4);
     const b5 = await botones(), a5 = await ajustes(), s5b = await fuentesCue();
     await p.locator(sel('A', '.dj-play')).click(); await esperarDeck('A', (d) => d.estado === 'sonando', 2000); await sleep(150);
@@ -4049,7 +4098,7 @@ function soloCfg() {
   const pref = (process.env.DJ_SOLO ?? '').split(',').map((s) => s.trim()).filter(Boolean);
   soloCfg.v = {
     pref: pref.length ? pref : null, cortar: process.env.DJ_CORTAR === '1', corridos: [], actual: null, sinBloque: [], filtrado: false,
-    bloques: { principal: ['p', 'd', 'f', 'm', 'x', 'cf', 'tp', 'pl', 'sp', 'r', 'k', 'kt', 'js', 'on', 'h', 'v', 'cd', 'cc', 'cs', 'ce', 'pc', 'ct', 'cr', 't'], ar: ['ar'], color: ['pe', 'pm'] },
+    bloques: { principal: ['p', 'd', 'f', 'm', 'x', 'cf', 'tp', 'pl', 'sp', 'r', 'k', 'kt', 'js', 'on', 'h', 'v', 'cd', 'cc', 'cs', 'ce', 'pc', 'ct', 'cr', 't', 'md'], ar: ['ar'], color: ['pe', 'pm'] },
     depende: { pm12_pl_y_pe_siguen_pasando: ['principal', 'color'] },
   };
   return soloCfg.v;

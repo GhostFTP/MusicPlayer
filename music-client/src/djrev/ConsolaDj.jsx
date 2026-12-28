@@ -16,6 +16,7 @@ import { crearPads, tocarPad } from './hotcues.js';
 import PadsDj from './PadsDj.jsx';
 import TempoDj, { pintarTempo } from './TempoDj.jsx';
 import { siguienteRango, TEMPO_INICIAL } from './motor/tempo.js';
+import { crearMedidores, pintarMedidores, BarraNivel, MasterDj } from './MedidorDj.jsx';
 import { calcularPicos, dibujarOnda, SEGUNDOS_VISTA } from './onda.js';
 import { CLAVE_COLORES, leerColores, elegirColor, serializarColores, fondoLetra, PALETA, PREDETERMINADO, nombreMuestra } from './colores.js';
 
@@ -288,6 +289,8 @@ function ConsolaDj({ diag, proveedor }) {
   // DJ-TREN-1, bloque 4: la onda de cada lado = { canvas, g, picos, gen, hecho }. `hecho` = lo ultimo dibujado (posicion en
   // pixeles, picos, color y tamano): si nada cambio, el cuadro no dibuja.
   const ondasRef = useRef({ A: { canvas: null, g: null, picos: null, gen: 0, hecho: null }, B: { canvas: null, g: null, picos: null, gen: 0, hecho: null } });
+  const medidoresRef = useRef(null);   // DJ-TREN-3: las barras de nivel (MedidorDj.jsx), escritas por el mismo cuadro
+  if (!medidoresRef.current) medidoresRef.current = crearMedidores();
   useEffect(() => {
     let id = 0;
     // 3a-3 (D14/D23): con movimiento reducido la marca queda fija en 0 grados y el anillo sigue (es el progreso).
@@ -295,8 +298,9 @@ function ConsolaDj({ diag, proveedor }) {
     let quieto = !!mq?.matches;
     const alMovimiento = (e) => { quieto = e.matches; };
     mq?.addEventListener?.('change', alMovimiento);
-    const paso = () => {
+    const paso = (t) => {
       const m = motorRef.current;
+      pintarMedidores(medidoresRef.current, m, t, decksRef.current?.dataset.cols === 'tres');
       for (const lado of LADOS) {
         const v = vistasRef.current[lado];
         if (!m || !v?.tiempo || !v.rango) continue;
@@ -376,7 +380,8 @@ function ConsolaDj({ diag, proveedor }) {
       <div className="dj-decks" ref={decksRef}>
         {deck('A')}
         <MezclaDj motor={motor} refrescar={refrescar} enSilencio={enSilencio} midi={midi} onConectarMidi={conectarMidi}
-          conexion={midiRef.current} registro={perillasRef.current} cue={cue} colores={colores} botones={{ A: textosA.boton, B: textosB.boton }} onCue={alternarCue} />
+          conexion={midiRef.current} registro={perillasRef.current} cue={cue} colores={colores} botones={{ A: textosA.boton, B: textosB.boton }} onCue={alternarCue}
+          medidores={medidoresRef.current} />
         {deck('B')}
         <LectorNotas textos={{ A: textosA, B: textosB }} />
         {(textosA.texto || textosB.texto) && (
@@ -840,7 +845,7 @@ const teclasFader = (valor, fijar) => ({ onKeyDown: (e) => {
   fijar(Math.min(1, Math.max(0, valor + paso)));
 } });
 
-function MezclaDj({ motor, refrescar, enSilencio, midi, onConectarMidi, conexion, registro, cue, colores, botones, onCue }) {
+function MezclaDj({ motor, refrescar, enSilencio, midi, onConectarMidi, conexion, registro, cue, colores, botones, onCue, medidores }) {
   const m = motor?.mezcla() ?? MEZCLA_INICIAL;
   const canal = (lado) => ({ lado, m, con, enSilencio, motor, refrescar, conexion, registro, cueActivo: !!cue?.activo[lado], boton: botones[lado], onCue });
   // Con el ratón: el setter y el render en el MISMO evento (ver la cabecera: el <input> es controlado).
@@ -860,12 +865,15 @@ function MezclaDj({ motor, refrescar, enSilencio, midi, onConectarMidi, conexion
       <div className="dj-mezcla-controles">
         <CanalDj {...canal('A')} />
         <ControlDj clase="dj-vol-a" etiqueta="Volumen A" color={colores.A} min={0} max={1} valor={m.volumen.A} porDefecto={1}
+          extra={<BarraNivel cual="A" reg={medidores} color={colores.A} />}
           texto={num(m.volumen.A)} onCambio={con((mo, v) => mo.fijarVolumen('A', v))} entrada={teclasFader(m.volumen.A, con((mo, v) => mo.fijarVolumen('A', v)))} />
         <ControlDj clase="dj-crossfader" etiqueta="Crossfader" min={0} max={1} valor={m.crossfader} porDefecto={0.5}
           texto={num(m.crossfader)} extremos={['A', 'B']} coloresExtremos={[colores.A, colores.B]} onCambio={con((mo, v) => mo.fijarCrossfader(v))} />
         <ControlDj clase="dj-vol-b" etiqueta="Volumen B" color={colores.B} min={0} max={1} valor={m.volumen.B} porDefecto={1}
+          extra={<BarraNivel cual="B" reg={medidores} color={colores.B} />}
           texto={num(m.volumen.B)} onCambio={con((mo, v) => mo.fijarVolumen('B', v))} entrada={teclasFader(m.volumen.B, con((mo, v) => mo.fijarVolumen('B', v)))} />
         <CanalDj {...canal('B')} />
+        <MasterDj reg={medidores} />
       </div>
     </section>
   );

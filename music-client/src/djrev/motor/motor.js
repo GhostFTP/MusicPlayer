@@ -12,6 +12,7 @@
 //   · xfA/xfB (GainNode): crossfader de igual potencia (potenciaIgual: cos / sin).
 //   · bus (GainNode, 1): suma los dos decks. El filtro de V1 sobre la mezcla ya no existe, y desde 1a T6 tampoco su
 //     perilla única (fijarFiltro): el CFX se mueve canal por canal, con fijarFiltroCanal.
+//   · MEDIDORES (DJ-TREN-3, medidor.js): una rama lateral a la salida de cada [canal] y otra del master. No suenan.
 //   · master (GainNode, 1). SIN limitador ni compresor: dos pistas fuertes sumadas pueden pasar de 0 dBFS.
 //
 // LOS VALORES DE MEZCLA (fijarVolumen, fijarCrossfader, la tira de canal) viven en el motor, no en el
@@ -87,6 +88,7 @@ import { potenciaIgual, gananciaVolumen } from './mezcla.js';
 import { armarCanal, objetivosCanal, Q_CFX, BANDAS, CANAL_INICIAL } from './cadena.js';
 import { tasaTempo, RANGOS_TEMPO, TEMPO_INICIAL } from './tempo.js';
 import { bloquesRestantes, enEmpuje, finEmpuje, programarEmpuje, GUARDA_EMPUJE } from './empuje.js';
+import { armarMedidor } from './medidor.js';
 import { VOLUMEN_CUE_INICIAL, volumenCue, recortarDesfase, offsetRelojes, planCue, textoAviso, validarCanales } from './cue.js';
 
 // TASA DEL CONTEXTO DEL MODO DJ: 44 100 Hz, no la nativa de la salida. decodeAudioData remuestrea a la
@@ -634,7 +636,7 @@ export function crearMotor({ sampleRate = TASA_DJ, latencyHint = 'interactive', 
       const master = ganancia(1);
       bus.connect(master);
       master.connect(ctx.destination);
-      nodos = { bus, master };
+      nodos = { bus, master, medir: { master: armarMedidor(ctx, master) }, mudo: false };
       for (const lado of ['A', 'B']) {
         const canal = armarCanal(ctx, mezcla.canal[lado]);
         const vol = ganancia(gananciaVolumen(mezcla.volumen[lado]));
@@ -643,12 +645,24 @@ export function crearMotor({ sampleRate = TASA_DJ, latencyHint = 'interactive', 
         vol.connect(cruce);
         cruce.connect(bus);
         nodos[lado] = { canal, vol, xf: cruce };
+        nodos.medir[lado] = armarMedidor(ctx, canal.salida);
         decks[lado]._conectar(ctx, canal.entrada);
       }
       duenoActual = motor;
       return ctx;
     },
     contexto() { return ctx; },
+    // DJ-TREN-3: el pico lineal de cada lado [izquierdo, derecho] del canal A, del B (despues de EQ y filtro, antes del volumen) y
+    // del master. Se llama en cada cuadro: los arreglos son siempre los mismos. null = sin contexto, suspendido, o nada suena y
+    // ya se midio el silencio.
+    niveles() {
+      if (!vivo() || ctx.state !== 'running') return null;
+      const suena = decks.A.estado().sonando || decks.B.estado().sonando;
+      if (!suena && nodos.mudo) return null;
+      const n = { A: nodos.medir.A(), B: nodos.medir.B(), master: nodos.medir.master() };
+      nodos.mudo = [n.A, n.B, n.master].every((p) => p[0] < 1e-4 && p[1] < 1e-4);
+      return n;
+    },
     suscribir(fn) { oyentes.add(fn); return () => { oyentes.delete(fn); }; },
     // Lo que se pidió al crear el motor (el sampleRate REAL es el del contexto): lo lee la medición MIDI.
     opciones: Object.freeze({ sampleRate: sampleRate || null, latencyHint }),

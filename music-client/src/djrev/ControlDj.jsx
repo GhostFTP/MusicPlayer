@@ -9,22 +9,26 @@
 // num (dos decimales, coma decimal, signo menos tipográfico) vive en formato.js desde 1a T4a; se sigue exportando
 // desde acá para que CueDj y ConsolaDj lo importen igual que antes.
 //  · DJ-TREN-2: `color` (el del nombre) y `coloresExtremos` (uno por extremo), opcionales: el color del deck, inline (D26).
+//  · DJ-TREN-3: `extra` = lo que va pegado al <input> (el medidor de su canal); sin él, el DOM es el de siempre.
 export { num } from './formato.js';
 
-export default function ControlDj({ clase, etiqueta, min, max, valor, porDefecto, texto, extremos, onCambio, onPorDefecto, base = 'dj-control', paso = '0.01', entrada, color, coloresExtremos }) {
+export default function ControlDj({ clase, etiqueta, min, max, valor, porDefecto, texto, extremos, extra, onCambio, onPorDefecto, base = 'dj-control', paso = '0.01', entrada, color, coloresExtremos }) {
+  const rango = (
+    <input
+      type="range" className="dj-control-rango" min={min} max={max} step={paso} value={valor}
+      aria-label={etiqueta} aria-valuetext={texto} title="Doble clic: valor por defecto"
+      onChange={(e) => onCambio(Number(e.target.value))}
+      onDoubleClick={() => (onPorDefecto ? onPorDefecto() : onCambio(porDefecto))}
+      {...entrada}
+    />
+  );
   return (
     <div className={`${base} ${clase}`}>
       <div className="dj-control-cabeza">
         <span className="dj-control-nombre" style={color ? { color } : undefined}>{etiqueta}</span>
         <output className="dj-control-valor" data-valor={valor}>{texto}</output>
       </div>
-      <input
-        type="range" className="dj-control-rango" min={min} max={max} step={paso} value={valor}
-        aria-label={etiqueta} aria-valuetext={texto} title="Doble clic: valor por defecto"
-        onChange={(e) => onCambio(Number(e.target.value))}
-        onDoubleClick={() => (onPorDefecto ? onPorDefecto() : onCambio(porDefecto))}
-        {...entrada}
-      />
+      {extra ? <div className="dj-control-fila">{rango}{extra}</div> : rango}
       {extremos && (
         <div className="dj-control-extremos" aria-hidden="true">{extremos.map((x, i) => <span key={x} style={coloresExtremos ? { color: coloresExtremos[i] } : undefined}>{x}</span>)}</div>
       )}

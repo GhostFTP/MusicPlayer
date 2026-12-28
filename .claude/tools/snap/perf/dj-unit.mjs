@@ -310,6 +310,8 @@ console.info = () => {};   // cargarPista registra cada carga con console.info: 
       this.nodos = []; this.destination = new Nodo(this, 'destination'); creados.push(this);
     }
     createGain() { const n = new Nodo(this, 'gain'); n.gain = param(1); return n; }
+    createChannelSplitter() { return new Nodo(this, 'splitter'); }
+    createAnalyser() { const n = new Nodo(this, 'analyser'); n.nivel = 0; n.lecturas = 0; n.getFloatTimeDomainData = (b) => { n.lecturas++; b.fill(0); b[7] = -n.nivel; }; return n; }
     createBiquadFilter() {
       const n = new Nodo(this, 'biquad'); let tipo = 'lowpass'; n.tiposEscritos = 0;
       Object.defineProperty(n, 'type', { get: () => tipo, set: (v) => { tipo = v; n.tiposEscritos++; } });
@@ -364,6 +366,27 @@ console.info = () => {};   // cargarPista registra cada carga con console.info: 
     const c0 = m0.asegurarContexto();
     ok('motor_por_defecto_44100_interactive', sinGesto === 0 && creados.length === 1 && c0.sampleRate === 44100
       && JSON.stringify(c0.opciones) === JSON.stringify({ sampleRate: 44100, latencyHint: 'interactive' }), { opciones: c0.opciones, sinGesto });
+    // DJ-TREN-3, bloque 1: los medidores. Cada uno cuelga de la salida de SU canal (lo que entra al volumen) o del master, un oido
+    // por lado con el mono copiado a los dos, y de ahi nada sigue: el destination solo recibe al master.
+    {
+      const g = grafo(c0), deQuien = (n) => c0.nodos.filter((x) => x.salidas.includes(n));
+      const oidos = c0.nodos.filter((n) => n.clase === 'analyser');
+      const ramas = c0.nodos.filter((n) => n.clase === 'splitter').map((s) => { const e = deQuien(s)[0]; return { s, e, origen: deQuien(e)[0], suma: `${e?.channelCount} ${e?.channelCountMode} ${e?.channelInterpretation}` }; });
+      const de = (n) => ramas.find((r) => r.origen === n);
+      const salCanal = (vol) => deQuien(vol)[0];
+      ok('medidores_ramas_laterales_en_su_punto', oidos.length === 6 && oidos.every((n) => n.salidas.length === 0 && n.fftSize === 2048) && ramas.length === 3 && ramas.every((r) => r.suma === '2 explicit speakers' && r.s.salidas.length === 2)
+        && g.canales.length === 2 && g.canales.every((k) => k.hp && de(k.hp) && k.hp.salidas[0] === k.vol && salCanal(k.vol) === k.hp) && !!de(g.master) && deQuien(c0.destination).length === 1 && deQuien(c0.destination)[0] === g.master,
+      { oidos: oidos.length, ramas: ramas.map((r) => r.suma) });
+      // Se leen por separado; con todo en silencio y nada sonando se dejan de leer; al sonar vuelven.
+      const leer = () => { const n = m0.niveles(); return n && JSON.stringify([n.A, n.B, n.master].map((x) => x.map((v) => Math.round(v * 100) / 100))); };
+      const poner = (nodo, a, b) => { const [x, y] = de(nodo).s.salidas; x.nivel = a; y.nivel = b; };
+      const [k1, k2] = g.canales;
+      poner(k1.hp, 0.5, 0.25); poner(g.master, 1, 0.75);
+      const l1 = leer(); poner(k1.hp, 0, 0); poner(k2.hp, 0, 0); poner(g.master, 0, 0);
+      const l2 = leer(), antes = oidos[0].lecturas, l3 = leer(), sinLeer = oidos[0].lecturas === antes;
+      m0.decks.B.cargarBuffer({ duration: 10 }); m0.decks.B.play(); const l4 = leer(); m0.decks.B.descargar(); c0.state = 'suspended'; const l5 = leer(); c0.state = 'running';
+      ok('medidores_por_canal_y_por_lado_y_se_duermen', ['[[0.5,0.25],[0,0],[1,0.75]]', '[[0,0],[0.5,0.25],[1,0.75]]'].includes(l1) && l2 === '[[0,0],[0,0],[0,0]]' && l3 === null && sinLeer && l4 === l2 && l5 === null, { l1, l2, l3, sinLeer, l4, l5 });
+    }
     const m48 = crearMotor({ sampleRate: 48000 });
     const c48 = m48.asegurarContexto();
     const mNat = crearMotor({ sampleRate: null });
@@ -560,6 +583,7 @@ console.info = () => {};   // cargarPista registra cada carga con console.info: 
       creados.push(this);
     }
     createChannelSplitter(n) { const x = new Nodo(this, 'splitter'); x.n = n; return x; }
+    createAnalyser() { const n = new Nodo(this, 'analyser'); n.getFloatTimeDomainData = (b) => b.fill(0); return n; }
     createChannelMerger(n) { const x = new Nodo(this, 'merger'); x.n = n; return x; }
     addEventListener(t, fn) { (this.oy[t] ??= new Set()).add(fn); }
     removeEventListener(t, fn) { this.oy[t]?.delete(fn); }
@@ -3071,6 +3095,8 @@ const motorFalso = (log = []) => ({
     class ACFin {
       constructor() { this.state = 'running'; this.currentTime = 5; this.sampleRate = 44100; this.destination = new NodoFin(); }
       createGain() { const n = new NodoFin(); n.gain = prm(1); return n; }
+    createChannelSplitter() { return new NodoFin(); }
+    createAnalyser() { const n = new NodoFin(); n.getFloatTimeDomainData = (b) => b.fill(0); return n; }
       createBiquadFilter() { const n = new NodoFin(); n.type = 'lowpass'; n.frequency = prm(350); n.Q = prm(1); n.gain = prm(0); n.detune = prm(0); return n; }
       createBufferSource() { const n = new NodoFin(); n.start = (cuando, desde) => { arranques.push(desde); }; n.stop = () => {}; return n; }
       resume() { return Promise.resolve(); }
@@ -3559,6 +3585,8 @@ const motorFalso = (log = []) => ({
   class ACJog {
     constructor(op) { this.sampleRate = 44100; this.state = 'running'; this.currentTime = op?.sinkId ? 50 : 5; this.sinkId = ''; this.destination = new NodoJog(this); this.fuentes = []; ACJog.lista.push(this); }
     createGain() { const n = new NodoJog(this); n.gain = prmJog(1); return n; }
+    createChannelSplitter() { return new NodoJog(this); }
+    createAnalyser() { const n = new NodoJog(this); n.getFloatTimeDomainData = (b) => b.fill(0); return n; }
     createBiquadFilter() { const n = new NodoJog(this); Object.assign(n, { type: 'lowpass', frequency: prmJog(350), Q: prmJog(1), gain: prmJog(0), detune: prmJog(0) }); return n; }
     createBufferSource() { const n = new NodoJog(this); n.playbackRate = paramFalso(); n.start = (cuando, offset) => { n.inicio = { cuando, offset }; }; n.stop = (t) => { n.parada = t ?? 'ya'; }; this.fuentes.push(n); return n; }
     setSinkId(id) { this.sinkId = id; return Promise.resolve(); }
@@ -3788,8 +3816,19 @@ const motorFalso = (log = []) => ({
     ok('midi_tempo_de_14_bits_por_lado', Math.abs(SENTIDO_TEMPO) === 1 && JSON.stringify(a.log) === JSON.stringify([['fijarTempo', 'A', s(1)], ['fijarTempo', 'B', s(64 / 127)], ['fijarTempo', 'B', s(8192 / 16383)]]) && a.giros.length === 0, { log: a.log });
   }
   {
+    // MASTER LEVEL, HEADPHONES MIXING y HEADPHONES LEVEL de la DDJ (CC 8, 12 y 13 del canal 7): los resuelve el aparato y no se mapean.
+    const { MAPA_DDJ400: MD } = await desde('music-client/src/djrev/motor/midi.js');
+    ok('midi_master_y_audifonos_del_aparato_sin_mapa', [8, 12, 13].every((n) => !(`7:${n}` in MD)));
+  }
+  {
+    const { dbDe, bajarNivel, fraccion, satura, SUELO_DB } = await desde('music-client/src/djrev/motor/medidor.js');
+    ok('medidor_cuenta', dbDe(1) === 0 && casi(dbDe(0.5), -6.0206, 1e-4) && dbDe(0) === SUELO_DB && dbDe(1e-9) === SUELO_DB && fraccion(SUELO_DB) === 0 && fraccion(0) === 1 && fraccion(6) === 1 && casi(fraccion(-12), 0.75, 1e-9)
+      && bajarNivel(-40, 1, 16) === 0 && casi(bajarNivel(0, 0, 100), -2, 1e-9) && casi(bajarNivel(0, 0.5, 1000), -6.0206, 1e-4) && bajarNivel(-47, 0, 1000) === SUELO_DB && bajarNivel(-10, 0, -50) === -10
+      && satura([0, 32767 / 32768]) && satura([1.2, 0]) && !satura([0.999, 0.9]), { medio: dbDe(0.5) });
+  }
+  {
     const { readFileSync } = await import('node:fs');
-    const malos = ['jog.js', 'motor/empuje.js', 'motor/tempo.js', 'hotcues.js'].filter((f) => /\b(import|document|window|performance|Date|setTimeout|Math\.random)\b/.test(readFileSync(join(ROOT, 'music-client/src/djrev', f), 'utf8').split('\n').map((l) => l.replace(/\/\/.*$/, '')).join('\n')));
+    const malos = ['motor/medidor.js', 'jog.js', 'motor/empuje.js', 'motor/tempo.js', 'hotcues.js'].filter((f) => /\b(import|document|window|performance|Date|setTimeout|Math\.random)\b/.test(readFileSync(join(ROOT, 'music-client/src/djrev', f), 'utf8').split('\n').map((l) => l.replace(/\/\/.*$/, '')).join('\n')));
     ok('jog_y_empuje_puros', malos.length === 0, { malos });
   }
 }

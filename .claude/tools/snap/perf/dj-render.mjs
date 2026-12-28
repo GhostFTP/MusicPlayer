@@ -79,11 +79,32 @@ async function medirTempo(p) {
     return { pos, agudos };
   });
 }
+// DJ-TREN-3, bloque 1: los medidores no cambian el sonido. El mismo render (un seno y otro distinto en cada lado) con y sin
+// armarMedidor en el camino: identico muestra por muestra; y lo que lee cada lado es el pico del suyo, tambien con mono.
+async function medirMedidor(p) {
+  const med = await esbuild.build({ entryPoints: [join(ROOT, 'music-client', 'src', 'djrev', 'motor', 'medidor.js')], bundle: true, write: false, format: 'iife', globalName: 'DjMedidor', logLevel: 'silent' });
+  await p.addScriptTag({ content: med.outputFiles[0].text });
+  return p.evaluate(async () => {
+    const fs = 44100, N = fs;
+    const render = async (canales, con) => {
+      const c = new OfflineAudioContext(2, N, fs), f = c.createBufferSource(), b = c.createBuffer(canales, N, fs), g = c.createGain();
+      for (let k = 0; k < canales; k++) b.copyToChannel(Float32Array.from({ length: N }, (_, i) => (k ? 0.2 : 0.7) * Math.sin((2 * Math.PI * (k ? 3000 : 440) * i) / fs)), k);
+      f.buffer = b; f.connect(g); g.connect(c.destination); f.start();
+      const leer = con ? window.DjMedidor.armarMedidor(c, g) : null;
+      const o = await c.startRendering();
+      return { o: [o.getChannelData(0), o.getChannelData(1)], picos: leer ? [...leer()] : null };
+    };
+    const out = {};
+    for (const n of [1, 2]) { const a = await render(n, false), z = await render(n, true); let d = 0; for (const k of [0, 1]) for (let i = 0; i < N; i++) d = Math.max(d, Math.abs(a.o[k][i] - z.o[k][i])); out[n] = { dif: d, picos: z.picos }; }
+    return out;
+  });
+}
 const b = await chromium.launch();
-let res = null, tempo = null;
+let res = null, tempo = null, medidor = null;
 try {
   const p = await b.newPage();
   tempo = await medirTempo(p);
+  medidor = await medirMedidor(p);
   await p.addScriptTag({ content: paquete.outputFiles[0].text });
   res = await p.evaluate(async ({ TASAS, CRUCE }) => {
     const { armarCanal, objetivosCanal, CANAL_INICIAL, Q_CFX } = window.DjCadena;
@@ -240,6 +261,12 @@ if (tempo) {
   const { 1: normal, ...otras } = tempo.agudos;
   ok('tempo_a_velocidad_1_no_pierde_agudos', Object.values(normal).every((x) => Math.abs(x) <= 0.01), { normal });
   ok('tempo_agudos_perdidos_no_pasan_de_lo_medido', Object.values(otras).every((x) => x[5000] > -0.5 && x[10000] > -1.7 && x[16000] > -4.3), { otras });
+}
+
+if (medidor) {
+  const cerca = (a, v) => Math.abs(a - v) < 0.005;
+  ok('medidor_no_cambia_el_sonido', medidor[1].dif === 0 && medidor[2].dif === 0, medidor);
+  ok('medidor_pico_por_lado_y_mono_en_los_dos', medidor[1].picos.every((x) => cerca(x, 0.7)) && cerca(medidor[2].picos[0], 0.7) && cerca(medidor[2].picos[1], 0.2), medidor);
 }
 
 const fails = Object.entries(R).filter(([, v]) => (typeof v === 'object' ? !v.ok : !v));
