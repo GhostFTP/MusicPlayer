@@ -15,16 +15,27 @@
 }
 
 /* -- MODO DJ (V1, sub-paso b): decks y biblioteca -----------------
-   Dos decks lado a lado y, debajo, la biblioteca con su buscador. La lista de la biblioteca scrollea
+   Los dos decks con el mezclador y, debajo, la biblioteca con su buscador. La lista de la biblioteca scrollea
    en su PROPIA caja (.dj-lista-scroll, el scroller de useWindowedRows): los decks quedan siempre a la
    vista. Las filas tienen alto fijo (lo mide useWindowedRows, no se escribe en JS). */
 .dj-decks {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-areas: "a b" "m m" "n n";
   gap: 16px;
   margin-top: 16px;
 }
-@media (max-width: 899px) { .dj-decks { grid-template-columns: 1fr; } }
+@media (max-width: 899px) { .dj-decks:not([data-cols="tres"]) { grid-template-columns: minmax(0, 1fr); grid-template-areas: "a" "b" "m" "n"; } }
+/* DJ-TREN-1, bloque 2: deck A | mezclador | deck B cuando la consola tiene ancho (data-cols="tres", TRES_COLS_PX en
+   ConsolaDj.jsx). El mezclador mide el 26 % de la consola, entre 240 y 320 px; los decks se reparten el resto por igual y
+   toman el alto del mezclador, con el plato centrado en lo que sobra. */
+.dj-decks[data-cols="tres"] { grid-template-columns: minmax(0, 1fr) clamp(240px, 26%, 320px) minmax(0, 1fr); grid-template-areas: "a m b" "n n n"; }
+.dj-decks > .dj-deck--a { grid-area: a; }
+.dj-decks > .dj-deck--b { grid-area: b; }
+.dj-decks > .dj-mezcla { grid-area: m; margin-top: 0; min-width: 0; }
+.dj-decks > .dj-canal-notas { grid-area: n; display: flex; flex-direction: column; gap: 4px; min-width: 0; margin-top: -4px; }
+.dj-decks[data-cols="tres"] .dj-plato { width: min(320px, 100%); margin: auto; }
+.dj-decks[data-cols="tres"] .dj-deck-registro { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dj-deck {
   background: var(--dj-surface, #1a1a1a);
   border: 1px solid var(--dj-border, #2c2c2c);
@@ -36,7 +47,7 @@
   min-width: 0;
 }
 .dj-deck[data-estado="sonando"] { border-color: rgba(167, 139, 250, .55); }
-.dj-deck-cabeza { position: relative; display: flex; align-items: center; gap: 12px; min-width: 0; }
+.dj-deck-cabeza { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-width: 0; }
 /* 3a-3c-3 (D32): la letra es un <button> (abre el menu de colores) con el MISMO aspecto cerrado que el span de antes:
    sin el borde ni la tipografia del boton nativo (el padding ya lo quita el reset de main.css). La pista de que se toca
    no mueve nada: halo de 2 px en su propio color (box-shadow, no un borde) al pasar el cursor y con el menu abierto,
@@ -81,11 +92,11 @@
 .dj-colores-check { width: 16px; height: 16px; stroke: var(--dj-surface, #1a1a1a); }
 .dj-colores .dj-colores-fabrica { min-height: 32px; height: 32px; padding: 0 8px; font-size: 13px; }
 .dj-colores-fabrica:focus-visible { outline: 2px solid var(--dj-accent, #a78bfa); outline-offset: 2px; }
-.dj-deck-pista { flex: 1; min-width: 0; }
+.dj-deck-pista { flex: 1 1 100px; min-width: 0; }   /* en un deck angosto baja la insignia, no se corta el titulo */
 .dj-deck-titulo, .dj-deck-artista { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dj-deck-titulo { font-weight: 600; }
 .dj-deck-artista { color: var(--dj-text-muted, #888888); font-size: 13px; }
-/* 3a-3: el PLATO de cada deck (PlatoDj): min(240px, 100%), cuadrado y centrado; el SVG lo llena. El anillo de progreso
+/* 3a-3: el PLATO de cada deck (PlatoDj): min(240px, 100%) (320 en tres columnas), cuadrado y centrado; el SVG lo llena. El anillo de progreso
    y la etiqueta de la letra llevan el color del deck, y ese color NO vive aca: desde 3a-3c-2 sale de djrev/colores.js
    (POR_DEFECTO, A verde y B azul, D24, y la PALETA elegible) y llega como estilo inline desde ConsolaDj (D26). No es una
    variable CSS porque dj.css solo puede leer variables --dj-* pactadas con el anfitrion (frontera-djrev), y un color
@@ -111,7 +122,9 @@
 }
 .dj-deck-transcurrido { color: var(--dj-time-elapsed, #b7a3f5); }
 .dj-plato .dj-deck-transcurrido { font-size: 20px; font-weight: 600; }
-.dj-deck-seek { width: 100%; }
+/* Las barras (posicion y faders horizontales): riel de 4 px y 12 para agarrar (relleno transparente). flex: none porque el
+   anfitrion les da flex: 1 y en una columna mas alta que su contenido se estirarian; el [type] es para ganarle a su regla. */
+input.dj-deck-seek[type="range"], input.dj-control-rango[type="range"] { flex: none; box-sizing: content-box; width: 100%; height: 4px; padding: 4px 0; background-clip: content-box; }
 .dj-deck-controles { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .dj-btn {
   min-height: 36px;
@@ -148,7 +161,7 @@
 .dj-deck-aviso p, .dj-cue-aviso p { margin: 0 0 8px; }
 .dj-deck-aviso-acciones { display: flex; gap: 8px; }
 
-/* Sub-paso c: la seccion "Mezcla" entre los decks y la biblioteca. Mismo panel que un deck. Desde 1a T4b: las dos
+/* Sub-paso c: la seccion "Mezcla", entre los dos decks (o debajo, con poco ancho). Mismo panel que un deck. Desde 1a T4b: las dos
    tiras de canal (5 perillas cada una) y los tres faders (Volumen A, Crossfader, Volumen B). */
 .dj-mezcla, .dj-cue {
   margin-top: 16px;
@@ -164,31 +177,38 @@
 .dj-midi { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 13px; color: var(--dj-text-muted, #888888); }
 .dj-midi[data-estado="conectado"] .dj-midi-estado { color: var(--dj-text, #f0f0f0); }
 .dj-midi-estado { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-/* 1a T4b: DOS filas (las tiras arriba, los faders abajo); UNA [tira A | Vol A, Crossfader, Vol B | tira B] cuando
-   MezclaDj marca data-fila="una" (su propio ancho alcanza: desde 1280 px de ventana sin la cola y desde 1600 con ella)
-   y TRES (cada tira en su fila, los faders abajo) con data-fila="tres", cuando las dos tiras no caben lado a lado (la
-   cola abierta a 900 y 1024 px). Los umbrales, en ConsolaDj.jsx (UNA_FILA_PX, DOS_TIRAS_PX). */
+/* Con el mezclador DEBAJO de los decks: las dos tiras arriba y los faders abajo (data-cols="dos") o cada tira en su fila
+   ("una", cuando no caben lado a lado). En la columna del centro ("tres"), como una mesa: cada canal de arriba abajo
+   (perillas, audifonos, fader vertical) y el crossfader al pie. */
 .dj-mezcla-controles {
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
   grid-template-areas: "ta ta ta tb tb tb" "va va xf xf vb vb";
   gap: 12px 24px;
 }
-.dj-mezcla-controles[data-fila="una"] {
-  grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) auto;
-  grid-template-areas: "ta va xf vb tb";
+.dj-decks[data-cols="una"] .dj-mezcla-controles { grid-template-areas: "ta ta ta ta ta ta" "tb tb tb tb tb tb" "va va xf xf vb vb"; }
+.dj-decks[data-cols="tres"] .dj-mezcla { padding: 12px 12px 14px; }
+.dj-decks[data-cols="tres"] .dj-mezcla-cabeza { flex-wrap: wrap; gap: 4px 8px; }
+.dj-decks[data-cols="tres"] .dj-mezcla-controles { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-areas: "ta tb" "va vb" "xf xf"; gap: 12px; }
+.dj-decks[data-cols="tres"] .dj-tira { flex-direction: column; gap: 4px; }
+.dj-decks[data-cols="tres"] .dj-perilla { flex: none; flex-direction: row; justify-content: flex-end; gap: 8px; width: 98px; }
+.dj-decks[data-cols="tres"] .dj-tira-b .dj-perilla { flex-direction: row-reverse; }
+.dj-decks[data-cols="tres"] .dj-audifonos { padding: 0 8px; font-size: 14px; }
+/* El fader de volumen, vertical (arriba = 1): el mismo <input type="range"> con otra direccion de escritura. El riel mide
+   4 px y lo que se agarra 24 (relleno transparente). */
+.dj-decks[data-cols="tres"] :is(.dj-vol-a, .dj-vol-b) { align-items: center; gap: 8px; }
+.dj-decks[data-cols="tres"] :is(.dj-vol-a, .dj-vol-b) .dj-control-rango {
+  writing-mode: vertical-lr; direction: rtl;
+  flex: none; box-sizing: content-box; width: 4px; height: 104px; padding: 0 10px; background-clip: content-box;
 }
-.dj-mezcla-controles[data-fila="tres"] { grid-template-areas: "ta ta ta ta ta ta" "tb tb tb tb tb tb" "va va xf xf vb vb"; }
 .dj-mezcla-controles > .dj-canal-a { grid-area: ta; }
 .dj-mezcla-controles > .dj-canal-b { grid-area: tb; }
-/* 3a-1: el canal = la tira y, debajo, el boton de audifonos con su nota o su motivo, centrados. La nota y el motivo no
-   aportan ancho propio (width 0 y min-width 100%): en la fila unica la columna del canal es "auto" y un texto largo la
-   ensancharia a costa de los faders; asi se parten dentro del ancho de la tira. */
+/* 3a-1: el canal = la tira y, debajo, el boton de audifonos, centrados. Su nota o su motivo (NotaCanal) van en la fila
+   de abajo de las columnas, con el lado adelante («A y B» si los dos dicen lo mismo: el de B queda con [hidden]). */
 .dj-canal { display: flex; flex-direction: column; align-items: center; gap: 8px; min-width: 0; }
-/* El canal es mas alto que un fader: en la fila unica los faders (Volumen A, Crossfader, Volumen B) se estirarian a su
-   alto. Arriba, alineados con los nombres de las perillas. */
+.dj-canal-nota[hidden] { display: none; }
+.dj-canal-nota::before { content: attr(data-lados) ": "; font-weight: 600; }
 .dj-mezcla-controles > .dj-control { align-self: start; }
-.dj-canal > .dj-deck-cue-nota, .dj-canal > .dj-deck-cue-motivo { align-self: stretch; width: 0; min-width: 100%; text-align: center; }
 .dj-mezcla-controles > .dj-vol-a { grid-area: va; }
 .dj-mezcla-controles > .dj-crossfader { grid-area: xf; }
 .dj-mezcla-controles > .dj-vol-b { grid-area: vb; }
@@ -226,7 +246,6 @@
 .dj-control-cabeza { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 13px; min-width: 0; }
 .dj-control-nombre { color: var(--dj-text-muted, #888888); white-space: nowrap; }
 .dj-control-valor { font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.dj-control-rango { width: 100%; }
 .dj-control-extremos { display: flex; justify-content: space-between; color: var(--dj-text-muted, #888888); font-size: 12px; }
 
 /* Sub-paso e3a: la seccion "Audifonos", entre la mezcla y la biblioteca. El panel es el de .dj-mezcla y los
@@ -281,12 +300,12 @@
 .dj-biblioteca-nota { color: var(--dj-text-muted, #888888); font-size: 14px; }
 .dj-lista-scroll {
   margin-top: 10px;
-  /* 1082: medido con dj-func (cs12) a 1280x1400, con los decks cargados (con su registro y, desde 3a-3, el plato de
-     240 px), "Mezcla" (las dos tiras de perillas en una fila a ese ancho, con el boton de audifonos bajo cada tira) y
+  /* 1031: medido con dj-func (cs12) a 1280x1400, con los decks cargados (con su registro), el mezclador entre los dos
+     (DJ-TREN-1) y
      "Audifonos" con una salida lista, el aviso de 3-4 y la fila de volumen y desfase: es lo que ocupa la pagina fuera
-     de la lista. Sin las notas de cue. Por debajo de 1322 px de alto la lista queda en su minimo de 240 y la pagina
+     de la lista. Sin las notas de cue. Por debajo de 1271 px de alto la lista queda en su minimo de 240 y la pagina
      scrollea por fuera (D13, hasta 3b). */
-  height: max(240px, calc(100vh - 1082px));
+  height: max(240px, calc(100vh - 1031px));
   overflow-y: auto;
   border: 1px solid var(--dj-border, #2c2c2c);
   border-radius: 10px;

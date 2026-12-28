@@ -53,12 +53,12 @@ export const mutaciones = [
   },
   {
     id: "D4",
-    que: "el motivo del botón Cue sube 24 px sobre los controles del deck (margin-top negativo)",
+    que: "el motivo de los audífonos sube 40 px sobre las columnas (margin-top negativo)",
     cambios: [
       {
         archivo: "music-client/src/djrev/dj.css",
         ancla: ".dj-deck-cue-nota, .dj-deck-cue-motivo { margin: 0; color: var(--dj-text-muted, #888888); font-size: 12px; }\n",
-        reemplazo: ".dj-deck-cue-nota, .dj-deck-cue-motivo { margin: 0; color: var(--dj-text-muted, #888888); font-size: 12px; }\n.dj-deck-cue-motivo { margin-top: -24px; }\n",
+        reemplazo: ".dj-deck-cue-nota, .dj-deck-cue-motivo { margin: 0; color: var(--dj-text-muted, #888888); font-size: 12px; }\n.dj-decks > .dj-canal-notas { margin-top: -40px; }\n",
       },
     ],
   },

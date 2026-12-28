@@ -61,7 +61,7 @@ function accionMidi(c, accion) {
 }
 const TITULO_CUE_TRANSPORTE = 'Mantén apretado para escuchar desde el punto cue; al soltar, vuelve a él';
 
-// 3a-3: la geometría del plato (PlatoDj), en unidades del viewBox (240 = el plato a su ancho máximo, 1 unidad = 1 px).
+// 3a-3: la geometría del plato (PlatoDj), en unidades del viewBox (240 de lado; en pantalla, hasta 240 px o, en tres columnas, 320).
 // El anillo de progreso es un círculo de radio PLATO_R; su stroke-dashoffset va de PLATO_CIRC (nada reproducido) a 0.
 const PLATO_C = 120;
 const PLATO_R = 114;
@@ -276,22 +276,51 @@ function ConsolaDj({ diag, proveedor }) {
     return () => { cancelAnimationFrame(id); mq?.removeEventListener?.('change', alMovimiento); };
   }, []);
 
+  // DJ-TREN-1, bloque 2: deck A | mezclador | deck B. data-cols = 'tres' si el ancho PROPIO de la consola alcanza
+  // (TRES_COLS_PX), 'dos' si los decks van arriba y el mezclador debajo, y 'una' si ademas las dos tiras de perillas no caben
+  // lado a lado. Se escribe sobre el nodo (ResizeObserver), sin pasar por React.
+  const decksRef = useRef(null);
+  useLayoutEffect(() => {
+    const el = decksRef.current;
+    if (!el) return undefined;
+    const fijar = (ancho) => {
+      const c = ancho >= TRES_COLS_PX ? 'tres' : ancho >= DOS_TIRAS_PX ? 'dos' : 'una';
+      if (el.dataset.cols === c) return;
+      el.dataset.cols = c;
+      for (const f of el.querySelectorAll('.dj-vol-a input, .dj-vol-b input')) f.setAttribute('aria-orientation', c === 'tres' ? 'vertical' : 'horizontal');
+    };
+    fijar(el.getBoundingClientRect().width);
+    if (typeof ResizeObserver !== 'function') return undefined;
+    const ro = new ResizeObserver((es) => { for (const e of es) fijar(e.borderBoxSize?.[0]?.inlineSize ?? e.contentRect.width); });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
   const motor = motorRef.current;
   const cue = motor?.cue() ?? null;
   const [cueFalta, setCueFalta] = useState(null);   // e4b: el nombre visible de la salida que falta (CueDj, alFaltar)
+  const textosA = textosCanal(motor, cue, cueFalta, 'A'), textosB = textosCanal(motor, cue, cueFalta, 'B');
+  const deck = (lado) => (
+    <Deck lado={lado} deck={motor?.decks[lado] ?? null} estado={motor?.decks[lado].estado() ?? null}
+      ui={ui[lado]} vistas={vistasRef.current} onCargar={cargar} onCancelar={cancelarAviso}
+      cueActivo={!!cue?.activo[lado]} Insignia={Insignia} color={colores[lado]}
+      colores={colores} onElegirColor={elegirColorDeck} menuAbierto={menuColor === lado} onMenuColor={setMenuColor}
+      transporte={transportesRef.current[lado]} onPlay={tocarPlay} refrescar={refrescar} />
+  );
   return (
     <>
-      <div className="dj-decks">
-        {LADOS.map((lado) => (
-          <Deck key={lado} lado={lado} deck={motor?.decks[lado] ?? null} estado={motor?.decks[lado].estado() ?? null}
-            ui={ui[lado]} vistas={vistasRef.current} onCargar={cargar} onCancelar={cancelarAviso}
-            cueActivo={!!cue?.activo[lado]} Insignia={Insignia} color={colores[lado]}
-            colores={colores} onElegirColor={elegirColorDeck} menuAbierto={menuColor === lado} onMenuColor={setMenuColor}
-            transporte={transportesRef.current[lado]} onPlay={tocarPlay} refrescar={refrescar} />
-        ))}
+      <div className="dj-decks" ref={decksRef}>
+        {deck('A')}
+        <MezclaDj motor={motor} refrescar={refrescar} enSilencio={enSilencio} midi={midi} onConectarMidi={conectarMidi}
+          conexion={midiRef.current} registro={perillasRef.current} cue={cue} botones={{ A: textosA.boton, B: textosB.boton }} onCue={alternarCue} />
+        {deck('B')}
+        {(textosA.texto || textosB.texto) && (
+          <div className="dj-canal-notas">
+            <NotaCanal lado="A" textos={textosA} otro={textosB} />
+            <NotaCanal lado="B" textos={textosB} otro={textosA} />
+          </div>
+        )}
       </div>
-      <MezclaDj motor={motor} refrescar={refrescar} enSilencio={enSilencio} midi={midi} onConectarMidi={conectarMidi}
-        conexion={midiRef.current} registro={perillasRef.current} cue={cue} cueFalta={cueFalta} onCue={alternarCue} />
       <CueDj motor={motor} refrescar={refrescar} alFaltar={setCueFalta} almacen={almacen} />
       <BibliotecaDj onCargar={cargar} biblioteca={proveedor.biblioteca} Insignia={Insignia} />
     </>
@@ -342,7 +371,7 @@ function CueTransporte({ lado, c, cargado, refrescar }) {
   );
 }
 
-// 3a-3: el PLATO de un deck (D9: min(240px, 100%), cuadrado, centrado). Decorativo (D22: el SVG va aria-hidden; el progreso
+// 3a-3: el PLATO de un deck (D9: min(240px, 100%) y, en tres columnas, hasta 320; cuadrado, centrado). Decorativo (D22: el SVG va aria-hidden; el progreso
 // lo dicen la barra de posición y los tiempos): un aro de fondo, el anillo de progreso (su color, el del deck, llega como
 // estilo inline desde el estado de colores: 3a-3c-2, D26),
 // el disco con tres ranuras y la marca que gira. El anillo y la marca los escribe el rAF de la consola por ref (refAnillo,
@@ -540,7 +569,7 @@ function Deck({ lado, deck, estado, ui, vistas, onCargar, onCancelar, cueActivo,
       </div>
 
       {registro && (
-        <p className="dj-deck-registro"
+        <p className="dj-deck-registro" title={`Bajada ${registro.msBajada} ms · decodificación ${registro.msDecodificacion} ms · ${khz(registro.sampleRate)} · ${registro.canales === 1 ? '1 canal' : `${registro.canales} canales`} · ${mbTexto(registro.memoriaBytes)} en memoria`}
           data-bytes={registro.bytes} data-ms-bajada={registro.msBajada} data-ms-decodificacion={registro.msDecodificacion}
           data-duracion={registro.duracion} data-sample-rate={registro.sampleRate} data-canales={registro.canales}
           data-memoria={registro.memoriaBytes}>
@@ -585,17 +614,15 @@ const SETTER_TIRA = {
   filtro: (mo, lado, v) => mo.fijarFiltroCanal(lado, v),
 };
 const CANAL_TIRA = { trim: 'trim', agudos: 'agudos', medios: 'medios', graves: 'graves', filtro: 'cfx' };
-// Una fila [tira A | Vol A · Crossfader · Vol B | tira B] cuando .dj-mezcla-controles mide al menos UNA_FILA_PX (su ancho
-// a 1280 px de ventana SIN la cola, 962 px medidos en headless, menos 20 por si la página muestra una barra de scroll de
-// hasta 17 px: en headless la fila única llega desde 1260 sin cola y desde 1580 con ella); si no, dos filas
-// (las tiras arriba, los faders abajo). Se mide el ANCHO PROPIO y no el de la ventana porque la cola (cuando está
-// abierta) le quita 320 px: así la fila única llega desde 1280 sin cola y desde 1600 con ella, sin que djrev/ nombre
-// nada del anfitrión (frontera-djrev: sólo selectores dj-, sólo @media). El atributo data-fila se escribe sobre el nodo
-// (ResizeObserver), sin pasar por React.
-const UNA_FILA_PX = 962 - 20;
-// Por debajo de DOS_TIRAS_PX las dos tiras no caben lado a lado (cada una ocupa la mitad menos 12 px del gap y necesita
-// 5 perillas de 48 px con 4 huecos de 8: 272 px, dj.css): data-fila="tres", cada tira en su fila.
-const DOS_TIRAS_PX = 2 * (5 * 48 + 4 * 8) + 24;
+// Los umbrales de data-cols (el efecto de ConsolaDj), sobre el ANCHO PROPIO de .dj-decks y no el de la ventana: la cola
+// abierta le quita 320 px y djrev/ no nombra nada del anfitrión (frontera-djrev: sólo selectores dj-, sólo @media).
+// TRES columnas: dos decks donde CUE y Play caben en una fila (2 botones de 76 px y 8 de separación, 160, más 34 de
+// relleno y borde), el mezclador en su mínimo de 240 y dos separaciones de 16. A 1280 px con la cola quedan 676: sobran 16
+// para una barra de scroll clásica o el redondeo del zoom.
+const TRES_COLS_PX = 2 * (2 * 76 + 8 + 34) + 240 + 2 * 16;
+// Con el mezclador debajo, a todo el ancho (34 px de relleno y borde): las dos tiras caben lado a lado si cada una tiene
+// 5 perillas de 48 px con 4 huecos de 8 (272 px, dj.css) y 24 entre ellas; si no, cada tira en su fila ('una').
+const DOS_TIRAS_PX = 2 * (5 * 48 + 4 * 8) + 24 + 34;
 
 function TiraDj({ lado, m, con, enSilencio, motor, refrescar, conexion, registro }) {
   const tasa = m.tasa ?? TASA_DJ;
@@ -611,13 +638,30 @@ function TiraDj({ lado, m, con, enSilencio, motor, refrescar, conexion, registro
   );
 }
 
-// DJ-V2 rebanada 1, 3a-1: el canal = la tira y, debajo, el botón de AUDÍFONOS de ese lado (sub-paso e3b: estadoBotonCue)
-// con la nota del límite de V1 (sin fuente de cue en pausa) o, con el botón deshabilitado, el motivo (e4b) en su lugar.
-// Ocupa el área ta / tb del grid de .dj-mezcla-controles (el cálculo de una, dos o tres filas no cambia). La conducta es
-// la de antes: onCue(lado) alterna el cue a audífonos de ESE lado.
-function CanalDj({ lado, cueActivo, cueEstado, cueFalta, cargado, sonando, onCue, ...tira }) {
-  const botonCue = estadoBotonCue(cueEstado, cueFalta);
-  const notaCue = botonCue.habilitado ? textoNotaCue({ activo: cueActivo, cargado, sonando }) : null;
+// DJ-V2 rebanada 1, 3a-1: el canal = la tira y, debajo, el botón de AUDÍFONOS de ese lado (sub-paso e3b: estadoBotonCue).
+// Ocupa el área ta / tb del grid de .dj-mezcla-controles. onCue(lado) alterna los audífonos de ESE lado. Desde DJ-TREN-1
+// su nota (el límite de V1: sin fuente de cue en pausa) o su motivo (e4b: por qué está deshabilitado) van en NotaCanal, en
+// una fila propia bajo las tres columnas: en la del centro no cabe un texto largo sin alargarla.
+const textosCanal = (motor, cue, cueFalta, lado) => {
+  const e = motor?.decks[lado].estado() ?? null;
+  const boton = estadoBotonCue(cue?.estado ?? null, cueFalta);
+  const nota = boton.habilitado ? textoNotaCue({ activo: !!cue?.activo[lado], cargado: !!e?.cargado, sonando: !!e?.sonando }) : null;
+  return { boton, esNota: !!nota, texto: nota ?? boton.motivo ?? null };
+};
+// La nota o el motivo de un lado. `otro` = los textos del otro lado: si los dos dicen lo mismo se ve uno solo («A y B») y el de
+// B queda oculto en el DOM, donde aria-describedby lo sigue leyendo.
+function NotaCanal({ lado, textos, otro }) {
+  if (!textos.texto) return null;
+  const igual = textos.texto === otro.texto;
+  return (
+    <p className={`${textos.esNota ? 'dj-deck-cue-nota' : 'dj-deck-cue-motivo'} dj-canal-nota dj-canal-nota-${lado.toLowerCase()}`}
+      id={textos.esNota ? undefined : `dj-deck-cue-motivo-${lado}`} role={textos.esNota ? 'status' : undefined}
+      data-lados={igual ? 'A y B' : lado} hidden={igual && lado === 'B'}>
+      {textos.texto}
+    </p>
+  );
+}
+function CanalDj({ lado, cueActivo, onCue, boton: botonCue, ...tira }) {
   const idMotivo = `dj-deck-cue-motivo-${lado}`;
   return (
     <div className={`dj-canal dj-canal-${lado.toLowerCase()}`}>
@@ -628,8 +672,6 @@ function CanalDj({ lado, cueActivo, cueEstado, cueFalta, cargado, sonando, onCue
         onClick={() => onCue(lado)}>
         {`Audífonos ${lado}`}
       </button>
-      {notaCue && <p className="dj-deck-cue-nota" role="status">{notaCue}</p>}
-      {botonCue.motivo && <p className="dj-deck-cue-motivo" id={idMotivo}>{botonCue.motivo}</p>}
     </div>
   );
 }
@@ -646,27 +688,21 @@ const TEXTO_MIDI = {
 };
 const CON_BOTON = new Set(['inactivo', 'denegado', 'error']);
 
-function MezclaDj({ motor, refrescar, enSilencio, midi, onConectarMidi, conexion, registro, cue, cueFalta, onCue }) {
+// El fader de volumen vertical va con direction: rtl (arriba = 1) y con eso el navegador daria vuelta ← y →: aca → sube y
+// ← baja, igual que cuando es horizontal. ↑ y ↓ son las suyas.
+const teclasFader = (valor, fijar) => ({ onKeyDown: (e) => {
+  const paso = e.key === 'ArrowRight' ? 0.01 : e.key === 'ArrowLeft' ? -0.01 : 0;
+  if (!paso || e.currentTarget.closest('.dj-decks')?.dataset.cols !== 'tres') return;
+  e.preventDefault();
+  fijar(Math.min(1, Math.max(0, valor + paso)));
+} });
+
+function MezclaDj({ motor, refrescar, enSilencio, midi, onConectarMidi, conexion, registro, cue, botones, onCue }) {
   const m = motor?.mezcla() ?? MEZCLA_INICIAL;
-  const canal = (lado) => {
-    const e = motor?.decks[lado].estado() ?? null;
-    return { lado, m, con, enSilencio, motor, refrescar, conexion, registro, cueActivo: !!cue?.activo[lado], cueEstado: cue?.estado ?? null,
-      cueFalta, cargado: !!e?.cargado, sonando: !!e?.sonando, onCue };
-  };
+  const canal = (lado) => ({ lado, m, con, enSilencio, motor, refrescar, conexion, registro, cueActivo: !!cue?.activo[lado], boton: botones[lado], onCue });
   // Con el ratón: el setter y el render en el MISMO evento (ver la cabecera: el <input> es controlado).
   const con = (fijar) => (v) => { if (motor && fijar(motor, v)) refrescar(); };
   const textoMidi = midi.estado === 'conectado' ? `Conectado: ${midi.nombre}` : TEXTO_MIDI[midi.estado] ?? '';
-  const controlesRef = useRef(null);
-  useLayoutEffect(() => {
-    const el = controlesRef.current;
-    if (!el) return undefined;
-    const fijar = (ancho) => { const f = ancho >= UNA_FILA_PX ? 'una' : ancho >= DOS_TIRAS_PX ? 'dos' : 'tres'; if (el.dataset.fila !== f) el.dataset.fila = f; };
-    fijar(el.getBoundingClientRect().width);
-    if (typeof ResizeObserver !== 'function') return undefined;
-    const ro = new ResizeObserver((es) => { for (const e of es) fijar(e.borderBoxSize?.[0]?.inlineSize ?? e.contentRect.width); });
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
   return (
     <section className="dj-mezcla" aria-label="Mezcla">
       <div className="dj-mezcla-cabeza">
@@ -678,14 +714,14 @@ function MezclaDj({ motor, refrescar, enSilencio, midi, onConectarMidi, conexion
           {textoMidi && <span className="dj-midi-estado" role="status">{textoMidi}</span>}
         </div>
       </div>
-      <div className="dj-mezcla-controles" ref={controlesRef}>
+      <div className="dj-mezcla-controles">
         <CanalDj {...canal('A')} />
         <ControlDj clase="dj-vol-a" etiqueta="Volumen A" min={0} max={1} valor={m.volumen.A} porDefecto={1}
-          texto={num(m.volumen.A)} onCambio={con((mo, v) => mo.fijarVolumen('A', v))} />
+          texto={num(m.volumen.A)} onCambio={con((mo, v) => mo.fijarVolumen('A', v))} entrada={teclasFader(m.volumen.A, con((mo, v) => mo.fijarVolumen('A', v)))} />
         <ControlDj clase="dj-crossfader" etiqueta="Crossfader" min={0} max={1} valor={m.crossfader} porDefecto={0.5}
           texto={num(m.crossfader)} extremos={['A', 'B']} onCambio={con((mo, v) => mo.fijarCrossfader(v))} />
         <ControlDj clase="dj-vol-b" etiqueta="Volumen B" min={0} max={1} valor={m.volumen.B} porDefecto={1}
-          texto={num(m.volumen.B)} onCambio={con((mo, v) => mo.fijarVolumen('B', v))} />
+          texto={num(m.volumen.B)} onCambio={con((mo, v) => mo.fijarVolumen('B', v))} entrada={teclasFader(m.volumen.B, con((mo, v) => mo.fijarVolumen('B', v)))} />
         <CanalDj {...canal('B')} />
       </div>
     </section>

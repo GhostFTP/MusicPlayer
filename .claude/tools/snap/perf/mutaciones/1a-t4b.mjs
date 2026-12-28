@@ -103,7 +103,7 @@ export const mutaciones = [
     que: 'la constante de alto de la lista sin recalcular (1074)',
     cambios: [{
       archivo: 'music-client/src/djrev/dj.css',
-      ancla: '  height: max(240px, calc(100vh - 1082px));\n',
+      ancla: '  height: max(240px, calc(100vh - 1031px));\n',
       reemplazo: '  height: max(240px, calc(100vh - 1074px));\n',
     }],
   },

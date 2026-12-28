@@ -44,18 +44,9 @@ export const mutaciones = [
     que: 'la nota de cada canal se calcula con el estado del otro deck',
     cambios: [{
       archivo: 'music-client/src/djrev/ConsolaDj.jsx',
-      ancla: '    const e = motor?.decks[lado].estado() ?? null;',
-      reemplazo: "    const e = motor?.decks[lado === 'A' ? 'B' : 'A'].estado() ?? null;",
+      ancla: '\n  const e = motor?.decks[lado].estado() ?? null;',
+      reemplazo: "\n  const e = motor?.decks[lado === 'A' ? 'B' : 'A'].estado() ?? null;",
     }],
   },
-  {
-    id: 'U8e',
-    que: 'los faders de la fila unica se estiran al alto del canal (sin align-self: start)',
-    cambios: [{
-      archivo: 'music-client/src/djrev/dj.css',
-      ancla: '.dj-mezcla-controles > .dj-control { align-self: start; }',
-      reemplazo: '',
-    }],
-    esperados: ['cs12b_mezcla_una_fila_faders_con_su_alto'],
-  },
+  // U8e (los faders de la fila unica se estiraban al alto del canal) se retiro en DJ-TREN-1: esa fila ya no existe.
 ];

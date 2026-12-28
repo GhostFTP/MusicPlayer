@@ -1153,7 +1153,7 @@ if (soloBloque('principal')) try {   // A1: DJ_SOLO, ver el final
     return { pos: Number(r.value), dur: Number(r.max), ang: m ? Number(m[1]) : NaN, offTxt: an.getAttribute('stroke-dashoffset'),
       off: Number(an.getAttribute('stroke-dashoffset')), circ: 2 * Math.PI * Number(an.getAttribute('r')), estado: d.dataset.estado,
       ancho: Math.round(q.width * 100) / 100, alto: Math.round(q.height * 100) / 100, centro: Math.round((q.left + q.width / 2 - (d.getBoundingClientRect().left + d.getBoundingClientRect().width / 2)) * 100) / 100,
-      contenido: Math.round((d.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)) * 100) / 100, oculto: svg.getAttribute('aria-hidden') };
+      contenido: Math.round((d.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)) * 100) / 100, oculto: svg.getAttribute('aria-hidden'), max: document.querySelector('.dj-decks').dataset.cols === 'tres' ? 320 : 240 };
   }, { lado });
   const platoTras = async (lado) => { await pintado(); return plato(lado); };
   const tiemposEnPlato = () => p.evaluate(() => ['A', 'B'].map((l) => {
@@ -1165,12 +1165,13 @@ if (soloBloque('principal')) try {   // A1: DJ_SOLO, ver el final
     return { dentro: dentro(T) && dentro(U), separados: T.bottom <= U.top + 0.5, anchoT: Math.round(T.width), anchoPlato: Math.round(P.width) };
   }));
 
-  // pl1 (D9, D22): cada deck con UN plato cuadrado de min(240px, ancho de su contenido), centrado, con el SVG aria-hidden; los
+  // pl1 (D9, D22): cada deck con UN plato cuadrado de min(240px, ancho de su contenido), 320 en tres columnas (DJ-TREN-1), centrado, con el SVG aria-hidden; los
   // tiempos caben dentro y no se pisan. A 1280×800 y 900×800 y con la cola abierta a 1280×800 y a 900×800 (ahí el deck es el más
   // angosto: el registro de dj-matriz lo da entre 168 y 230 px).
   const pp1 = {};
   const medirPp1 = async (k) => { await sleep(300); pp1[k] = { A: await platoTras('A'), B: await platoTras('B'), n: await p.locator('.dj-plato').count(), t: await tiemposEnPlato() }; };
   await medirPp1('1280');
+  await p.setViewportSize({ width: 1440, height: 900 }); await medirPp1('1440');   // aca se alcanza el tope de 320
   await p.setViewportSize({ width: 900, height: 800 }); await medirPp1('900');
   await p.evaluate(() => document.querySelector('.player-bar .queue-btn')?.click());
   await esperar(() => p.evaluate(() => !!document.querySelector('.layout > .queue-panel')), 2000);
@@ -1180,9 +1181,9 @@ if (soloBloque('principal')) try {   // A1: DJ_SOLO, ver el final
   await p.evaluate(() => document.querySelector('.player-bar .queue-btn')?.click());
   await esperar(() => p.evaluate(() => !document.querySelector('.layout > .queue-panel')), 2000);
   await sleep(300);
-  const pp1ok = (x) => !!x && x.ancho <= 240 && x.ancho <= x.contenido + 0.5 && Math.abs(x.ancho - Math.min(240, x.contenido)) <= 0.5
+  const pp1ok = (x) => !!x && x.ancho <= x.contenido + 0.5 && Math.abs(x.ancho - Math.min(x.max, x.contenido)) <= 0.5
     && Math.abs(x.ancho - x.alto) <= 0.5 && Math.abs(x.centro) <= 0.5 && x.oculto === 'true';
-  ok('pl1_plato_cuadrado_min_240_centrado_y_oculto', colaPp1 && Object.values(pp1).every((v) => v.n === 2 && pp1ok(v.A) && pp1ok(v.B) && v.t.every((t) => t && t.dentro && t.separados))
+  ok('pl1_plato_cuadrado_min_240_centrado_y_oculto', colaPp1 && pp1['1440'].A?.ancho === 320 && pp1['1440'].n === 2 && pp1ok(pp1['1440'].A) && pp1ok(pp1['1440'].B) && Object.values(pp1).every((v) => v.n === 2 && pp1ok(v.A) && pp1ok(v.B) && v.t.every((t) => t && t.dentro && t.separados))
     && pp1.cola_900.A.ancho < 240,
   Object.fromEntries(Object.entries(pp1).map(([k, v]) => [k, { n: v.n, A: v.A && { ancho: v.A.ancho, alto: v.A.alto, contenido: v.A.contenido, centro: v.A.centro, oculto: v.A.oculto },
     B: v.B && { ancho: v.B.ancho, contenido: v.B.contenido }, t: v.t }])));
@@ -2199,44 +2200,60 @@ if (soloBloque('principal')) try {   // A1: DJ_SOLO, ver el final
     && q10a.sinks.length === q10.sinks.length && q10b.sinks.length === q10.sinks.length && q10a.cues === q10.cues && q10b.cues === q10.cues,
   { q10, q10a, q10b, u10a: u10a.textoEstado, u10b: u10b.textoEstado });
   REG.alto_en_sesion = await medirAlto();
-  // cs12: el alto de la biblioteca (djrev/dj.css desde 0a C4, .dj-lista-scroll = calc(100vh − 1082px), medido en este mismo
+  // cs12: el alto de la biblioteca (djrev/dj.css desde 0a C4, .dj-lista-scroll = calc(100vh − 1031px), medido en este mismo
   // estado: decks cargados con su registro, «Mezcla» y «Audífonos» con una salida lista, el aviso de 3-4 y, desde e3b,
   // la fila de volumen y desfase; 1a T4b: la Mezcla con las dos tiras de perillas, en una fila a 1280, y X medido = 815, era
-  // 807; 3a-1: el botón de audífonos bajo cada tira, X medido = 859; 3a-3: el plato de 240 px en cada deck, X medido = 1082).
-  // Desde 3a-3 se mide a 1280×1400 (antes 1200): a 1200 la lista pediría 1200 − 1082 = 118 px y manda su mínimo de 240 (D13:
+  // 807; 3a-1: el botón de audífonos bajo cada tira, X medido = 859; 3a-3: el plato de 240 px en cada deck, X medido = 1082; DJ-TREN-1: el mezclador entre los decks, X medido = 1031).
+  // Desde 3a-3 se mide a 1280×1400 (antes 1200): a 1200 la lista pediría 1200 − 1031 = 169 px y manda su mínimo de 240 (D13:
   // la página scrollea hasta 3b), así que ahí el caso no podría afirmar las dos cosas; el alto mínimo que sirve es
-  // 1082 + 240 = 1322, y 1400 deja margen. A 1280×1400 la lista mide 1400 − 1082 = 318 px, la página no scrollea por fuera
+  // 1031 + 240 = 1271, y 1400 deja margen. A 1280×1400 la lista mide 1400 − 1031 = 369 px, la página no scrollea por fuera
   // y debajo de la lista sólo quedan los paddings de abajo (el hueco a 800 px de alto, donde la lista está en su mínimo y
   // la página desborda, es el mismo: lo que hay debajo de la lista no depende del alto).
   await p.setViewportSize({ width: 1280, height: 1400 }); await sleep(300);
   const alto12 = await medirAlto();
   await p.setViewportSize({ width: 1280, height: 800 }); await sleep(300);
   const pie = REG.alto_en_sesion ? REG.alto_en_sesion.scrollH - (REG.alto_en_sesion.clientH - REG.alto_en_sesion.hueco) : null;   // lo que hay debajo de la lista, a 800
-  ok('cs12_biblioteca_llena_el_alto_sin_scroll_exterior', !!alto12 && alto12.lista === 1400 - 1082 && alto12.scrollH <= alto12.clientH && pie !== null && Math.abs(alto12.hueco - pie) <= 1,
+  ok('cs12_biblioteca_llena_el_alto_sin_scroll_exterior', !!alto12 && alto12.lista === 1400 - 1031 && alto12.scrollH <= alto12.clientH && pie !== null && Math.abs(alto12.hueco - pie) <= 1,
     { alto12, pie });
 
-  // cs12b (rebanada 1, 3a-1): en la fila ÚNICA de la Mezcla (1280×800, data-fila="una") Volumen A, Crossfader y Volumen B
-  // conservan su alto PROPIO y no se estiran al del canal (la tira + el botón de audífonos + su nota), que desde 3a-1 es
-  // más alto que ellos: lo asegura `.dj-mezcla-controles > .dj-control { align-self: start }` (dj.css). El alto propio se
-  // mide en vivo, forzando align-self: start inline un instante y devolviendo el style como estaba (±1 px). Ancla de
-  // piso-4: el Crossfader medía 53 en dos filas (1024×768), donde es el más alto de su fila y no se estira; piso-4 no
-  // tiene el alto propio de Volumen A/B (salían estirados: 61 en una fila, 53 en dos).
-  const faders12 = await p.evaluate(() => {
-    const g = document.querySelector('.dj-mezcla-controles');
-    const cs = ['.dj-vol-a', '.dj-crossfader', '.dj-vol-b'].map((s) => g?.querySelector(':scope > ' + s) ?? null);
-    const canal = g?.querySelector(':scope > .dj-canal-a') ?? null;
-    if (!g || !canal || cs.some((c) => !c)) return null;
-    const alto = (e) => Math.round(e.getBoundingClientRect().height * 100) / 100;
-    const real = cs.map(alto);
-    const antes = cs.map((c) => c.getAttribute('style'));
-    cs.forEach((c) => { c.style.alignSelf = 'start'; });
-    const propio = cs.map(alto);
-    cs.forEach((c, i) => { if (antes[i] === null) c.removeAttribute('style'); else c.setAttribute('style', antes[i]); });
-    return { fila: g.dataset.fila ?? null, real, propio, canal: alto(canal) };
+  // cs12b (DJ-TREN-1, bloque 2): deck A | mezclador | deck B. Las columnas a 1280, 1366 y 1440 sin la cola y a 1280 con ella
+  // (data-cols="tres"), y con el mezclador debajo a 900 con la cola. En las tres: A a la izquierda, el mezclador en el medio y
+  // B a la derecha, arriba a la misma altura, sin pisarse y sin scroll horizontal; los decks miden lo mismo; el fader de
+  // volumen es VERTICAL (mas alto que ancho), las perillas van apiladas y el crossfader, horizontal, al pie de los dos.
+  const columnas = () => p.evaluate(() => {
+    const q = (s) => { const r = document.querySelector(s)?.getBoundingClientRect(); return r ? { l: r.left, r: r.right, t: r.top, b: r.bottom, w: Math.round(r.width), h: Math.round(r.height) } : null; };
+    const sc = document.querySelector('.main-content');
+    return { cols: document.querySelector('.dj-decks')?.dataset.cols ?? null, ancho: q('.dj-decks')?.w, A: q('.dj-deck--a'), M: q('.dj-decks > .dj-mezcla'), B: q('.dj-deck--b'), sw: sc.scrollWidth, cw: sc.clientWidth,
+      seekA: q('.dj-deck--a .dj-deck-seek'), seekB: q('.dj-deck--b .dj-deck-seek'), volA: q('.dj-vol-a input'), volB: q('.dj-vol-b input'), xf: q('.dj-crossfader input'), trimA: q('.dj-tira-a .dj-perilla-trim'), filtroA: q('.dj-tira-a .dj-perilla-filtro') };
   });
-  ok('cs12b_mezcla_una_fila_faders_con_su_alto', !!faders12 && faders12.fila === 'una'
-    && faders12.real.every((h, i) => Math.abs(h - faders12.propio[i]) <= 1) && Math.abs(faders12.real[1] - 53) <= 1
-    && faders12.real.every((h) => h < faders12.canal - 1), { faders12 });
+  const enTres = (c) => !!c.A && !!c.M && !!c.B && c.cols === 'tres' && c.A.r <= c.M.l && c.M.r <= c.B.l && Math.abs(c.A.t - c.M.t) < 1 && Math.abs(c.B.t - c.M.t) < 1 && Math.abs(c.A.w - c.B.w) <= 1
+    && c.seekA.h <= 14 && c.seekB.h <= 14 && c.xf.h <= 14   // las barras no se estiran con el alto del deck
+    && c.sw <= c.cw && c.volA.h > 3 * c.volA.w && c.volB.h > 3 * c.volB.w && c.xf.w > 3 * c.xf.h && c.xf.t >= c.volA.b && c.filtroA.t > c.trimA.b && c.volA.t > c.filtroA.b;
+  const cols12 = {};
+  for (const w of [1366, 1440, 1280]) { await p.setViewportSize({ width: w, height: 800 }); await sleep(250); cols12[w] = await columnas(); }
+  await p.evaluate(() => document.querySelector('.player-bar .queue-btn')?.click());
+  await esperar(() => p.evaluate(() => !!document.querySelector('.layout > .queue-panel')), 2000);
+  await sleep(300); cols12.cola_1280 = await columnas();
+  await p.setViewportSize({ width: 900, height: 800 }); await sleep(300); cols12.cola_900 = await columnas();
+  await p.setViewportSize({ width: 1280, height: 800 });
+  await p.evaluate(() => document.querySelector('.player-bar .queue-btn')?.click());
+  await esperar(() => p.evaluate(() => !document.querySelector('.layout > .queue-panel')), 2000);
+  await sleep(300);
+  // El fader vertical con el raton y el teclado de verdad: arriba = 1, abajo = 0; ↑ y → suben, ← baja. Queda donde estaba.
+  const volA12 = () => p.evaluate(() => Number(document.querySelector('.dj-vol-a input').value));
+  const v0 = await volA12(), cajaV = await p.locator('.dj-vol-a input').boundingBox(), fader = {};
+  await p.mouse.click(cajaV.x + cajaV.width / 2, cajaV.y + cajaV.height - 2); fader.abajo = await volA12();
+  await p.keyboard.press('ArrowUp'); fader.sube = await volA12();
+  await p.keyboard.press('ArrowRight'); fader.derecha = await volA12();
+  await p.keyboard.press('ArrowLeft'); fader.izquierda = await volA12();
+  await p.mouse.click(cajaV.x + cajaV.width / 2, cajaV.y + 2); fader.arriba = await volA12();
+  fader.orientacion = await p.getAttribute('.dj-vol-a input', 'aria-orientation');
+  await moverMezcla('vol-a', v0); fader.vuelve = await volA12() === v0;
+  await p.evaluate(() => document.activeElement?.blur());
+  ok('cs12c_fader_vertical_arriba_es_1', fader.abajo < 0.05 && Math.abs(fader.sube - fader.abajo - 0.01) < 1e-6 && Math.abs(fader.derecha - fader.sube - 0.01) < 1e-6 && Math.abs(fader.izquierda - fader.sube) < 1e-6
+    && fader.arriba > 0.95 && fader.orientacion === 'vertical' && fader.vuelve, fader);
+  const c9 = cols12.cola_900;
+  ok('cs12b_deck_a_mezclador_deck_b', [1280, 1366, 1440, 'cola_1280'].every((k) => enTres(cols12[k])) && c9.cols !== 'tres' && c9.M.t >= Math.max(c9.A.b, c9.B.b) && c9.sw <= c9.cw && c9.volA.w > c9.volA.h, cols12);
 
   // cs6: con el foco en el selector, M, F, flechas y Espacio (y elegir otra opción) NO cambian la salida del
   // motor ni disparan atajos (ni play del reproductor normal ni pantalla completa); en los botones de opción,
@@ -2322,18 +2339,22 @@ if (soloBloque('principal')) try {   // A1: DJ_SOLO, ver el final
     pista: 'Parece una mezcladora DJ: sus audífonos suelen ir por los canales 3-4.',
     noEncontro2: 'No se encontró la salida «Headphones (2)». Audífonos apagados; el master sigue igual.',
   };
-  // 3a-1: el botón de audífonos de cada lado vive bajo su tira (.dj-canal-a / -b de la Mezcla), con su nota o su motivo
-  // debajo; data-cue sigue en el deck. Red: si hay más de un .dj-audifonos de ese lado en la página, o alguno dentro de
+  // 3a-1: el botón de audífonos de cada lado vive bajo su tira (.dj-canal-a / -b de la Mezcla); desde DJ-TREN-1 su nota o su
+  // motivo van bajo las columnas (.dj-canal-nota-a / -b; el de B, oculto si dice lo mismo que el de A); data-cue sigue en el deck. Red: si hay más de un .dj-audifonos de ese lado en la página, o alguno dentro de
   // un deck, el lado sale null (y todo caso que lo lea cae).
   const botones = () => p.evaluate(() => Object.fromEntries(['A', 'B'].map((l) => {
     const d = document.querySelector(`.dj-deck[data-lado="${l}"]`);
-    const c = document.querySelector(`.dj-mezcla .dj-canal-${l.toLowerCase()}`);
+    const c = document.querySelector(`.dj-mezcla .dj-canal-${l.toLowerCase()}`), nota = document.querySelector(`.dj-decks .dj-canal-nota-${l.toLowerCase()}`);
+    // Una nota [hidden] solo vale si la del otro lado se VE, dice lo mismo y lleva el rotulo de los dos.
+    const otra = document.querySelector(`.dj-decks .dj-canal-nota-${l === 'A' ? 'b' : 'a'}`);
+    const seVe = (e) => !!e && e.getBoundingClientRect().height > 0;
+    const n = seVe(nota) || (nota && seVe(otra) && otra.textContent === nota.textContent && otra.dataset.lados === 'A y B') ? nota : null;
     const todos = document.querySelectorAll(`.dj-audifonos[data-lado="${l}"]`);
     const b = todos.length === 1 && !document.querySelector('.dj-deck .dj-audifonos, .dj-deck .dj-cue-btn') ? c?.querySelector(`.dj-audifonos[data-lado="${l}"]`) : null;
     return [l, b && d ? { pressed: b.getAttribute('aria-pressed'), disabled: b.disabled, title: b.title, cue: d.dataset.cue,
-      nota: c.querySelector('.dj-deck-cue-nota')?.textContent ?? null, foco: document.activeElement === b,
-      motivo: c.querySelector('.dj-deck-cue-motivo')?.textContent ?? null, describedby: b.getAttribute('aria-describedby'),
-      desc: b.getAttribute('aria-describedby') ? (c.querySelector('#' + CSS.escape(b.getAttribute('aria-describedby')))?.textContent ?? '(sin elemento)') : null } : null];
+      nota: n?.matches('.dj-deck-cue-nota') ? n.textContent : null, foco: document.activeElement === b,
+      motivo: n?.matches('.dj-deck-cue-motivo') ? n.textContent : null, describedby: b.getAttribute('aria-describedby'),
+      desc: b.getAttribute('aria-describedby') ? (document.querySelector('.dj-decks #' + CSS.escape(b.getAttribute('aria-describedby')))?.textContent ?? '(sin elemento)') : null } : null];
   })));
   const ajustes = () => p.evaluate(() => {
     const s = document.querySelector('.dj-cue');

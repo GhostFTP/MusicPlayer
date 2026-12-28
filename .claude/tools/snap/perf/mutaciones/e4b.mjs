@@ -13,8 +13,8 @@ export const mutaciones = [
     cambios: [
       {
         archivo: "music-client/src/djrev/ConsolaDj.jsx",
-        ancla: "      {botonCue.motivo && <p className=\"dj-deck-cue-motivo\" id={idMotivo}>{botonCue.motivo}</p>}\n",
-        reemplazo: "",
+        ancla: "texto: nota ?? boton.motivo ?? null };",
+        reemplazo: "texto: nota ?? null };",
       },
     ],
     esperados: ["cr13_motivo_visible_con_cue_deshabilitado"],
@@ -124,8 +124,8 @@ export const mutaciones = [
       {
         archivo: "music-client/src/djrev/ConsolaDj.jsx",
         // A1 (2026-12-21): reanclada; desde 3a-1 cueFalta se pasa a MezclaDj (que lo reparte a cada CanalDj).
-        ancla: "cue={cue} cueFalta={cueFalta} onCue={alternarCue} />",
-        reemplazo: "cue={cue} cueFalta={null} onCue={alternarCue} />",
+        ancla: "const boton = estadoBotonCue(cue?.estado ?? null, cueFalta);",
+        reemplazo: "const boton = estadoBotonCue(cue?.estado ?? null, null);",
       },
     ],
     esperados: ["cr13_motivo_visible_con_cue_deshabilitado"],

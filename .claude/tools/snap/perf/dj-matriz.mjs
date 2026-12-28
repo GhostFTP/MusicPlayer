@@ -18,7 +18,7 @@
 //     .dj-deck-cabeza (lado, pista, chip), .dj-deck-pista (título, artista), .dj-plato (desde 3a-3: el SVG y .dj-deck-tiempos,
 //     las dos capas absolutas: exclusión 2), .dj-deck-tiempos, .dj-deck-controles
 //     (CUE, Play, estado; desde 3a-2 sin «Al inicio»), .dj-deck-aviso y .dj-deck-aviso-acciones; .dj-mezcla, .dj-mezcla-cabeza, .dj-midi,
-//     .dj-canal (desde 3a-1: la tira, el boton de audifonos y su nota o su motivo),
+//     .dj-canal (la tira y el boton de audifonos; su nota o su motivo van en .dj-canal-notas),
 //     .dj-mezcla-controles, .dj-control / .dj-cue-control, .dj-control-cabeza, .dj-control-extremos; .dj-cue,
 //     .dj-cue-cabeza, .dj-cue-fila, .dj-cue-canales (leyenda flotante y las dos etiquetas), .dj-cue-ajustes,
 //     .dj-cue-desfase-caja, .dj-cue-pasos, .dj-cue-aviso; .dj-biblioteca, .dj-lista (filas y espaciadoras), .dj-fila,
@@ -48,7 +48,7 @@
 //   · decks_a_la_vista (sólo ventanas SIN cola y de 768 px de alto o más): la PROMESA literal de djrev/dj.css:18-20,
 //     «La lista de la biblioteca scrollea en su PROPIA caja (.dj-lista-scroll, el scroller de useWindowedRows): los
 //     decks quedan siempre a la vista.» → con el scroll de .main-content arriba, los dos .dj-deck enteros dentro de lo
-//     visible de .main-content. djrev/dj.css:217-221 (el 1082 desde 3a-3; 859 desde 3a-1, 815 antes y 807 antes de 1a T4b) no promete nada visible: es la medida de cs12 (dj-func), que
+//     visible de .main-content. djrev/dj.css, .dj-lista-scroll (el 1031 desde DJ-TREN-1; 1082 desde 3a-3; 859 desde 3a-1, 815 antes y 807 antes de 1a T4b) no promete nada visible: es la medida de cs12 (dj-func), que
 //     no se duplica; acá sólo se REGISTRAN el scroll vertical de .main-content (scrollV) y la X fuera de la lista
 //     (la fórmula de medirAlto, dj-func.mjs:1454-1465).
 //   Antes de medir cada celda, el scroll de .main-content se pone arriba (el clic de Playwright al armar el estado lo
@@ -310,10 +310,10 @@ const foto = () => p.evaluate(() => {
   const q = (x) => s?.querySelector(x)?.textContent ?? null;
   const decks = Object.fromEntries(['A', 'B'].map((l) => {
     const d = document.querySelector(`.dj-deck[data-lado="${l}"]`);
-    const c = document.querySelector(`.dj-mezcla .dj-canal-${l.toLowerCase()}`);   // 3a-1: la nota y el motivo, bajo su tira
+    const c = document.querySelector(`.dj-decks .dj-canal-nota-${l.toLowerCase()}`);   // la nota o el motivo, bajo las columnas
     return [l, d ? { estado: d.dataset.estado, cue: d.dataset.cue, titulo: d.querySelector('.dj-deck-titulo')?.textContent ?? null,
-      artista: d.querySelector('.dj-deck-artista')?.textContent ?? null, motivo: c?.querySelector('.dj-deck-cue-motivo')?.textContent ?? null,
-      nota: c?.querySelector('.dj-deck-cue-nota')?.textContent ?? null } : null];
+      artista: d.querySelector('.dj-deck-artista')?.textContent ?? null, motivo: c?.matches('.dj-deck-cue-motivo') ? c.textContent : null,
+      nota: c?.matches('.dj-deck-cue-nota') ? c.textContent : null } : null];
   }));
   const ls = document.querySelector('.dj-lista-scroll');
   const filas = [...document.querySelectorAll('.dj-fila')];
