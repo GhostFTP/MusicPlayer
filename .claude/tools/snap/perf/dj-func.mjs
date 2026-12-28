@@ -1116,6 +1116,7 @@ if (soloBloque('principal')) try {   // A1: DJ_SOLO, ver el final
     { punto: t10a && t10a.pos, cargada: !!t10c, vuelve: t10b && { pos: t10b.pos, estado: t10b.estado } });
   await cargarEn('B', n2); await esperarDeck('B', (d) => d.estado === 'pausa' && d.titulo === n2.title);
 
+  // DJ-TREN-3: en la fila van ademas IN, OUT y RELOOP; el estado paso al centro del plato y, con lugar de sobra, CUE y PLAY miden 76.
   // tp11 (D4): «Al inicio» ya no está (ni la clase ni un botón de .dj-page que diga «inicio»); con los decks vacíos (m0) los
   // dos CUE estaban deshabilitados como PLAY; la fila es CUE, PLAY y el estado; CUE con el mínimo de PLAY (76 px) y su alto;
   // PLAY conserva su texto y su nombre (su conducta la miden m3 a m6).
@@ -1126,12 +1127,12 @@ if (soloBloque('principal')) try {   // A1: DJ_SOLO, ver el final
       hijos: [...d.querySelector('.dj-deck-controles').children].map((x) => x.className),
       inicio: !!document.querySelector('.dj-inicio') || [...document.querySelectorAll('.dj-page button')].some((b) => /inicio/i.test(`${b.textContent} ${b.getAttribute('aria-label') ?? ''}`)),
       playTexto: play.textContent, playNombre: play.getAttribute('aria-label'),
-      minCue: getComputedStyle(cue).minWidth, minPlay: getComputedStyle(play).minWidth, altoCue: cue.getBoundingClientRect().height, altoPlay: play.getBoundingClientRect().height,
+      anchoCue: cue.getBoundingClientRect().width, anchoPlay: play.getBoundingClientRect().width, altoCue: cue.getBoundingClientRect().height, altoPlay: play.getBoundingClientRect().height,
     };
   }));
   ok('tp11_sin_al_inicio_cue_deshabilitado_vacio_y_play_igual', cueVacio.every((x) => x.n === 1 && x.cue === true && x.play === true)
-    && t11.every((x, i) => !x.falta && JSON.stringify(x.hijos) === JSON.stringify(['dj-btn dj-cue-transporte', 'dj-btn dj-play', 'dj-deck-estado']) && !x.inicio
-      && x.playTexto === 'Play' && x.playNombre === `Reproducir el deck ${'AB'[i]}` && x.minCue === '76px' && x.minPlay === '76px' && x.altoCue === x.altoPlay),
+    && t11.every((x, i) => !x.falta && JSON.stringify(x.hijos) === JSON.stringify(['dj-btn dj-cue-transporte', 'dj-btn dj-play', 'dj-btn dj-bucle dj-bucle-in', 'dj-btn dj-bucle dj-bucle-out', 'dj-btn dj-bucle dj-bucle-reloop']) && !x.inicio
+      && x.playTexto === 'Play' && x.playNombre === `Reproducir el deck ${'AB'[i]}` && x.anchoCue === 76 && x.anchoPlay === 76 && x.altoCue === x.altoPlay),
   { cueVacio, t11 });
 
   // tp12 (D18, D20): CUE sin aria-pressed, nombre accesible «CUE del deck A/B» (único), su title y el texto «CUE»; el botón
@@ -2397,6 +2398,58 @@ if (soloBloque('principal')) try {   // A1: DJ_SOLO, ver el final
     && md4[1280].cols === 'tres' && md4[900].cols === 'dos', md4);
   await p.evaluate(() => { BaseAudioContext.prototype.decodeAudioData = window.__mdDec; });
   ok('md5_sin_errores', errores.length === errMd, { errores: errores.slice(errMd) });
+  }
+  // ── bu (DJ-TREN-3, bloque 2): el bucle. Sin pista no hace nada ni abre audio (bu1); IN y OUT con el raton, da vueltas, RELOOP sale y
+  // vuelve (bu2); un pad o la barra afuera lo apagan y otra pista lo borra (bu3); la DDJ en su lado (bu4); la zona en la onda y la
+  // fila sin crecer ni cortarse (bu5).
+  {
+  const errBu = errores.length;
+  await p.setViewportSize({ width: 1280, height: 800 });
+  await recargarDj({ permiso: 'granted' }, '/dj'); await esperarMidi('conectado');
+  const bucle = (l) => p.evaluate((s) => [...document.querySelectorAll(s)].map((b) => (b.disabled ? '-' : b.getAttribute('aria-pressed') === 'true' ? 'si' : 'no')).join(), sel(l, '.dj-bucle'));
+  const tocarBu = (l, x) => p.click(sel(l, `.dj-bucle-${x}`));
+  const NBU = { in: 16, out: 17, reloop: 77 }, ddjBu = async (l, x) => { await enviarMidi([[ST_KT[l], NBU[x], 127], [ST_KT[l], NBU[x], 0]]); await dosCuadros(); };
+  for (const l of ['A', 'B']) for (const x of ['in', 'out', 'reloop']) await ddjBu(l, x);
+  const bu1 = { A: await bucle('A'), B: await bucle('B'), creados: await p.evaluate(() => window.__ac.creados), nombres: await p.evaluate(() => [...document.querySelectorAll('.dj-deck[data-lado="A"] .dj-bucle')].map((b) => b.getAttribute('aria-label'))) };
+  ok('bu1_sin_pista_deshabilitados_y_sin_audio', bu1.creados === 0 && bu1.A === '-,-,-' && bu1.B === '-,-,-' && bu1.nombres.every((n, i) => n.startsWith(['IN', 'OUT', 'RELOOP'][i]) && n.endsWith('del deck A')), bu1);
+  await cargarEn('A', n1); await esperarDeck('A', (d) => d.estado === 'pausa' && d.titulo === n1.title);
+  await cargarEn('B', n2); await esperarDeck('B', (d) => d.estado === 'pausa' && d.titulo === n2.title);
+  const bu2 = { ini: await bucle('A') };
+  await fijar('A', 20); await sleep(80); await tocarBu('A', 'in'); await dosCuadros(); bu2.in = await bucle('A');
+  await fijar('A', 21); await sleep(80); await tocarBu('A', 'out'); await dosCuadros(); bu2.out = [await bucle('A'), (await deck('A')).pos, (await deck('A')).estado];
+  await p.click(sel('A', '.dj-play')); await esperarDeck('A', (d) => d.estado === 'sonando', 2000);
+  const ver = (l, ms) => p.evaluate(({ s, ms }) => new Promise((res) => { const r = document.querySelector(s), v = [], t0 = performance.now(); const f = () => { v.push(Number(r.value)); if (performance.now() - t0 < ms) requestAnimationFrame(f); else res({ min: Math.min(...v), max: Math.max(...v), vueltas: v.filter((x, i) => i && x < v[i - 1] - 0.3).length, fin: v.at(-1) }); }; requestAnimationFrame(f); }), { s: sel(l, '.dj-deck-seek'), ms });
+  bu2.gira = await ver('A', 2600);
+  await tocarBu('A', 'reloop'); await dosCuadros(); bu2.sale = await bucle('A'); bu2.sigue = await ver('A', 1300);
+  await tocarBu('A', 'reloop'); await dosCuadros(); bu2.vuelve = [await bucle('A'), await ver('A', 1300)];
+  await p.locator(sel('A', '.dj-bucle-reloop')).focus(); await p.keyboard.press('Space'); await dosCuadros(); bu2.espacio = await bucle('A');
+  await p.keyboard.press('Enter'); await dosCuadros(); bu2.enter = await bucle('A'); await p.keyboard.press('Enter'); await dosCuadros(); await p.evaluate(() => document.activeElement?.blur());
+  const dentroBu = (v) => v.min >= 20 && v.max < 21.001;
+  ok('bu2_in_out_repite_y_reloop_sale_y_vuelve', bu2.ini === 'no,-,-' && bu2.in === 'no,no,-' && bu2.out[0] === 'no,no,si' && bu2.out[1] === 20 && bu2.out[2] === 'pausa' && dentroBu(bu2.gira) && bu2.gira.vueltas >= 2 && bu2.sale === 'no,no,no' && bu2.sigue.vueltas === 0 && bu2.sigue.fin > 21.2
+    && bu2.vuelve[0] === 'no,no,si' && dentroBu(bu2.vuelve[1]) && bu2.espacio === 'no,no,si' && bu2.enter === 'no,no,no', bu2);
+  const bu3 = {};
+  await tocarBu('A', 'reloop'); await dosCuadros(); if ((await bucle('A')) !== 'no,no,si') { await tocarBu('A', 'reloop'); await dosCuadros(); }
+  await fijar('A', 20.5); await sleep(100); bu3.adentro = await bucle('A'); await fijar('A', 60); await sleep(100); bu3.barra = [await bucle('A'), (await deck('A')).pos > 59];
+  await p.click(pad('A', 'H')); await tocarBu('A', 'reloop'); await dosCuadros(); const antesPad = await bucle('A'); await p.click(pad('A', 'H')); await dosCuadros(); bu3.pad = [antesPad, await bucle('A'), (await deck('A')).pos > 59];
+  await p.click(pad('A', 'H'), { modifiers: ['Shift'] }); await cargarEn('A', n2); await esperarDeck('A', (d) => d.titulo === n2.title && d.estado === 'pausa'); bu3.otra = await bucle('A');
+  ok('bu3_saltar_afuera_lo_apaga_y_otra_pista_lo_borra', bu3.adentro === 'no,no,si' && bu3.barra[0] === 'no,no,no' && bu3.barra[1] && bu3.pad[0] === 'no,no,si' && bu3.pad[1] === 'no,no,no' && bu3.pad[2] && bu3.otra === 'no,-,-', bu3);
+  const bu4 = {};
+  await fijar('B', 40); await sleep(80); await tocarKt('B', 'play'); await esperarDeck('B', (d) => d.estado === 'sonando', 2000);
+  await ddjBu('B', 'in'); await sleep(700); await ddjBu('B', 'out'); bu4.gira = await ver('B', 1700); bu4.B = await bucle('B'); await ddjBu('B', 'reloop'); bu4.sale = await bucle('B'); bu4.A = await bucle('A'); await ddjBu('B', 'reloop');
+  await tocarKt('B', 'play'); await esperarDeck('B', (d) => d.estado === 'pausa', 2000);
+  ok('bu4_la_ddj_en_su_lado', bu4.B === 'no,no,si' && bu4.gira.vueltas >= 1 && bu4.gira.max - bu4.gira.min < 1.1 && bu4.gira.min >= 39.9 && bu4.sale === 'no,no,no' && bu4.A === 'no,-,-', bu4);
+  // La zona: al medio de la onda de B, entre IN y OUT, y de A nada. Lila (#a78bfa) y a todo el alto.
+  const lila = (l) => p.evaluate((l) => { const c = document.querySelector(`.dj-onda[data-lado="${l}"]`), d = c.getContext('2d').getImageData(0, 1, c.width, 1).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 30 && d[i + 2] > d[i + 1] + 40 && d[i] > d[i + 1]) n++; return Math.round((n * 8000) / c.width) / 1000; }, l);
+  await dosCuadros(); const bu5 = { B: await lila('B'), A: await lila('A'), filas: {} };
+  for (const [w, h, cola] of [[1440, 900], [1280, 800], [1024, 768], [1018, 768], [900, 800], [900, 800, true]]) {
+    await p.setViewportSize({ width: w, height: h });
+    if (cola) { await p.evaluate(() => document.querySelector('.player-bar .queue-btn')?.click()); await esperar(() => p.evaluate(() => !!document.querySelector('.layout > .queue-panel')), 2000); }
+    await sleep(300);
+    bu5.filas[`${cola ? 'cola_' : ''}${w}`] = await p.evaluate(() => [...document.querySelectorAll('.dj-deck')].map((d) => { const f = d.querySelector('.dj-deck-controles'), F = f.getBoundingClientRect(), bs = [...f.children]; return { alto: F.height, tops: new Set(bs.map((b) => b.getBoundingClientRect().top)).size, fuera: bs.filter((b) => b.getBoundingClientRect().right > F.right + 0.5).length, cortados: bs.filter((b) => b.scrollWidth > b.clientWidth).map((b) => b.textContent) }; }));
+  }
+  await p.evaluate(() => document.querySelector('.player-bar .queue-btn')?.click()); await p.setViewportSize({ width: 1280, height: 800 }); await sleep(300);
+  ok('bu5_la_zona_en_la_onda_y_la_fila_sin_crecer', bu5.B > 0.5 && bu5.B < 1.2 && bu5.A === 0 && Object.values(bu5.filas).flat().every((f) => f.alto === 36 && f.tops === 1 && f.fuera === 0 && f.cortados.length === 0), bu5);
+  ok('bu6_sin_errores', errores.length === errBu, { errores: errores.slice(errBu) });
   }
   // ── cc (sub-paso e2c): con ?diag=1 otra vez, A sonando.
   await recargarDj(null, '/dj?diag=1');
@@ -4098,7 +4151,7 @@ function soloCfg() {
   const pref = (process.env.DJ_SOLO ?? '').split(',').map((s) => s.trim()).filter(Boolean);
   soloCfg.v = {
     pref: pref.length ? pref : null, cortar: process.env.DJ_CORTAR === '1', corridos: [], actual: null, sinBloque: [], filtrado: false,
-    bloques: { principal: ['p', 'd', 'f', 'm', 'x', 'cf', 'tp', 'pl', 'sp', 'r', 'k', 'kt', 'js', 'on', 'h', 'v', 'cd', 'cc', 'cs', 'ce', 'pc', 'ct', 'cr', 't', 'md'], ar: ['ar'], color: ['pe', 'pm'] },
+    bloques: { principal: ['p', 'd', 'f', 'm', 'x', 'cf', 'tp', 'pl', 'sp', 'r', 'k', 'kt', 'js', 'on', 'h', 'v', 'cd', 'cc', 'cs', 'ce', 'pc', 'ct', 'cr', 't', 'md', 'bu'], ar: ['ar'], color: ['pe', 'pm'] },
     depende: { pm12_pl_y_pe_siguen_pasando: ['principal', 'color'] },
   };
   return soloCfg.v;

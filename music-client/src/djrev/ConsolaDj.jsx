@@ -14,6 +14,7 @@ import { RPM_PLATO, anguloPlato, offsetAnillo, debeEscribirAnillo } from './plat
 import { crearJog, difGrados } from './jog.js';
 import { crearPads, tocarPad } from './hotcues.js';
 import PadsDj from './PadsDj.jsx';
+import BucleDj from './BucleDj.jsx';
 import TempoDj, { pintarTempo } from './TempoDj.jsx';
 import { siguienteRango, TEMPO_INICIAL } from './motor/tempo.js';
 import { crearMedidores, pintarMedidores, BarraNivel, MasterDj } from './MedidorDj.jsx';
@@ -139,6 +140,11 @@ function ConsolaDj({ diag, proveedor }) {
     const d = motorRef.current?.decks[lado], c = transportesRef.current[lado];
     if (tocarPad({ pads: padsRef.current, deck: d, clave: d?.estado().meta?.pista?.clave, i, borrar, cortar: () => cortarCue(c) })) setVersion((v) => v + 1);
   }, []);
+  // DJ-TREN-3, bloque 2: IN, OUT y RELOOP, del raton, el teclado y la DDJ. Si algo cambia, el deck avisa y la consola se repinta.
+  const tocarBucle = useCallback((lado, accion) => {
+    const d = motorRef.current?.decks[lado];
+    if (accion === 'in') d?.marcarEntrada(); else if (accion === 'out') d?.marcarSalida(); else if (accion === 'reloop') d?.alternarBucle();
+  }, []);
   useEffect(() => {
     const m = crearMotor();
     motorRef.current = m;
@@ -167,6 +173,7 @@ function ConsolaDj({ diag, proveedor }) {
       alJog: (lado, grados, t) => { enSilencio(() => jogs[lado].girar(grados, t)); },
       alToque: (lado, si) => marcarPlato(vistasRef.current[lado]?.plato, 'tocado', si),
       alPad: tocarPadDe,
+      alBoton: (accion, lado) => { if (accion.startsWith('bucle-')) tocarBucle(lado, accion.slice(6)); },
     });
     midiRef.current = conexion;
     setMidi(conexion.estado());
@@ -208,7 +215,7 @@ function ConsolaDj({ diag, proveedor }) {
       if (motorRef.current === m) motorRef.current = null;
       if (midiRef.current === conexion) midiRef.current = null;
     };
-  }, [diag, tocarPadDe]);
+  }, [diag, tocarPadDe, tocarBucle]);
   useLayoutEffect(() => { pendienteRef.current = false; });
   const conectarMidi = useCallback(() => { midiRef.current?.conectar(); }, []);
 
@@ -324,14 +331,14 @@ function ConsolaDj({ diag, proveedor }) {
           // Con tempo entran mas o menos segundos de pista: la onda pasa a la velocidad de siempre y los golpes quedan a la distancia
           // que se oye (dos pistas a la misma velocidad se ven parejas).
           const seg = SEGUNDOS_VISTA * m.tempo(lado).tasa;
-          const px = o.picos ? Math.round((pos * ancho * 4) / seg) / 4 : 0;   // al cuarto de pixel
-          const h = o.hecho;
-          if (!h || h.px !== px || h.seg !== seg || h.picos !== o.picos || h.color !== color || h.ancho !== ancho || h.alto !== alto) {
+          const px = o.picos || m.decks[lado].bucle() ? Math.round((pos * ancho * 4) / seg) / 4 : 0;   // al cuarto de pixel
+          const h = o.hecho, bucle = m.decks[lado].bucle();
+          if (!h || h.bucle !== bucle || h.px !== px || h.seg !== seg || h.picos !== o.picos || h.color !== color || h.ancho !== ancho || h.alto !== alto) {
             // El tamaño se aplica pegado al dibujo: asignarlo borra el canvas, y al redimensionar se vería vacío.
             if (o.canvas.width !== ancho) o.canvas.width = ancho;
             if (o.canvas.height !== alto) o.canvas.height = alto;
-            dibujarOnda(o.g, { picos: o.picos, pos: (px * seg) / ancho, ancho, alto, color, segundos: seg });
-            o.hecho = { px, seg, picos: o.picos, color, ancho, alto };
+            dibujarOnda(o.g, { picos: o.picos, pos: (px * seg) / ancho, ancho, alto, color, segundos: seg, bucle });
+            o.hecho = { bucle, px, seg, picos: o.picos, color, ancho, alto };
           }
         }
       }
@@ -371,7 +378,7 @@ function ConsolaDj({ diag, proveedor }) {
       cueActivo={!!cue?.activo[lado]} Insignia={Insignia} color={colores[lado]} diag={diag}
       colores={colores} onElegirColor={elegirColorDeck} menuAbierto={menuColor === lado} onMenuColor={setMenuColor}
       transporte={transportesRef.current[lado]} onPlay={tocarPlay} onGirar={girarPlato} refrescar={refrescar}
-      puntos={padsRef.current.de(motor?.decks[lado].estado().meta?.pista?.clave)} onPad={tocarPadDe}
+      puntos={padsRef.current.de(motor?.decks[lado].estado().meta?.pista?.clave)} onPad={tocarPadDe} onBucle={tocarBucle}
       tempo={motor?.tempo(lado) ?? null} onTempo={moverTempo} onRango={cambiarRango} />
   );
   return (
@@ -588,7 +595,7 @@ function SelectorColor({ lado, colores, refLetra, punteroEnLetra, onElegir, onCe
   );
 }
 
-function Deck({ lado, deck, estado, ui, vistas, onCargar, onCancelar, cueActivo, Insignia, transporte, onPlay, onGirar, refrescar, color, diag, puntos, onPad, tempo, onTempo, onRango,
+function Deck({ lado, deck, estado, ui, vistas, onCargar, onCancelar, cueActivo, Insignia, transporte, onPlay, onGirar, refrescar, color, diag, puntos, onPad, onBucle, tempo, onTempo, onRango,
   colores, onElegirColor, menuAbierto, onMenuColor }) {
   const cargado = !!estado?.cargado;
   // 3a-3c-3: la letra abre y cierra el menu de colores de este deck. punteroEnLetra: un pointerdown en la letra con el
@@ -683,6 +690,7 @@ function Deck({ lado, deck, estado, ui, vistas, onCargar, onCancelar, cueActivo,
             <span className="dj-deck-transcurrido" ref={refTiempo}>0:00</span>
             <span className="dj-deck-duracion">{mmss(duracion)}</span>
             <span className="dj-deck-tempo" style={{ color }} ref={refTempoTxt}>0,0 %</span>
+            <span className="dj-deck-estado" style={{ color }}>{textoEstado}</span>
           </div>
         </PlatoDj>
         {lado === 'B' && fader}
@@ -703,7 +711,8 @@ function Deck({ lado, deck, estado, ui, vistas, onCargar, onCancelar, cueActivo,
           onClick={() => onPlay(lado)}>
           {sonando ? 'Pausa' : 'Play'}
         </button>
-        <span className="dj-deck-estado" style={{ color }}>{textoEstado}</span>
+        {/* DJ-TREN-3: el bucle en la misma fila; el estado del deck paso al centro del plato para hacerle lugar. */}
+        <BucleDj lado={lado} bucle={deck?.bucle() ?? null} cargado={cargado} color={color} onBucle={onBucle} />
       </div>
       <PadsDj lado={lado} puntos={puntos} color={color} cargado={cargado} onPad={onPad} />
 

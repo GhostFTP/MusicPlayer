@@ -22,6 +22,7 @@
 //     salida que se elige con «Usar»): sub-paso e4b.
 
 import { gananciaVolumen } from './mezcla.js';
+import { envolver } from './bucle.js';
 
 // Desfase manual de los audífonos, en ms: de −DESFASE_MAX_MS a +DESFASE_MAX_MS, paso 1 ms. POSITIVO =
 // los audífonos suenan MÁS TARDE que el master; negativo = más temprano. El navegador reporta la misma
@@ -82,11 +83,13 @@ export function offsetRelojes({ salidaMaster, salidaCue, tiempoMaster, tiempoCue
 //     cuando = cuandoCue − offset / tasa, desde 0.
 //   · offset ≥ duracion (ya pasó el final), o algún dato no es un número finito → { crear: false }.
 // → { crear: false } · { crear: true, cuando, offset } (cuando en el reloj del cue; offset en s de pista).
-export function planCue({ cero, K, desfaseMs, cuandoCue, duracion, tasa = 1 } = {}) {
+// DJ-TREN-3: con el deck en un bucle, `cero` es el de la cuenta lineal y el offset se envuelve igual que en el master (bucle.js).
+export function planCue({ cero, K, desfaseMs, cuandoCue, duracion, tasa = 1, bucle = null } = {}) {
   if (![cero, K, desfaseMs, cuandoCue, duracion, tasa].every(finito) || !(tasa > 0)) return { crear: false };
   let offset = (cuandoCue + K - cero - desfaseMs / 1000) * tasa;
   let cuando = cuandoCue;
   if (offset < 0) { cuando = cuandoCue - offset / tasa; offset = 0; }
+  offset = envolver(offset, bucle);
   if (offset >= duracion) return { crear: false };
   return { crear: true, cuando, offset };
 }

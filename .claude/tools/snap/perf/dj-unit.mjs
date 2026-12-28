@@ -3527,7 +3527,7 @@ const motorFalso = (log = []) => ({
   const deckJog = (o = {}) => {
     const d = { pos: 10, duracion: 100, sonando: false, cargado: true, seeks: [], empujes: [], ...o };
     d.api = { estado: () => ({ cargado: d.cargado, sonando: d.sonando, duracion: d.duracion }), posicion: () => d.pos,
-      seek: (s) => { d.seeks.push(s); d.pos = s; }, empujar: (v) => { d.empujes.push(v); return true; } };
+      buscar: (s) => { d.seeks.push(s); d.pos = s; }, empujar: (v) => { d.empujes.push(v); return true; } };
     return d;
   };
 
@@ -3826,9 +3826,100 @@ const motorFalso = (log = []) => ({
       && bajarNivel(-40, 1, 16) === 0 && casi(bajarNivel(0, 0, 100), -2, 1e-9) && casi(bajarNivel(0, 0.5, 1000), -6.0206, 1e-4) && bajarNivel(-47, 0, 1000) === SUELO_DB && bajarNivel(-10, 0, -50) === -10
       && satura([0, 32767 / 32768]) && satura([1.2, 0]) && !satura([0.999, 0.9]), { medio: dbDe(0.5) });
   }
+  // ── DJ-TREN-3, bloque 2: los bucles. La posicion REAL de una fuente = su arranque mas la integral de su velocidad, dando la vuelta
+  // en loopStart y loopEnd como el navegador (que, si se arranca mas alla de la salida, empieza EN la salida: no da vueltas de mas).
+  const { envolver, envolverMuestra, gira, BUCLE_MIN_S } = await desde('music-client/src/djrev/motor/bucle.js');
+  const vuelta = (f, x) => (f.loop && x >= f.loopEnd ? f.loopStart + ((x - f.loopStart) % (f.loopEnd - f.loopStart)) : x);
+  const realDe = (f, hasta) => { const i = f.inicio.cuando || f.desdeT || 0; return vuelta(f, (f.loop ? Math.min(f.inicio.offset, f.loopEnd) : f.inicio.offset) + f.playbackRate.integrar(i, i, hasta).avance); };
+  {
+    const b = { a: 2, b: 5, activo: true };
+    ok('bucle_cuenta', gira(b) && !gira({ ...b, activo: false }) && !gira({ a: 2, b: null, activo: true }) && !gira(null) && envolver(1, b) === 1 && envolver(4.5, b) === 4.5 && envolver(5, b) === 2 && envolver(12.5, b) === 3.5 && envolver(9, { ...b, activo: false }) === 9
+      && envolverMuestra(5 - 1e-7, b, 44100) === 2 && Number.isInteger(Math.round(envolverMuestra(7.123456, b, 44100) * 44100 * 1e6) / 1e6) && envolver(3, null) === 3);
+  }
+  {
+    const r = await conMotor(async (m, dk, c) => {
+      const o = {}, log = [], ir = (t) => { c.currentTime = t; }, activa = () => c.fuentes.at(-1);
+      const mirar = (t) => { ir(t); log.push([t, dk.posicion(), realDe(activa(), t)]); };
+      o.vacias = [dk.marcarSalida(), dk.alternarBucle(), dk.bucle()];
+      dk.play(); activa().desdeT = 5;
+      ir(8); o.in = [dk.marcarEntrada(), dk.bucle()]; ir(8.02); o.corto = dk.marcarSalida(); mirar(8.5);
+      ir(10); const vieja = activa(); o.out = dk.marcarSalida(); o.b1 = dk.bucle(); const f = activa();
+      o.relevo = [vieja !== f, vieja.parada === f.inicio.cuando, vieja.loop, f.loop, f.loopStart, f.loopEnd, f.inicio.offset - (f.inicio.cuando - 10)];
+      for (const t of [10.1, 11.9, 12.5, 30.3]) mirar(t);
+      m.fijarTempo('A', 1); mirar(30.6); mirar(33); dk.empujar(-0.1); mirar(33.5);
+      await new Promise((r2) => setTimeout(r2, 460)); mirar(33.6); mirar(40); o.sigue = activa().loop;
+      const previa = dk.posicion(); o.sale = dk.alternarBucle(); const pos = dk.posicion(); o.continua = pos - previa; o.b2 = dk.bucle(); mirar(40.1); mirar(45); o.linea = [activa().loop, dk.posicion() - pos];
+      o.vuelve = dk.alternarBucle(); activa().desdeT = 45; o.enA = dk.posicion(); mirar(45.5); mirar(47);
+      dk.seek(4); activa().desdeT = 47; o.adentro = gira(dk.bucle()); mirar(48.5);
+      dk.seek(60); activa().desdeT = 48.5; o.afuera = dk.bucle(); mirar(50);
+      o.reentra = dk.alternarBucle(); activa().desdeT = 50; mirar(50.7);
+      ir(51); dk.pausa(); const p0 = dk.posicion(); dk.play(); activa().desdeT = 51; mirar(54); o.pausa = [p0, gira(dk.bucle())];
+      ir(54.5); o.acorta = dk.marcarSalida(); o.b3 = dk.bucle(); mirar(54.7); mirar(56);
+      ir(56.5); o.inNuevo = dk.marcarEntrada(); o.b4 = dk.bucle(); mirar(56.7); mirar(60);
+      dk.cargarBuffer({ duration: 100, length: 4410000, numberOfChannels: 2, sampleRate: 44100 }); o.otra = dk.bucle();
+      // En pausa: OUT cierra y vuelve a IN; RELOOP no lo hace sonar.
+      dk.seek(20); dk.marcarEntrada(); dk.seek(24); o.p1 = [dk.marcarSalida(), dk.posicion(), dk.estado().sonando]; dk.seek(30); o.p2 = [gira(dk.bucle()), dk.alternarBucle(), dk.posicion(), dk.estado().sonando];
+      dk.descargar(); o.descargado = dk.bucle();
+      return { o, log };
+    });
+    const o = r.o ?? {}, s = JSON.stringify, B1 = { a: 3, b: 5, activo: true };
+    ok('bucle_in_out_reloop_reglas', !r.lanzo && s(o.vacias) === '[false,false,null]' && s(o.in) === s([true, { a: 3, b: null, activo: false }]) && o.corto === false && BUCLE_MIN_S === 0.05 && o.out && s(o.b1) === s(B1) && o.sale && s(o.b2) === s({ ...B1, activo: false })
+      && o.vuelve && casi(o.enA, 3, 1e-9) && o.adentro && s(o.afuera) === s({ ...B1, activo: false }) && o.reentra && o.pausa[1] && o.acorta && o.b3.a === 3 && o.b3.b < 5 && o.b3.b > 3 && o.b3.activo && o.inNuevo && o.b4.b === null && !o.b4.activo && o.otra === null
+      && s(o.p1) === '[true,20,false]' && s(o.p2) === '[false,true,20,false]' && o.descargado === null, o);
+    ok('bucle_entra_y_sale_con_un_relevo_en_muestra_entera', !r.lanzo && o.relevo[0] && o.relevo[1] && o.relevo[2] === undefined && o.relevo[3] === true && o.relevo[4] === 3 && o.relevo[5] === 5 && casi(o.relevo[6], 3, 3e-5) && o.sigue === true && o.linea[0] === undefined && casi(o.linea[1], 5 * 1.1, 1e-3) && casi(o.continua, 0, 3e-5), o);
+    ok('bucle_la_posicion_es_la_que_suena', !r.lanzo && r.log.length === 22 && r.log.every(([, p, f]) => casi(p, f, 1e-3)) && r.log.filter(([t]) => (t >= 10 && t < 30.5) || t >= 33.6).every(([, p, f]) => casi(p, f, 5e-5)), r.log ?? r);
+  }
+  {
+    // Un punto que no cae en una muestra entera: volver a el no apaga el bucle, y OUT en pausa siempre vuelve a IN. El jog en pausa
+    // da la vuelta para los dos lados y el bucle sigue.
+    const { crearJog: cj } = await desde('music-client/src/djrev/jog.js');
+    const r = await conMotor(async (m, dk) => {
+      const mal = [], s = 1 / 44100;
+      for (const k of [0.1, 0.4, 0.49, 0.51, 0.6, 0.9]) {
+        const a = 20 + k * s, b = 24 + k * s;
+        dk.seek(a); dk.marcarEntrada(); dk.seek(b); dk.marcarSalida();
+        if (dk.posicion() !== dk.bucle().a) mal.push(['out', k, dk.posicion()]);
+        dk.seek(a); if (!gira(dk.bucle())) mal.push(['volver', k]);
+      }
+      const j = cj(dk, { rpm: 100 / 3 }), g = [];   // 100 grados = 0,5 s
+      dk.seek(20); dk.marcarEntrada(); dk.seek(24); dk.marcarSalida();
+      j.girar(-100, 0); g.push(dk.posicion()); j.girar(200, 0); g.push(dk.posicion()); j.girar(-1000, 0); g.push(dk.posicion()); g.push(gira(dk.bucle()));
+      dk.alternarBucle(); j.girar(-600, 0); g.push(dk.posicion());
+      return { mal, g };
+    });
+    ok('bucle_redondeo_y_jog_en_pausa_dan_la_vuelta', !r.lanzo && r.mal.length === 0 && casi(r.g[0], 23.5, 3e-5) && casi(r.g[1], 20.5, 3e-5) && casi(r.g[2], 23.5, 3e-5) && r.g[3] === true && casi(r.g[4], 20.5, 3e-5), r);
+  }
+  {
+    // Los audifonos adentro del bucle: con y sin desfase, con tempo, empujon, al salir y al volver. Se compara con lo que el master
+    // toco hace `desfase`, contado con la vuelta.
+    const r = await conMotor(async (m, dk, c) => {
+      await m.fijarSalidaCue('salida-1', 'Audifonos', { abrir: true }); m.fijarCue('A', true);
+      const cc = ACJog.lista[1], K = 45, ir = (t) => { c.currentTime = t; cc.currentTime = t + K; }, out = {};
+      const atras = (p, d) => { const b = dk.bucle(); const q = p - d; return b?.activo && q < b.a ? q + (b.b - b.a) : q; };
+      const dif = (d = 0) => realDe(cc.fuentes.at(-1), cc.currentTime) - atras(dk.posicion(), d);
+      dk.play(); ir(8); dk.marcarEntrada(); ir(10); dk.marcarSalida(); const fc = cc.fuentes.at(-1);
+      out.lazo = [fc.loop, fc.loopStart, fc.loopEnd];
+      ir(10.5); out.entra = dif(); ir(13.7); out.vuelta = dif();
+      m.fijarDesfaseCue(150); ir(16.4); out.desfase = dif(0.15); ir(20.05); out.desfase2 = dif(0.15);
+      m.fijarTempo('A', 0.9); ir(21); dk.empujar(0.1); await new Promise((r2) => setTimeout(r2, 460)); ir(23.3); out.tempo = dif(0.15 * m.tempo('A').tasa); ir(29); out.tempo2 = dif(0.15 * m.tempo('A').tasa);
+      dk.alternarBucle(); ir(31); out.sale = dif(0.15 * m.tempo('A').tasa); out.suelto = cc.fuentes.at(-1).loop === undefined;
+      dk.alternarBucle(); ir(34); out.vuelve = dif(0.15 * m.tempo('A').tasa);
+      m.fijarCue('A', false); ir(35); m.fijarCue('A', true); ir(36); out.prendido = dif(0.15 * m.tempo('A').tasa);
+      return out;
+    });
+    const { lazo, suelto, ...difs } = r;
+    ok('bucle_los_audifonos_dan_la_misma_vuelta', !r.lanzo && JSON.stringify(lazo) === '[true,3,5]' && suelto && Object.keys(difs).length === 9 && Object.values(difs).every((x) => casi(x, 0, 6e-5)), r);
+  }
+  {
+    const { dibujarOnda, SEGUNDOS_VISTA, COLOR_BUCLE } = await desde('music-client/src/djrev/onda.js');
+    const pinta = (bucle, picos = null) => { const rs = []; const g = { clearRect() {}, beginPath() {}, fill() {}, rect() {}, globalAlpha: 1, fillRect(...a) { rs.push([g.fillStyle, g.globalAlpha, ...a]); } }; dibujarOnda(g, { picos, pos: 10, ancho: 800, alto: 40, color: '#123456', bucle }); return { rs, alfa: g.globalAlpha }; };
+    const px = 800 / SEGUNDOS_VISTA, on = pinta({ a: 9, b: 11, activo: true }), off = pinta({ a: 9, b: 11, activo: false }), solo = pinta({ a: 9, b: null, activo: false }), lejos = pinta({ a: 30, b: 40, activo: true }), nada = pinta(null), largo = pinta({ a: 0, b: 60, activo: true });
+    ok('onda_la_zona_del_bucle', on.rs.length === 3 && on.rs[0][0] === COLOR_BUCLE && Math.abs(on.rs[0][2] - (400 - px)) < 1e-6 && Math.abs(on.rs[0][4] - 2 * px) < 1e-6 && on.rs[0][5] === 40 && on.rs[0][1] > off.rs[0][1] && on.alfa === 1 && solo.rs.length === 1 && lejos.rs.length === 0 && nada.rs.length === 0
+      && largo.rs.length === 1 && largo.rs[0][2] === 0 && largo.rs[0][4] === 800, { on: on.rs, solo: solo.rs, largo: largo.rs });
+  }
   {
     const { readFileSync } = await import('node:fs');
-    const malos = ['motor/medidor.js', 'jog.js', 'motor/empuje.js', 'motor/tempo.js', 'hotcues.js'].filter((f) => /\b(import|document|window|performance|Date|setTimeout|Math\.random)\b/.test(readFileSync(join(ROOT, 'music-client/src/djrev', f), 'utf8').split('\n').map((l) => l.replace(/\/\/.*$/, '')).join('\n')));
+    const malos = ['motor/bucle.js', 'motor/medidor.js', 'jog.js', 'motor/empuje.js', 'motor/tempo.js', 'hotcues.js'].filter((f) => /\b(import|document|window|performance|Date|setTimeout|Math\.random)\b/.test(readFileSync(join(ROOT, 'music-client/src/djrev', f), 'utf8').split('\n').map((l) => l.replace(/\/\/.*$/, '')).join('\n')));
     ok('jog_y_empuje_puros', malos.length === 0, { malos });
   }
 }

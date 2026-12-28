@@ -42,6 +42,9 @@
 // leyendo ENTRE dos muestras y desde ahí el navegador interpola (medido en Chromium: hasta −4,4 dB a 16 kHz, −1,7 a 10 kHz).
 // Por eso, ESPERA_RELEVO_MS después del último giro, otra fuente toma su lugar en una muestra entera, en el mismo instante en
 // que la vieja se para; y la del cue se vuelve a alinear.
+// BUCLE (DJ-TREN-3, bucle.js): la fuente repite sola (loop, loopStart y loopEnd) y la posición sigue contándose lineal; se envuelve
+// al leerla. Esos tres valores se ponen SÓLO en una fuente que todavía no arrancó: sonando, entrar, salir o acortarlo es un RELEVO
+// (30 ms después, en una muestra entera), porque el navegador, si se le cambian en vivo, vuelve a la entrada sin guardar el resto.
 //
 // CUE A AUDÍFONOS (sub-paso e2). Un SEGUNDO AudioContext, sólo para los audífonos; el master no cambia
 // (sigue en la salida predeterminada y NUNCA se le llama setSinkId):
@@ -89,6 +92,7 @@ import { armarCanal, objetivosCanal, Q_CFX, BANDAS, CANAL_INICIAL } from './cade
 import { tasaTempo, RANGOS_TEMPO, TEMPO_INICIAL } from './tempo.js';
 import { bloquesRestantes, enEmpuje, finEmpuje, programarEmpuje, GUARDA_EMPUJE } from './empuje.js';
 import { armarMedidor } from './medidor.js';
+import { BUCLE_MIN_S, adentro, darVuelta, enMuestra, envolver, envolverMuestra, gira } from './bucle.js';
 import { VOLUMEN_CUE_INICIAL, volumenCue, recortarDesfase, offsetRelojes, planCue, textoAviso, validarCanales } from './cue.js';
 
 // TASA DEL CONTEXTO DEL MODO DJ: 44 100 Hz, no la nativa de la salida. decodeAudioData remuestrea a la
@@ -142,6 +146,7 @@ function crearDeck(avisar, alFuente = () => {}) {
   let inicio = 0;    // el instante en que arranca la fuente (0 = ya)
   let vieja = null;  // la fuente relevada, hasta que se para
   let relevo = 0;    // el temporizador del relevo
+  let bucle = null;  // { a, b, activo } de bucle.js o null. Es de la pista: cargar otra o descargar lo borra
 
   // La posición sin recortar en el instante t, mientras suena. Un empujón que ya terminó se pasa a `cero` y se olvida.
   function posicionEn(t) {
@@ -164,9 +169,10 @@ function crearDeck(avisar, alFuente = () => {}) {
     avisarCue('solto');
   }
 
-  function nuevaFuente() {
+  function nuevaFuente(b = bucle) {
     const f = ctx.createBufferSource();
     f.buffer = buffer;
+    if (gira(b)) { f.loop = true; f.loopStart = b.a; f.loopEnd = b.b; }
     if (tasa !== 1) f.playbackRate.value = tasa;   // el valor INICIAL de un nodo que todavía no suena; después, sólo rampas
     f.connect(entrada);
     // Llega al final: queda parado AL FINAL (play de nuevo arranca desde 0, ver play()).
@@ -194,25 +200,44 @@ function crearDeck(avisar, alFuente = () => {}) {
     avisarCue('arranco');
   }
 
-  // Ver RELEVO en la cabecera. Cerca del final no vale la pena: la fuente termina sola.
-  function relevar() {
-    if (!fuente || !sonando || !ctx || ctx.state !== 'running') return;
+  // Ver RELEVO en la cabecera. Cerca del final no vale la pena: la fuente termina sola. `nuevo` = el bucle que rige desde ahí: si es
+  // el mismo, la cuenta lineal sigue; si cambia, sigue desde donde está sonando. true si se hizo.
+  function relevar(nuevo = bucle) {
+    clearTimeout(relevo);
+    if (!fuente || !sonando || !ctx || ctx.state !== 'running') return false;
     const fs = ctx.sampleRate;
     const t = Math.ceil((ctx.currentTime + GUARDA_RELEVO) * fs) / fs;
-    const desde = Math.round(posicionEn(t) * fs) / fs;
-    if (desde >= buffer.duration - 0.05) return;
-    const v = fuente, f = nuevaFuente();
+    const lineal = enMuestra(posicionEn(t), fs), base = nuevo === bucle ? lineal : envolverMuestra(lineal, bucle, fs);
+    const desde = envolverMuestra(base, nuevo, fs);
+    if (desde >= buffer.duration - 0.05 && !gira(nuevo)) return false;
+    const v = fuente, f = nuevaFuente(nuevo);
     try {
       f.start(t, desde);
       v.onended = () => { if (vieja === v) vieja = null; v.disconnect(); };
       v.stop(t);
-    } catch { return; }   // contexto cerrándose
+    } catch { return false; }   // contexto cerrándose
     vieja = v;
     fuente = f;
     inicio = t;
-    cero = t - desde / tasa;
+    bucle = nuevo;
+    cero = t - base / tasa;
     emp = null;
     avisarCue('relevo');
+    return true;
+  }
+
+  // Cambia el bucle. Sonando, con un relevo; si no se puede (contexto suspendido, o al filo del final), con otra fuente ya mismo.
+  function ponerBucle(nuevo) {
+    if (sonando && !relevar(nuevo)) {
+      const p = deck.posicion();
+      bucle = nuevo;
+      deck.seek(envolver(p, nuevo));
+      return true;
+    }
+    bucle = nuevo;
+    if (!sonando && gira(nuevo)) parado = envolverMuestra(parado, nuevo, buffer.sampleRate);
+    avisar();
+    return true;
   }
 
   // Lleva la velocidad a la base con una rampa, pasando antes por `v` durante `bloques` (el empujón; 0 = directo, el tempo). La
@@ -234,15 +259,15 @@ function crearDeck(avisar, alFuente = () => {}) {
       ctx = c;
       entrada = nodoEntrada;
     },
-    _soltar() { soltarFuente(); sonando = false; buffer = null; meta = null; parado = 0; ctx = null; entrada = null; },
+    _soltar() { soltarFuente(); sonando = false; buffer = null; bucle = null; meta = null; parado = 0; ctx = null; entrada = null; },
     // Para el cue: el buffer (el MISMO que suena en el master), si suena y su `cero` (el currentTime DEL
     // MASTER que corresponde a la posición 0 mientras suena). Con un empujón en curso, el `cero` que queda AL TERMINAR: una
     // fuente de cue creada en ese momento nace a la velocidad del deck y coincide cuando el empujón acaba. Si se sigue girando
     // queda corrida unos ms hasta el relevo, que la vuelve a alinear.
     _reloj() {
-      if (!emp) return { buffer, sonando, cero, tasa };
+      if (!emp) return { buffer, sonando, cero, tasa, bucle };
       const fin = finEmpuje(emp, TAU);
-      return { buffer, sonando, cero: fin - enEmpuje(emp, fin, TAU).pos / tasa, tasa };
+      return { buffer, sonando, cero: fin - enEmpuje(emp, fin, TAU).pos / tasa, tasa, bucle };
     },
 
     // Reemplaza lo cargado (lo que sonaba se para). `meta`: lo que la página quiera guardar (pista, registro).
@@ -250,6 +275,7 @@ function crearDeck(avisar, alFuente = () => {}) {
       soltarFuente();
       sonando = false;
       buffer = b;
+      bucle = null;
       meta = m;
       parado = 0;
       avisar();
@@ -268,10 +294,12 @@ function crearDeck(avisar, alFuente = () => {}) {
       sonando = false;
       avisar();
     },
-    // Mueve la posición; si sonaba sigue sonando desde ahí. Más allá del final = parado al final.
+    // Mueve la posición; si sonaba sigue sonando desde ahí. Más allá del final = parado al final. Fuera del bucle, lo apaga (queda
+    // marcado: alternarBucle vuelve a entrar).
     seek(segundos) {
       if (!buffer) return;
       const t = recortar(Number(segundos) || 0, 0, buffer.duration);
+      if (gira(bucle) && !adentro(enMuestra(t, buffer.sampleRate), bucle)) bucle = { ...bucle, activo: false };
       if (sonando) {
         soltarFuente();
         if (t >= buffer.duration) { sonando = false; parado = buffer.duration; }
@@ -286,7 +314,31 @@ function crearDeck(avisar, alFuente = () => {}) {
     posicion() {
       if (!buffer) return 0;
       if (!sonando || !ctx) return parado;
-      return recortar(posicionEn(ctx.currentTime), 0, buffer.duration);
+      return recortar(envolver(posicionEn(ctx.currentTime), bucle), 0, buffer.duration);
+    },
+    // Lo que usa el jog en pausa: como seek, pero en un bucle da la vuelta en vez de apagarlo.
+    buscar(segundos) { deck.seek(gira(bucle) ? darVuelta(segundos, bucle) : segundos); },
+    // ── Bucle manual (DJ-TREN-3). false = no se podía y no cambió nada.
+    bucle() { return bucle; },
+    // IN: la entrada, acá. Descarta el bucle anterior (si estaba girando, sale).
+    marcarEntrada() {
+      if (!buffer) return false;
+      return ponerBucle({ a: enMuestra(deck.posicion(), buffer.sampleRate), b: null, activo: false });
+    },
+    // OUT: la salida, acá, y a repetir. Con el bucle girando, lo acorta.
+    marcarSalida() {
+      if (!buffer || !bucle) return false;
+      const b = enMuestra(deck.posicion(), buffer.sampleRate);
+      if (b - bucle.a < BUCLE_MIN_S) return false;
+      return ponerBucle({ a: bucle.a, b, activo: true });
+    },
+    // RELOOP: girando, sale y la pista sigue de largo; si no, salta a la entrada y repite. No cambia si suena o no.
+    alternarBucle() {
+      if (!buffer || !bucle || bucle.b === null) return false;
+      if (gira(bucle)) return ponerBucle({ ...bucle, activo: false });
+      bucle = { ...bucle, activo: true };
+      deck.seek(bucle.a);
+      return true;
     },
     // Suma `v` a la velocidad del deck, tempo incluido (0,05 = 5 % más rápido; negativo, más lento; a lo sumo ±50 %) durante EMPUJE_S y vuelve sola
     // a la normal. Llamarlo otra vez antes de que termine lo renueva. Sólo sonando: si no, false y no cambia nada.
@@ -306,6 +358,7 @@ function crearDeck(avisar, alFuente = () => {}) {
       soltarFuente();
       sonando = false;
       buffer = null;
+      bucle = null;
       meta = null;
       parado = 0;
       avisar();
@@ -402,11 +455,12 @@ export function crearMotor({ sampleRate = TASA_DJ, latencyHint = 'interactive', 
     // Los dos relojes en la MISMA tarea.
     const k = offsetRelojes({ salidaMaster: salida(ctx), salidaCue: salida(cc), tiempoMaster: ctx.currentTime, tiempoCue: cc.currentTime });
     if (!k) return;
-    const plan = planCue({ cero: r.cero, K: k.K, desfaseMs: cue.desfaseMs, cuandoCue: cc.currentTime + GUARDA_CUE, duracion: r.buffer.duration, tasa: r.tasa });
+    const plan = planCue({ cero: r.cero, K: k.K, desfaseMs: cue.desfaseMs, cuandoCue: cc.currentTime + GUARDA_CUE, duracion: r.buffer.duration, tasa: r.tasa, bucle: r.bucle });
     if (!plan.crear) return;
     try {
       const f = cc.createBufferSource();
       f.buffer = r.buffer;
+      if (gira(r.bucle)) { f.loop = true; f.loopStart = r.bucle.a; f.loopEnd = r.bucle.b; }
       if (r.tasa !== 1) f.playbackRate.value = r.tasa;   // valor inicial, como en el master
       f.connect(cue.nodos.canal[lado].entrada);
       f.onended = () => {

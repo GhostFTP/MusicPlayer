@@ -159,7 +159,7 @@ input.dj-tempo-rango[type="range"] {
 /* Las barras (posicion y faders horizontales): riel de 4 px y 12 para agarrar (relleno transparente). flex: none porque el
    anfitrion les da flex: 1 y en una columna mas alta que su contenido se estirarian; el [type] es para ganarle a su regla. */
 input.dj-deck-seek[type="range"], input.dj-control-rango[type="range"] { flex: none; box-sizing: content-box; width: 100%; height: 4px; padding: 4px 0; background-clip: content-box; }
-.dj-deck-controles { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.dj-deck-controles { display: flex; align-items: center; gap: 4px; }
 .dj-btn {
   min-height: 36px;
   padding: 0 14px;
@@ -183,9 +183,15 @@ input.dj-deck-seek[type="range"], input.dj-control-rango[type="range"] { flex: n
 /* 3a-2: CUE de transporte, a la izquierda de Play y con su mismo minimo. Momentaneo: sin aria-pressed; apretado lleva
    data-apretado="1" y el acento del boton de audifonos activo (abajo). Sin arrastre tactil ni seleccion de texto al
    mantenerlo (un pointercancel lo soltaria). Sin colores nuevos ni animacion. */
-.dj-play, .dj-cue-transporte { min-width: 76px; }
+.dj-play, .dj-cue-transporte { flex: 1 1 76px; min-width: 48px; max-width: 76px; padding: 0 1px; }
+/* DJ-TREN-3, bloque 2: IN, OUT y RELOOP (BucleDj.jsx) en la misma fila. En un deck angosto todos ceden ancho; el alto no
+   cambia. Los minimos y los huecos suman 232 px; el deck mas angosto tiene 234 utiles (TRES_COLS_PX). */
+.dj-bucle { flex: 1 1 36px; min-width: 26px; max-width: 46px; padding: 0 1px; font-size: 13px; font-weight: 700; user-select: none; }
+.dj-bucle-out { flex-basis: 44px; min-width: 34px; max-width: 54px; }
+.dj-bucle-reloop { flex-basis: 66px; min-width: 60px; max-width: 76px; }
+.dj-bucle:focus-visible { outline: 2px solid var(--dj-accent, #a78bfa); outline-offset: 2px; }
 .dj-cue-transporte { touch-action: none; user-select: none; }
-.dj-deck-estado { margin-left: auto; font-size: 13px; font-weight: 600; }
+.dj-deck-estado { font-size: 13px; font-weight: 600; }
 .dj-deck-registro { margin: 0; color: #ddd6fe; font-size: 12px; font-variant-numeric: tabular-nums; }
 /* Sub-paso e3b: el boton de AUDIFONOS de cada lado (desde 3a-1, bajo su tira en la Mezcla). Activo = la identidad del
    deck (la letra A/B): fondo accent-dim, borde y texto accent. Inactivo, el .dj-btn de siempre; deshabilitado, el

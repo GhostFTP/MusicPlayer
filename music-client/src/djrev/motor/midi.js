@@ -91,6 +91,13 @@ export const MAPA_TOQUE = Object.freeze({ '1:n54': 'A', '2:n54': 'B' });
 // A-H. Solo cuenta apretar. Se despacha alPad(lado, indice, borrar); sus LEDs no se tocan.
 const pads = (lado, borrar, medido) => Object.freeze({ lado, borrar, medido });
 export const MAPA_PADS = Object.freeze({ 8: pads('A', false, true), 9: pads('A', true, false), 10: pads('B', false, true), 11: pads('B', true, false) });
+// Los demas BOTONES, como DATOS (DJ-TREN-3): canal 1 = A, 2 = B. Solo cuenta apretar; se despacha alBoton(accion, lado). medido: false =
+// el numero se vio en el aparato, pero cual es cual sale de la lista oficial. Con SHIFT mandan otras notas, que no estan aca.
+const accionBoton = (accion, lado, medido) => Object.freeze({ accion, lado, medido });
+export const MAPA_BOTONES = Object.freeze({
+  '1:n16': accionBoton('bucle-in', 'A', false), '1:n17': accionBoton('bucle-out', 'A', false), '1:n77': accionBoton('bucle-reloop', 'A', false),
+  '2:n16': accionBoton('bucle-in', 'B', false), '2:n17': accionBoton('bucle-out', 'B', false), '2:n77': accionBoton('bucle-reloop', 'B', false),
+});
 export const gradosJog = (valor) => ((valor - 64) * SENTIDO_JOG * 360) / PASOS_POR_VUELTA || 0;
 
 // Los controles que se escuchan: los verificados; con diag, todos.
@@ -209,7 +216,7 @@ const esDdj = (p) => !!p && p.state !== 'disconnected' && String(p.name ?? '').t
 //     en silencio() y alPerilla después de medir.
 export function crearConexionMidi({ motor, diag = false, alCambiar = () => {}, alPerilla = () => {}, silencio = (fn) => fn(),
   nav = globalThis.navigator, ahora = () => performance.now(), mapa = MAPA_DDJ400, mapaNotas = MAPA_NOTAS, alTransporte = () => {},
-  alJog = () => {}, alToque = () => {}, alPad = () => {} } = {}) {
+  alJog = () => {}, alToque = () => {}, alPad = () => {}, alBoton = () => {} } = {}) {
   const soportado = typeof nav?.requestMIDIAccess === 'function';
   let estado = soportado ? 'inactivo' : 'sin-soporte';
   let nombre = null;
@@ -249,6 +256,8 @@ export function crearConexionMidi({ motor, diag = false, alCambiar = () => {}, a
     if (plato) { tocar(plato, n.apretar); return; }
     const pad = n.nota < 8 ? MAPA_PADS[n.canal] : null;
     if (pad) { if (n.apretar) { try { alPad(pad.lado, n.nota, pad.borrar); } catch { /* sigue */ } } return; }
+    const b = MAPA_BOTONES[claveNota(n.canal, n.nota)];
+    if (b) { if (n.apretar) { try { alBoton(b.accion, b.lado); } catch { /* sigue */ } } return; }
     const c = notasActivas[claveNota(n.canal, n.nota)];
     if (!c || (c.lado !== 'A' && c.lado !== 'B')) return;
     if (c.funcion === 'transporte_play') { if (n.apretar) despachar(c.lado, 'play'); return; }

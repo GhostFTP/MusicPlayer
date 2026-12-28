@@ -37,8 +37,22 @@ export async function calcularPicos(buffer, { vigente = () => true, ceder = () =
 
 // Dibuja la onda con `pos` (s) en el centro. ancho y alto en pixeles del canvas. Antes del inicio y despues del final, nada.
 // Cada columna toma el mayor de los picos que cubre: al desplazarse, un golpe no parpadea ni desaparece.
-export function dibujarOnda(g, { picos, pos, ancho, alto, color, segundos = SEGUNDOS_VISTA }) {
+// `bucle` (DJ-TREN-3): la zona entre IN y OUT, detras de la onda; mas clara si no esta girando. Con solo IN, su raya.
+export const COLOR_BUCLE = '#a78bfa';
+function dibujarBucle(g, { bucle, pos, ancho, alto, segundos }) {
+  const x = (s) => ancho / 2 + ((s - pos) * ancho) / segundos, raya = Math.max(2, Math.round(ancho / 600));
+  g.fillStyle = COLOR_BUCLE;
+  if (bucle.b !== null) {
+    const a = Math.max(0, x(bucle.a)), b = Math.min(ancho, x(bucle.b));
+    g.globalAlpha = bucle.activo ? 0.38 : 0.16;
+    if (b > a) g.fillRect(a, 0, b - a, alto);
+  }
+  g.globalAlpha = 1;
+  for (const s of [bucle.a, bucle.b]) if (s !== null && x(s) > -raya && x(s) < ancho + raya) g.fillRect(x(s) - raya / 2, 0, raya, alto);
+}
+export function dibujarOnda(g, { picos, pos, ancho, alto, color, segundos = SEGUNDOS_VISTA, bucle = null }) {
   g.clearRect(0, 0, ancho, alto);
+  if (bucle && ancho > 0) dibujarBucle(g, { bucle, pos, ancho, alto, segundos });
   if (!picos || !(ancho > 0)) return;
   const porCol = (segundos * PICOS_POR_S) / ancho;
   const medio = alto / 2;

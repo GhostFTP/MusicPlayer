@@ -32,7 +32,7 @@ export function crearJog(deck, { rpm = 100 / 3 } = {}) {
       if (!e.sonando) {
         giros = [];
         const antes = deck.posicion();
-        deck.seek(recortar(antes + (grados / 360) * (60 / rpm), 0, e.duracion));
+        deck.buscar(recortar(antes + (grados / 360) * (60 / rpm), 0, e.duracion));   // en un bucle, da la vuelta
         return deck.posicion() !== antes;
       }
       const ahora = finito(t) ? t : 0;

@@ -99,12 +99,45 @@ async function medirMedidor(p) {
     return out;
   });
 }
+// DJ-TREN-3, bloque 2: el bucle con el MOTOR REAL en un OfflineAudioContext que se detiene en cada paso. La pista es una rampa y se
+// graba lo que da cada fuente, antes de la mezcla: el valor de cada muestra ES la posicion que suena, y se compara con la que dice
+// el deck en ese instante. (Fuera de los 30 ms de cada relevo.) Los relevos por empujon esperan 400 ms de reloj de verdad.
+async function medirBucle(p) {
+  const mot = await esbuild.build({ entryPoints: [join(ROOT, 'music-client', 'src', 'djrev', 'motor', 'motor.js')], bundle: true, write: false, format: 'iife', globalName: 'DjMotor', logLevel: 'silent' });
+  await p.addScriptTag({ content: mot.outputFiles[0].text });
+  return p.evaluate(async () => {
+    const fs = 44100, DUR = 14, N = fs * 20, AC = window.AudioContext;
+    const c = new OfflineAudioContext(1, fs * DUR, fs);
+    Object.defineProperty(c, 'state', { get: () => 'running' }); c.close = () => Promise.resolve();
+    const nueva = c.createBufferSource.bind(c);
+    c.createBufferSource = () => { const f = nueva(); f.connect(c.destination); f.connect = () => {}; return f; };
+    const sal = c.createGain.bind(c); let g = 0; c.createGain = () => { const n = sal(); if (++g === 2) n.connect = (d) => d; return n; };   // el 2.º es el master: no se conecta
+    window.AudioContext = function () { return c; };
+    const m = window.DjMotor.crearMotor(); m.asegurarContexto(); window.AudioContext = AC;
+    const b = c.createBuffer(1, N, fs); b.copyToChannel(Float32Array.from({ length: N }, (_, i) => i / N), 0);
+    const dk = m.decks.A; dk.cargarBuffer(b);
+    const dichas = [], estados = [], esperar = () => new Promise((r) => setTimeout(r, 450));
+    const pasos = [[0.2, () => dk.play()], [1.2, () => dk.marcarEntrada()], [1.7, () => dk.marcarSalida()], [3.1], [4, () => m.fijarTempo('A', 0.9)], [4.4, esperar], [5.5], [6, () => dk.empujar(0.1)], [6.4, esperar], [7.3],
+      [7.6, () => dk.marcarSalida()], [8.3], [9, () => dk.alternarBucle()], [10], [10.5, () => dk.alternarBucle()], [11.4], [12, () => dk.seek(15)], [13]];
+    for (const [t, f] of pasos) c.suspend(t).then(async () => { dichas.push([c.currentTime, dk.posicion()]); if (f) await f(); estados.push(dk.bucle()); c.resume(); });
+    const o = (await c.startRendering()).getChannelData(0);
+    m.cerrar();
+    // La muestra ANTERIOR a ese instante (la siguiente ya puede ser de otra fuente: un salto es inmediato), mas una.
+    const difs = dichas.slice(1).map(([t, pos]) => [Math.round(t * 100) / 100, Math.round((o[Math.round(t * fs) - 1] * N + 1 - pos * fs) * 100) / 100]);
+    const b1 = estados[2]; let fuera = 0, vueltas = 0;
+    for (let i = Math.round(1.8 * fs); i < Math.round(3.9 * fs); i++) { const x = o[i] * N; if (x < b1.a * fs - 0.5 || x >= b1.b * fs + 0.5) fuera++; if (x < o[i - 1] * N - 100) vueltas++; }
+    let adelante = 0;   // entrar, acortar y salir nunca saltan hacia adelante (el relevo tras un cambio de tempo corrige menos de un bloque)
+    for (let i = Math.round(1.3 * fs); i < Math.round(9.9 * fs); i++) if ((o[i] - o[i - 1]) * N > 128) adelante++;
+    return { difs, fuera, vueltas, adelante, largo: Math.round((b1.b - b1.a) * fs), fin: estados.at(-1) };
+  });
+}
 const b = await chromium.launch();
-let res = null, tempo = null, medidor = null;
+let res = null, tempo = null, medidor = null, bucle = null;
 try {
   const p = await b.newPage();
   tempo = await medirTempo(p);
   medidor = await medirMedidor(p);
+  bucle = await medirBucle(p);
   await p.addScriptTag({ content: paquete.outputFiles[0].text });
   res = await p.evaluate(async ({ TASAS, CRUCE }) => {
     const { armarCanal, objetivosCanal, CANAL_INICIAL, Q_CFX } = window.DjCadena;
@@ -267,6 +300,11 @@ if (medidor) {
   const cerca = (a, v) => Math.abs(a - v) < 0.005;
   ok('medidor_no_cambia_el_sonido', medidor[1].dif === 0 && medidor[2].dif === 0, medidor);
   ok('medidor_pico_por_lado_y_mono_en_los_dos', medidor[1].picos.every((x) => cerca(x, 0.7)) && cerca(medidor[2].picos[0], 0.7) && cerca(medidor[2].picos[1], 0.2), medidor);
+}
+
+if (bucle) {
+  ok('bucle_lo_que_suena_es_la_posicion', bucle.difs.length === 17 && bucle.difs.every(([t, d]) => Math.abs(d) <= (t === 4.4 ? 128 : 1.5)), bucle);   // 4,4: cambiando de velocidad, a lo sumo un bloque hasta el relevo
+  ok('bucle_no_se_sale_y_la_vuelta_mide_justo', bucle.fuera === 0 && bucle.adelante === 0 && bucle.vueltas === Math.floor((3.9 - 1.7) * 44100 / bucle.largo) && bucle.fin.activo === false && bucle.fin.b !== null, bucle);
 }
 
 const fails = Object.entries(R).filter(([, v]) => (typeof v === 'object' ? !v.ok : !v));
