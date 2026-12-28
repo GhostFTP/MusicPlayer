@@ -135,7 +135,8 @@ function ConsolaDj({ diag, proveedor }) {
     const jogs = { A: crearJog(m.decks.A, { rpm: RPM_PLATO }), B: crearJog(m.decks.B, { rpm: RPM_PLATO }) };
     jogsRef.current = jogs;
     // Ventana sin foco o pestaña oculta con un CUE apretado: se suelta (el pointerup o el keyup pueden no llegar nunca).
-    const soltarTodos = () => { let hubo = false; for (const lado of LADOS) hubo = cortarCue(transportes[lado]) || hubo; if (hubo) setVersion((v) => v + 1); };
+    // La DDJ tambien olvida el suyo (olvidarCues): si no, sin su soltar, el toque siguiente se ignoraria.
+    const soltarTodos = () => { let hubo = false; midiRef.current?.olvidarCues(); for (const lado of LADOS) hubo = cortarCue(transportes[lado]) || hubo; if (hubo) setVersion((v) => v + 1); };
     const alOcultar = () => { if (document.visibilityState === 'hidden') soltarTodos(); };
     window.addEventListener('blur', soltarTodos);
     document.addEventListener('visibilitychange', alOcultar);
@@ -342,7 +343,7 @@ function ConsolaDj({ diag, proveedor }) {
   const deck = (lado) => (
     <Deck lado={lado} deck={motor?.decks[lado] ?? null} estado={motor?.decks[lado].estado() ?? null}
       ui={ui[lado]} vistas={vistasRef.current} onCargar={cargar} onCancelar={cancelarAviso}
-      cueActivo={!!cue?.activo[lado]} Insignia={Insignia} color={colores[lado]}
+      cueActivo={!!cue?.activo[lado]} Insignia={Insignia} color={colores[lado]} diag={diag}
       colores={colores} onElegirColor={elegirColorDeck} menuAbierto={menuColor === lado} onMenuColor={setMenuColor}
       transporte={transportesRef.current[lado]} onPlay={tocarPlay} onGirar={girarPlato} refrescar={refrescar} />
   );
@@ -354,6 +355,7 @@ function ConsolaDj({ diag, proveedor }) {
         <MezclaDj motor={motor} refrescar={refrescar} enSilencio={enSilencio} midi={midi} onConectarMidi={conectarMidi}
           conexion={midiRef.current} registro={perillasRef.current} cue={cue} botones={{ A: textosA.boton, B: textosB.boton }} onCue={alternarCue} />
         {deck('B')}
+        <LectorNotas textos={{ A: textosA, B: textosB }} />
         {(textosA.texto || textosB.texto) && (
           <div className="dj-canal-notas">
             <NotaCanal lado="A" textos={textosA} otro={textosB} />
@@ -422,9 +424,10 @@ function CueTransporte({ lado, c, cargado, refrescar }) {
         if (e.key === 'Enter') soltar('enter', false);
       }}
       onBlur={() => { if (c?.gesto === 'puntero' || c?.gesto === 'enter') soltar(c.gesto, false); }}   // un CUE de la DDJ no se suelta por el foco
-      onClick={() => {
+      onClick={(e) => {
         if (!c) return;
-        if (c.tragarClick) { c.tragarClick = false; return; }
+        // detail 0 = teclado o lector de pantalla: no viene detras de un gesto del raton (cuyo click pudo no llegar tras un blur).
+        if (c.tragarClick) { c.tragarClick = false; if (e.detail !== 0) return; }
         if (c.gesto) return;
         c.t.apretarCue(); c.t.soltarCue(); refrescar();
       }}>
@@ -557,7 +560,7 @@ function SelectorColor({ lado, colores, refLetra, punteroEnLetra, onElegir, onCe
   );
 }
 
-function Deck({ lado, deck, estado, ui, vistas, onCargar, onCancelar, cueActivo, Insignia, transporte, onPlay, onGirar, refrescar, color,
+function Deck({ lado, deck, estado, ui, vistas, onCargar, onCancelar, cueActivo, Insignia, transporte, onPlay, onGirar, refrescar, color, diag,
   colores, onElegirColor, menuAbierto, onMenuColor }) {
   const cargado = !!estado?.cargado;
   // 3a-3c-3: la letra abre y cierra el menu de colores de este deck. punteroEnLetra: un pointerdown en la letra con el
@@ -610,7 +613,10 @@ function Deck({ lado, deck, estado, ui, vistas, onCargar, onCancelar, cueActivo,
   // data-cue se queda en el deck: dice si el lado está en los audífonos.
 
   return (
-    <section className={`dj-deck dj-deck--${lado.toLowerCase()}`} data-lado={lado} data-estado={dataEstado} data-cue={cueActivo ? '1' : '0'} aria-label={`Deck ${lado}`}>
+    <section className={`dj-deck dj-deck--${lado.toLowerCase()}`} data-lado={lado} data-estado={dataEstado} data-cue={cueActivo ? '1' : '0'} aria-label={`Deck ${lado}`}
+      data-bytes={registro?.bytes} data-ms-bajada={registro?.msBajada} data-ms-decodificacion={registro?.msDecodificacion}
+      data-duracion={registro?.duracion} data-sample-rate={registro?.sampleRate} data-canales={registro?.canales}
+      data-memoria={registro?.memoriaBytes}>
       <div className="dj-deck-cabeza">
         {/* 3a-3c-3 (D32): la letra es el boton del menu de colores, con el mismo aspecto cerrado. Es un DISCLOSURE: boton
             con aria-expanded y, solo abierto (cerrado el panel no existe en el DOM), aria-controls al id del grupo. Sin
@@ -663,11 +669,9 @@ function Deck({ lado, deck, estado, ui, vistas, onCargar, onCancelar, cueActivo,
         <span className="dj-deck-estado">{textoEstado}</span>
       </div>
 
-      {registro && (
-        <p className="dj-deck-registro" title={`Bajada ${registro.msBajada} ms · decodificación ${registro.msDecodificacion} ms · ${khz(registro.sampleRate)} · ${registro.canales === 1 ? '1 canal' : `${registro.canales} canales`} · ${mbTexto(registro.memoriaBytes)} en memoria`}
-          data-bytes={registro.bytes} data-ms-bajada={registro.msBajada} data-ms-decodificacion={registro.msDecodificacion}
-          data-duracion={registro.duracion} data-sample-rate={registro.sampleRate} data-canales={registro.canales}
-          data-memoria={registro.memoriaBytes}>
+      {/* La linea tecnica es para diagnosticar: solo con ?diag=1. Los mismos datos van siempre en los data-* del deck. */}
+      {diag && registro && (
+        <p className="dj-deck-registro" title={`Bajada ${registro.msBajada} ms · decodificación ${registro.msDecodificacion} ms · ${khz(registro.sampleRate)} · ${registro.canales === 1 ? '1 canal' : `${registro.canales} canales`} · ${mbTexto(registro.memoriaBytes)} en memoria`}>
           Bajada {registro.msBajada} ms · decodificación {registro.msDecodificacion} ms · {khz(registro.sampleRate)} ·{' '}
           {registro.canales === 1 ? '1 canal' : `${registro.canales} canales`} · {mbTexto(registro.memoriaBytes)} en memoria
         </p>
@@ -750,11 +754,19 @@ function NotaCanal({ lado, textos, otro }) {
   const igual = textos.texto === otro.texto;
   return (
     <p className={`${textos.esNota ? 'dj-deck-cue-nota' : 'dj-deck-cue-motivo'} dj-canal-nota dj-canal-nota-${lado.toLowerCase()}`}
-      id={textos.esNota ? undefined : `dj-deck-cue-motivo-${lado}`} role={textos.esNota ? 'status' : undefined}
+      id={textos.esNota ? undefined : `dj-deck-cue-motivo-${lado}`} aria-hidden={textos.esNota ? 'true' : undefined}
       data-lados={igual ? 'A y B' : lado} hidden={igual && lado === 'B'}>
       {textos.texto}
     </p>
   );
+}
+// Lo que oye un lector de pantalla cuando aparece una nota: una region viva POR LADO, montada siempre (una que nace con su texto
+// puede no anunciarse) y con el lado en el texto. Asi se anuncian las dos aunque en pantalla se vea una sola («A y B»), y
+// por eso la visible va aria-hidden. Los motivos no van aca: los lee el boton con aria-describedby.
+function LectorNotas({ textos }) {
+  return LADOS.map((lado) => (
+    <span key={lado} className="dj-lector" role="status" data-lado={lado}>{textos[lado].esNota ? `Deck ${lado}. ${textos[lado].texto}` : ''}</span>
+  ));
 }
 function CanalDj({ lado, cueActivo, onCue, boton: botonCue, ...tira }) {
   const idMotivo = `dj-deck-cue-motivo-${lado}`;

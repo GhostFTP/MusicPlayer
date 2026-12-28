@@ -183,6 +183,11 @@ export const grupos = {
     archivos: [`${C}dj/`, `${C}djrev/`, `${C}components/DjDiferido.jsx`, `${C}utils/routes.js`, `${C}components/Sidebar.jsx`, `${P}djrev-arnes/`],
     suites: ['dj-unit', 'dj-func', 'dj-matriz', 'dj-render'],
   },
+  // El propio runner: eleccion de puertos y bloqueo (A3).
+  runner: {
+    archivos: [`${P}puertos-runner.mjs`],
+    suites: ['puertos-runner-test'],
+  },
   // Lo que NINGUNA suite ejercita (servidor: usuarios/CLI, locutor, IA, scanner; los scripts smoke/test propios del
   // servidor; estáticos de public/ como íconos y manifest): sólo el humo, y rapida.mjs lo avisa. Están mapeados para
   // que no caigan en «código sin grupo ⇒ completa».

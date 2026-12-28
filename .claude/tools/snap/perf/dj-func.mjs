@@ -701,7 +701,6 @@ if (soloBloque('principal')) try {   // A1: DJ_SOLO, ver el final
   const deck = (lado) => p.evaluate(({ lado }) => {
     const d = document.querySelector(`.dj-deck[data-lado="${lado}"]`);
     if (!d) return null;
-    const reg = d.querySelector('.dj-deck-registro');
     return {
       estado: d.dataset.estado,
       titulo: d.querySelector('.dj-deck-titulo')?.textContent ?? null,
@@ -709,7 +708,7 @@ if (soloBloque('principal')) try {   // A1: DJ_SOLO, ver el final
       pos: Number(d.querySelector('.dj-deck-seek')?.value),
       aviso: d.querySelector('.dj-deck-aviso p')?.textContent ?? null,
       confirmar: !!d.querySelector('.dj-confirmar'),
-      registro: reg ? { ...reg.dataset } : null,
+      registro: d.dataset.bytes === undefined ? null : Object.fromEntries(['bytes', 'msBajada', 'msDecodificacion', 'duracion', 'sampleRate', 'canales', 'memoria'].map((k) => [k, d.dataset[k]])),
     };
   }, { lado });
   const cargarEn = async (lado, pista) => {
@@ -846,6 +845,8 @@ if (soloBloque('principal')) try {   // A1: DJ_SOLO, ver el final
   const opc = await p.evaluate(() => ({ opciones: window.__ac?.opciones[0] ?? null, tasa: window.__ac?.lista[0]?.sampleRate ?? null }));
   ok('m1d_contexto_a_44100', JSON.stringify(opc.opciones) === JSON.stringify({ sampleRate: 44100, latencyHint: 'interactive' }) && opc.tasa === 44100, opc);
   ok('m1b_un_contexto_running', a1.creados === 1 && a1.vivos === 1 && ctxEstado === 'running', { ...a1, ctxEstado });
+  // m1e (DJ-TREN-2): la linea tecnica no esta sin ?diag=1 (los datos van en los data-* del deck, que es lo que lee m1).
+  ok('m1e_linea_tecnica_solo_con_diag', await p.evaluate(() => !document.querySelector('.dj-deck-registro') && !/decodificaci|en memoria/i.test(document.querySelector('.dj-page').textContent)));
   const pedidoA = streams.slice(s0).find((s) => s.path === `/stream/${n1.id}`);
   ok('m1c_bearer_sin_token_en_url', !!pedidoA && pedidoA.query === '' && /^Bearer \S+/.test(pedidoA.auth ?? ''), { pedido: pedidoA ? { path: pedidoA.path, query: pedidoA.query, bearer: /^Bearer /.test(pedidoA.auth ?? '') } : null });
 
@@ -1778,6 +1779,8 @@ if (soloBloque('principal')) try {   // A1: DJ_SOLO, ver el final
   ok('cd1_diag_expone_djCue', cd1.funciones && JSON.stringify(cd1.claves) === JSON.stringify([...FN_CUE].sort()) && cd1.estado === 'sin-salida' && cd1.diag === null, cd1);
   await cargarEn('A', n1);
   await esperarDeck('A', (d) => d.estado === 'pausa');
+  const cd1b = await p.evaluate(() => [...document.querySelectorAll('.dj-deck')].map((d) => d.querySelector('.dj-deck-registro')?.textContent ?? null));
+  ok('cd1b_con_diag_la_linea_tecnica_se_ve', /^Bajada \d+ ms .*decodificaci.* ms .*MB en memoria$/.test(cd1b[0] ?? '') && cd1b[1] === null, { cd1b });
   // cd2: cargar en A crea UN contexto (el master) y nadie llama a setSinkId.
   const cd2 = await p.evaluate(() => ({ creados: window.__ac.creados, sinks: window.__ac.sinks.length, opciones: window.__ac.opciones[0] }));
   ok('cd2_cargar_un_contexto_sin_setSinkId', cd2.creados === 1 && cd2.sinks === 0 && !(cd2.opciones && 'sinkId' in cd2.opciones), cd2);
@@ -1996,6 +1999,45 @@ if (soloBloque('principal')) try {   // A1: DJ_SOLO, ver el final
   ok('kt8_ventana_sin_foco_suelta_el_cue_de_la_ddj', !!k8a && !!k8b && cerca(k8b.pos, 45) && k8bAp === null && k8c?.estado === 'pausa' && cerca(k8c.pos, 45)
     && !!k8d && !!k8e && cerca(k8e.pos, 45),
   { sonando: !!k8a, corte: k8b && k8b.pos, apretado: k8bAp, tardio: k8c && { pos: k8c.pos, estado: k8c.estado }, otraVez: [!!k8d, k8e && k8e.pos] });
+  // kt10 (DJ-TREN-2): lo mismo, pero el soltar de la DDJ NUNCA llega (se solto con la ventana sin foco): el toque siguiente
+  // suena igual. Y con el raton: el CUE apretado, blur, y el toque siguiente tambien vale.
+  await fijar('A', 55); await sleep(100);
+  await apretarKt('A', 'cue'); await esperarDeck('A', (d) => d.estado === 'sonando', 2000);
+  await p.evaluate(() => window.dispatchEvent(new Event('blur')));
+  const k10a = await esperarDeck('A', (d) => d.estado === 'pausa', 2000);
+  await apretarKt('A', 'cue');
+  const k10b = await esperarDeck('A', (d) => d.estado === 'sonando', 2000);
+  await soltarKt('A', 'cue');
+  const k10c = await esperarDeck('A', (d) => d.estado === 'pausa', 2000) && await leerTras('A');
+  await cueApretar('A'); await esperarDeck('A', (d) => d.estado === 'sonando', 2000);
+  await p.evaluate(() => window.dispatchEvent(new Event('blur')));
+  const k10d = await esperarDeck('A', (d) => d.estado === 'pausa', 2000);
+  await cueSoltar(); await sleep(100);
+  await cueApretar('A');
+  const k10e = await esperarDeck('A', (d) => d.estado === 'sonando', 2000);
+  await cueSoltar();
+  const k10f = await esperarDeck('A', (d) => d.estado === 'pausa', 2000) && await leerTras('A');
+  // Un click de lector de pantalla (sin puntero, detail 0) con el click del raton anterior perdido en el blur: tambien vale (el
+  // deck suena, el CUE lo pausa y vuelve al punto).
+  await cueApretar('A'); await esperarDeck('A', (d) => d.estado === 'sonando', 2000);
+  await p.evaluate(() => window.dispatchEvent(new Event('blur')));
+  await esperarDeck('A', (d) => d.estado === 'pausa', 2000);
+  await p.evaluate((s) => document.querySelector(s).click(), sel('A', '.dj-play')); await esperarDeck('A', (d) => d.estado === 'sonando', 2000);
+  await p.evaluate((s) => document.querySelector(s).click(), cueT('A'));
+  const k10j = await esperarDeck('A', (d) => d.estado === 'pausa', 2000) && await leerTras('A');
+  await cueSoltar(); await sleep(100);
+  // Con el teclado: Enter apretado, blur, soltarlo y otro Enter.
+  await p.locator(cueT('A')).focus();
+  await p.keyboard.down('Enter'); await esperarDeck('A', (d) => d.estado === 'sonando', 2000);
+  await p.evaluate(() => window.dispatchEvent(new Event('blur')));
+  const k10g = await esperarDeck('A', (d) => d.estado === 'pausa', 2000);
+  await p.keyboard.up('Enter'); await p.keyboard.down('Enter');
+  const k10h = await esperarDeck('A', (d) => d.estado === 'sonando', 2000);
+  await p.keyboard.up('Enter');
+  const k10i = await esperarDeck('A', (d) => d.estado === 'pausa', 2000) && await leerTras('A');
+  await p.evaluate(() => document.activeElement?.blur());
+  ok('kt10_tras_perder_el_foco_el_siguiente_toque_vale', !!k10a && !!k10b && !!k10c && cerca(k10c.pos, 55) && !!k10d && !!k10e && !!k10f && cerca(k10f.pos, 55) && !!k10g && !!k10h && !!k10i && cerca(k10i.pos, 55) && !!k10j && cerca(k10j.pos, 55),
+    { ddj: [!!k10a, !!k10b, k10c && k10c.pos], raton: [!!k10d, !!k10e, k10f && k10f.pos], teclado: [!!k10g, !!k10h, k10i && k10i.pos], lector: k10j && k10j.pos });
   // kt7 (DJ-TREN-1): SIN ?diag=1 el PLAY y el CUE de la DDJ mueven su deck; soltar llega como 0x90 con velocidad 0.
   await recargarDj({ permiso: 'granted' }, '/dj');
   const tkt7 = await esperarMidi('conectado');
@@ -2693,6 +2735,10 @@ if (soloBloque('principal')) try {   // A1: DJ_SOLO, ver el final
     const s5 = await fuentesCue();
     await cargarEn('A', n3); await esperarDeck('A', (d) => d.titulo === n3.title && d.estado === 'pausa');
     await p.locator('.dj-buscar').fill('');
+    // ce4b (DJ-TREN-2): A y B en pausa con la MISMA nota: se ve una sola, pero hay una region viva por lado, con su deck en el
+    // texto, y las visibles van aria-hidden (si no, se leerian dos veces).
+    const v4 = await p.evaluate(() => ({ vivas: [...document.querySelectorAll('.dj-decks [role="status"]')].map((e) => [e.dataset.lado, e.textContent, e.checkVisibility()]), notas: [...document.querySelectorAll('.dj-canal-nota')].map((e) => [e.getAttribute('aria-hidden'), e.getBoundingClientRect().height > 0]) }));
+    ok('ce4b_el_lector_anuncia_las_notas_de_a_y_b', JSON.stringify(v4) === JSON.stringify({ vivas: [['A', `Deck A. ${TXT_E.pausa}`, true], ['B', `Deck B. ${TXT_E.pausa}`, true]], notas: [['true', true], ['true', false]] }), v4);
     const b5 = await botones(), a5 = await ajustes(), s5b = await fuentesCue();
     await p.locator(sel('A', '.dj-play')).click(); await esperarDeck('A', (d) => d.estado === 'sonando', 2000); await sleep(150);
     const s5c = await fuentesCue();

@@ -249,6 +249,9 @@ export function crearConexionMidi({ motor, diag = false, alCambiar = () => {}, a
       despachar(c.lado, 'cue-soltar');
     }
   }
+  // La consola solto el CUE por su cuenta (ventana sin foco): el soltar de la DDJ puede no llegar nunca. Se olvida lo apretado,
+  // sin despachar nada, y el proximo apretar vale; si el soltar llega tarde, no hace nada.
+  function olvidarCues() { cueApretado.A = false; cueApretado.B = false; }
   // Suelta el CUE y el plato de cada lado que quedaron apretados (desconexión, cambio de puerto, cierre). Idempotente.
   function soltarCues() {
     for (const lado of ['A', 'B']) {
@@ -356,6 +359,7 @@ export function crearConexionMidi({ motor, diag = false, alCambiar = () => {}, a
     conectar,
     autoConectar,
     cerrar,
+    olvidarCues,
     estado: () => ({ estado, nombre }),
     sinSincronizar: (lado, funcion) => estado === 'conectado' && perillasActivas.has(`${lado}:${funcion}`) && !sincronizadas.has(`${lado}:${funcion}`),
   };

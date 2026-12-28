@@ -3284,6 +3284,11 @@ const motorFalso = (log = []) => ({
   {
     const a = await armar();
     a.ddj.enviar([0x90, 12, 127]); a.ddj.enviar([0x90, 12, 127]); a.ddj.enviar([0x90, 12, 127]); a.ddj.enviar([0x90, 12, 0]); a.ddj.enviar([0x90, 12, 0]);
+    // DJ-TREN-2: la ventana sin foco suelta el CUE en la consola; sin olvidarCues(), el apretar siguiente se perdia porque el
+    // soltar de la DDJ no llego. Olvidar no despacha nada, y un soltar tardio tampoco.
+    const b = await armar();
+    b.ddj.enviar([0x90, 12, 127]); b.cx.olvidarCues(); b.ddj.enviar([0x90, 12, 127]); b.cx.olvidarCues(); b.ddj.enviar([0x90, 12, 0]);
+    ok('midi_nota_tras_olvidar_el_siguiente_apretar_vale', JSON.stringify(b.ev) === JSON.stringify(['A:cue-apretar', 'A:cue-apretar']), { ev: b.ev });
     ok('midi_nota_cue_solo_en_la_transicion', JSON.stringify(a.ev) === JSON.stringify(['A:cue-apretar', 'A:cue-soltar']), { ev: a.ev });
   }
   {

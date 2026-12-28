@@ -32,6 +32,7 @@
    en su PROPIA caja (.dj-lista-scroll, el scroller de useWindowedRows): los decks quedan siempre a la
    vista. Las filas tienen alto fijo (lo mide useWindowedRows, no se escribe en JS). */
 .dj-decks {
+  position: relative;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   grid-template-areas: "a b" "m m" "n n";
@@ -224,6 +225,8 @@ input.dj-deck-seek[type="range"], input.dj-control-rango[type="range"] { flex: n
    de abajo de las columnas, con el lado adelante («A y B» si los dos dicen lo mismo: el de B queda con [hidden]). */
 .dj-canal { display: flex; flex-direction: column; align-items: center; gap: 8px; min-width: 0; }
 .dj-canal-nota[hidden] { display: none; }
+/* LectorNotas: solo para lectores de pantalla. */
+.dj-lector { position: absolute; left: 0; right: 0; bottom: 0; opacity: 0; pointer-events: none; }
 .dj-canal-nota::before { content: attr(data-lados) ": "; font-weight: 600; }
 .dj-mezcla-controles > .dj-control { align-self: start; }
 .dj-mezcla-controles > .dj-vol-a { grid-area: va; }
