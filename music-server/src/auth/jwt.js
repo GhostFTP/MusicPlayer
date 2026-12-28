@@ -24,6 +24,23 @@ export function verifyToken(token) {
   return jwt.verify(token, SECRET);
 }
 
+// UN PASE: permiso firmado para UNA cosa y por pocos minutos (hoy, bajar el APK: api/app-android.js). No
+// es una sesión: no lleva `id`, así que authMiddleware y /stream lo rechazan. Y al revés, una sesión no
+// lleva `uso`, así que tampoco sirve de pase.
+export function firmarPase({ uso, cuenta }, dura) {
+  return jwt.sign({ uso, cuenta }, SECRET, { expiresIn: dura });
+}
+
+/** Lo que dice el pase, o null si no vale para ese uso, venció o no es nuestro. */
+export function leerPase(pase, uso) {
+  try {
+    const p = verifyToken(pase);
+    return p?.uso === uso ? p : null;
+  } catch {
+    return null;
+  }
+}
+
 // ¿LA CUENTA DEL TOKEN TODAVÍA EXISTE? Desde 1.19.0, sí se pregunta en cada petición.
 //
 // Hasta ahí un token bien firmado y sin vencer bastaba, y un usuario BORRADO por un admin
