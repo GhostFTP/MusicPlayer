@@ -88,7 +88,7 @@ try {
   const m = fs.readFileSync(msgArchivo);
   if (![...m].every((x) => x < 128)) fallo('mensaje no ASCII');
   if (m.includes(13)) fallo('mensaje con CR');
-  if (!/Co-Authored-By: Claude Opus 5\.5 <noreply@anthropic\.com>\n?$/.test(m.toString())) fallo('mensaje sin la linea de atribucion al final');
+  if (!/Co-Authored-By: Claude Opus \d+\.\d+ <noreply@anthropic\.com>\n?$/.test(m.toString())) fallo('mensaje sin la linea de atribucion al final');
   ok('mensaje revisado');
 } catch (e) {
   fallo('excepcion: ' + (e?.message ?? e));
