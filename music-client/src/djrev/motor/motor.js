@@ -1,18 +1,21 @@
 // MODO DJ · motor de audio (Web Audio). Sin React. Independiente del reproductor normal: no toca el
 // <audio> de PlayerContext ni MediaSession.
 //
-// GRAFO (sub-paso c, la mezcla; con ratón y, desde el sub-paso d, con el DDJ-400 por midi.js):
-//   deck A: fuente ─ volA ─ xfA ─┐
-//                                ├─ bus ─ lp ─ hp ─ master ─ destination
-//   deck B: fuente ─ volB ─ xfB ─┘
-//   · volA/volB (GainNode): volumen del deck, ganancia = v² (gananciaVolumen de mezcla.js).
+// GRAFO (sub-paso c, la mezcla; con ratón y, desde el sub-paso d, con el DDJ-400 por midi.js; DJ-V2 1a T2: la tira
+// de canal por deck):
+//   deck A: fuente ─ [canal A] ─ volA ─ xfA ─┐
+//                                            ├─ bus ─ master ─ destination
+//   deck B: fuente ─ [canal B] ─ volB ─ xfB ─┘
+//   · [canal] (cadena.js, armarCanal): trim ─ aislador de 3 bandas (LR4 250/2500) ─ filtro CFX ('lowpass' y
+//     'highpass' fijos; al centro, lowpass en Nyquist y highpass en reposo a 2 Hz). Curvas de canal.js; tasa del contexto.
+//   · volA/volB (GainNode): volumen del deck, ganancia = v² (gananciaVolumen de mezcla.js). Va DESPUÉS del canal.
 //   · xfA/xfB (GainNode): crossfader de igual potencia (potenciaIgual: cos / sin).
-//   · bus (GainNode, 1): suma los dos decks. lp y hp (BiquadFilterNode 'lowpass' y 'highpass', en
-//     serie, SIEMPRE conectados): el filtro, sobre la mezcla, en el mismo punto que el prototipo. El
-//     control sólo mueve sus frecuencias (filtroFrecuencias); el .type se pone al crearlos y nunca más.
+//   · bus (GainNode, 1): suma los dos decks. El filtro de V1 sobre la mezcla ya no existe, y desde 1a T6 tampoco su
+//     perilla única (fijarFiltro): el CFX se mueve canal por canal, con fijarFiltroCanal.
+//   · MEDIDORES (DJ-TREN-3, medidor.js): una rama lateral a la salida de cada [canal] y otra del master. No suenan.
 //   · master (GainNode, 1). SIN limitador ni compresor: dos pistas fuertes sumadas pueden pasar de 0 dBFS.
 //
-// LOS VALORES DE MEZCLA (fijarVolumen, fijarCrossfader, fijarFiltro) viven en el motor, no en el
+// LOS VALORES DE MEZCLA (fijarVolumen, fijarCrossfader, la tira de canal) viven en el motor, no en el
 // contexto: antes del primer «Cargar» sólo se guardan, y se usan como valor inicial al crear los nodos.
 // Con el contexto vivo, todo cambio va con setTargetAtTime(valor, currentTime, TAU): una rampa
 // exponencial corta en vez de un salto (un salto de ganancia o de frecuencia se oye como clic o
@@ -33,14 +36,28 @@
 // sonando crean uno nuevo; pausar es pararlo y recordar dónde iba.
 // posicion() = context.currentTime − (momento en que «empezó» la posición 0), recortada a [0, duración].
 // Es la posición en el GRAFO; lo que se OYE va atrasado en context.outputLatency (no se descuenta).
+// EMPUJAR (DJ-TREN-1, el plato y el jog): empujar(v) cambia playbackRate un instante y vuelve solo a 1 (empuje.js). Mientras
+// dura, la posición es la integral de esa rampa; al terminar, `cero` queda corrido y vuelve a valer la cuenta de siempre.
+// Girar no recrea la fuente, y el cue a audífonos recibe la misma rampa en su reloj. RELEVO: un empujón deja a la fuente
+// leyendo ENTRE dos muestras y desde ahí el navegador interpola (medido en Chromium: hasta −4,4 dB a 16 kHz, −1,7 a 10 kHz).
+// Por eso, ESPERA_RELEVO_MS después del último giro, otra fuente toma su lugar en una muestra entera, en el mismo instante en
+// que la vieja se para; y la del cue se vuelve a alinear.
+// BUCLE (DJ-TREN-3, bucle.js): la fuente repite sola (loop, loopStart y loopEnd) y la posición sigue contándose lineal; se envuelve
+// al leerla. Esos tres valores se ponen SÓLO en una fuente que todavía no arrancó: sonando, entrar, salir o acortarlo es un RELEVO
+// (30 ms después, en una muestra entera), porque el navegador, si se le cambian en vivo, vuelve a la entrada sin guardar el resto.
 //
 // CUE A AUDÍFONOS (sub-paso e2). Un SEGUNDO AudioContext, sólo para los audífonos; el master no cambia
 // (sigue en la salida predeterminada y NUNCA se le llama setSinkId):
-//   deck A: fuenteCueA ─ cueA (Gain 0|1) ─┐
-//                                          ├─ cueVol (Gain v², volumenCue) ─ destination (audífonos)
-//   deck B: fuenteCueB ─ cueB (Gain 0|1) ─┘
-//   · PRE-fader: el cue no pasa por vol, xf ni el filtro, y no se conecta a ningún nodo del master.
+//   deck A: fuenteCueA ─ [canal A del cue] ─ cueA (Gain 0|1) ─┐
+//                                                              ├─ cueVol (Gain v², volumenCue) ─ destination (audífonos)
+//   deck B: fuenteCueB ─ [canal B del cue] ─ cueB (Gain 0|1) ─┘
+//   · PRE-fader: el cue no pasa por vol, xf ni bus, y no se conecta a ningún nodo del master.
 //     fuenteCue.buffer es el MISMO AudioBuffer del deck (decodificado una vez, con el master).
+//   · [canal del cue] (DJ-V2 1a T3): la MISMA cadena del master (armarCanal: trim, aislador, CFX), armada en el
+//     contexto de cue con SU tasa (cue.ctx.sampleRate, que puede no ser la del master). Un solo estado (mezcla.canal):
+//     los setters de la tira llevan con rampa el canal del master y el del cue (también con el cue apagado, si sus
+//     nodos existen); el canal del cue nace con los valores del estado al crear los nodos. El retardo de fase del
+//     aislador es el mismo en los dos caminos: planCue, K y el desfase no se compensan.
 //   · PEREZOSO: se crea al activar el primer cue (fijarCue, dentro de un clic) con sinkId { type: 'none' }
 //     (no abre ningún dispositivo), después setSinkId(id) y se espera 'running' (tope ESPERA_CUE_MS).
 //     Desde e3a también al ELEGIR la salida con fijarSalidaCue(id, nombre, { abrir: true }) (el «Usar» de
@@ -50,8 +67,8 @@
 //     Recién entonces se crean los nodos. Si setSinkId falla, el contexto queda en 'none' (mudo) y se
 //     cierra: nunca suena por la salida predeterminada, que es la del master. (Un contexto creado SIN
 //     sinkId que falla setSinkId se queda en la predeterminada: medido en Chromium, ver cue.js.)
-//   · SINCRONÍA: cada fuente de cue se crea con planCue (cue.js) en play, seek, «Al inicio», al activar
-//     el cue, al cambiar el desfase o la salida y cuando el contexto de cue vuelve a 'running'. NUNCA en
+//   · SINCRONÍA: cada fuente de cue se crea con planCue (cue.js) en play y seek (también los del CUE de
+//     transporte), al encender los audífonos de un lado, al cambiar el desfase o la salida y cuando el contexto de cue vuelve a 'running'. NUNCA en
 //     continuo (recrear la fuente se oye). Deck en pausa o terminado → sin fuente de cue.
 //   · FALLOS (setSinkId que rechaza, no llega a 'running', 'error', sinkchange que no se pidió, 'closed'
 //     inesperado): el cue se apaga, su contexto se cierra, estado 'error' con un aviso (textoAviso) y el
@@ -70,7 +87,12 @@
 //     etapa (sin setSinkId, sin contexto nuevo, sin resincronizar); antes de un setSinkId a otra salida la
 //     etapa '3-4' se desmonta y el destination vuelve a 2 canales 'speakers'.
 
-import { potenciaIgual, gananciaVolumen, filtroFrecuencias } from './mezcla.js';
+import { potenciaIgual, gananciaVolumen } from './mezcla.js';
+import { armarCanal, objetivosCanal, Q_CFX, BANDAS, CANAL_INICIAL } from './cadena.js';
+import { tasaTempo, RANGOS_TEMPO, TEMPO_INICIAL } from './tempo.js';
+import { bloquesRestantes, enEmpuje, finEmpuje, programarEmpuje, GUARDA_EMPUJE } from './empuje.js';
+import { armarMedidor } from './medidor.js';
+import { BUCLE_MIN_S, adentro, darVuelta, enMuestra, envolver, envolverMuestra, gira } from './bucle.js';
 import { VOLUMEN_CUE_INICIAL, volumenCue, recortarDesfase, offsetRelojes, planCue, textoAviso, validarCanales } from './cue.js';
 
 // TASA DEL CONTEXTO DEL MODO DJ: 44 100 Hz, no la nativa de la salida. decodeAudioData remuestrea a la
@@ -87,16 +109,19 @@ export const TASA_DJ = 44100;
 // Constante de tiempo de las rampas de mezcla (s): en 5·TAU = 50 ms el parámetro recorre el 99,3 % del
 // salto. Es la del prototipo (sección 5, «sin zipper»).
 export const TAU = 0.01;
-// Q de los dos biquad, la del prototipo. En 'lowpass'/'highpass' la Q de BiquadFilterNode es una
-// resonancia en dB en el corte, no la Q clásica: 0,707 dB es un pico chico, no un Butterworth.
-export const Q_FILTRO = 0.707;
-// Valores de mezcla de un motor nuevo: volumen al máximo, crossfader al centro, filtro plano.
-export const MEZCLA_INICIAL = Object.freeze({ volumen: Object.freeze({ A: 1, B: 1 }), crossfader: 0.5, filtro: 0 });
+// Q de los dos biquad del filtro, la del prototipo (desde 1a T2, los del CFX de cada canal: Q_CFX de cadena.js). En
+// 'lowpass'/'highpass' la Q de BiquadFilterNode es una resonancia en dB en el corte, no la Q clásica.
+export const Q_FILTRO = Q_CFX;
+// Valores de mezcla de un motor nuevo: volumen al máximo, crossfader al centro y cada canal al centro.
+export const MEZCLA_INICIAL = Object.freeze({ volumen: Object.freeze({ A: 1, B: 1 }), crossfader: 0.5, canal: Object.freeze({ A: CANAL_INICIAL, B: CANAL_INICIAL }) });
 // Cue: cada fuente de cue arranca GUARDA_CUE s después de programarla (así el instante no queda en el
 // pasado del reloj del cue), y el contexto de cue tiene ESPERA_CUE_MS para volver a 'running' después
 // de setSinkId (en Chromium pasa ~5 ms por 'suspended'); si no vuelve, es un error.
 export const GUARDA_CUE = 0.025;
 export const ESPERA_CUE_MS = 2000;
+// El relevo tras un empujón: espera más de lo que dura uno entero (finEmpuje: 0,25 s) y se programa GUARDA_RELEVO s adelante.
+export const ESPERA_RELEVO_MS = 400;
+const GUARDA_RELEVO = 0.03;
 
 let duenoActual = null;   // el motor que tiene un AudioContext abierto ahora (a lo sumo uno)
 
@@ -104,46 +129,129 @@ const recortar = (x, min, max) => (x < min ? min : x > max ? max : x);
 const finito = (v) => typeof v === 'number' && Number.isFinite(v);
 
 // `alFuente(evento)`: el cue se entera cuando el deck arranca una fuente ('arranco': play, seek sonando)
-// y cuando la suelta o termina ('solto': pausa, seek, cargar, descargar, fin). No cambia nada del master.
+// y cuando la suelta o termina ('solto': pausa, seek, cargar, descargar, fin), o con un empujón o un cambio de tempo
+// ('empuje', con { v, base, bloques } de programarEmpuje) y su relevo ('relevo'). No cambia nada del master.
 function crearDeck(avisar, alFuente = () => {}) {
-  const avisarCue = (evento) => { try { alFuente(evento); } catch { /* el cue nunca frena al master */ } };
+  const avisarCue = (evento, dato) => { try { alFuente(evento, dato); } catch { /* el cue nunca frena al master */ } };
   let ctx = null;
-  let entrada = null;   // el GainNode de volumen del deck: cada fuente nueva se conecta acá
+  let entrada = null;   // la entrada del canal del deck (el trim, 1a T2): cada fuente nueva se conecta acá
   let buffer = null;
   let meta = null;
   let fuente = null;
   let sonando = false;
   let parado = 0;    // posición mientras NO suena (s)
-  let cero = 0;      // context.currentTime que corresponde a la posición 0 mientras suena
+  let cero = 0;      // context.currentTime que corresponde a la posición 0 mientras suena (a la velocidad `tasa`)
+  let tasa = 1;      // la velocidad del deck: 1 + el tempo (DJ-TREN-2). Es del deck, no de la pista: cargar otra la conserva
+  let emp = null;    // el empujón o el cambio de tempo en curso ({ t0, dur, p0, r0, v, base } de empuje.js) o null
+  let inicio = 0;    // el instante en que arranca la fuente (0 = ya)
+  let vieja = null;  // la fuente relevada, hasta que se para
+  let relevo = 0;    // el temporizador del relevo
+  let bucle = null;  // { a, b, activo } de bucle.js o null. Es de la pista: cargar otra o descargar lo borra
+
+  // La posición sin recortar en el instante t, mientras suena. Un empujón que ya terminó se pasa a `cero` y se olvida.
+  function posicionEn(t) {
+    if (!emp) return (t - cero) * tasa;
+    const { pos } = enEmpuje(emp, t, TAU);
+    if (t >= finEmpuje(emp, TAU)) { cero = t - pos / tasa; emp = null; }
+    return pos;
+  }
 
   function soltarFuente() {
+    clearTimeout(relevo);
+    if (vieja) { const v = vieja; vieja = null; v.onended = null; try { v.stop(); } catch { /* ya parada */ } v.disconnect(); }
     if (!fuente) return;
     const f = fuente;
     fuente = null;
+    emp = null;
     f.onended = null;
     try { f.stop(); } catch { /* ya parada */ }
     f.disconnect();
     avisarCue('solto');
   }
 
-  function arrancar(desde) {
+  function nuevaFuente(b = bucle) {
     const f = ctx.createBufferSource();
     f.buffer = buffer;
+    if (gira(b)) { f.loop = true; f.loopStart = b.a; f.loopEnd = b.b; }
+    if (tasa !== 1) f.playbackRate.value = tasa;   // el valor INICIAL de un nodo que todavía no suena; después, sólo rampas
     f.connect(entrada);
     // Llega al final: queda parado AL FINAL (play de nuevo arranca desde 0, ver play()).
     f.onended = () => {
       if (fuente !== f) return;
       fuente = null;
+      emp = null;
       sonando = false;
       parado = buffer ? buffer.duration : 0;
       avisarCue('solto');
       avisar();
     };
+    return f;
+  }
+
+  // En una muestra ENTERA: con el arranque entre dos, el navegador interpola toda la pista y pierde agudos (como el relevo).
+  function arrancar(pedido) {
+    const desde = Math.round(pedido * ctx.sampleRate) / ctx.sampleRate;
+    const f = nuevaFuente();
     f.start(0, desde);
     fuente = f;
-    cero = ctx.currentTime - desde;
+    inicio = 0;
+    cero = ctx.currentTime - desde / tasa;
     sonando = true;
     avisarCue('arranco');
+  }
+
+  // Ver RELEVO en la cabecera. Cerca del final no vale la pena: la fuente termina sola. `nuevo` = el bucle que rige desde ahí: si es
+  // el mismo, la cuenta lineal sigue; si cambia, sigue desde donde está sonando. true si se hizo.
+  function relevar(nuevo = bucle) {
+    clearTimeout(relevo);
+    if (!fuente || !sonando || !ctx || ctx.state !== 'running') return false;
+    const fs = ctx.sampleRate;
+    const t = Math.ceil((ctx.currentTime + GUARDA_RELEVO) * fs) / fs;
+    const lineal = enMuestra(posicionEn(t), fs), base = nuevo === bucle ? lineal : envolverMuestra(lineal, bucle, fs);
+    const desde = envolverMuestra(base, nuevo, fs);
+    if (desde >= buffer.duration - 0.05 && !gira(nuevo)) return false;
+    const v = fuente, f = nuevaFuente(nuevo);
+    try {
+      f.start(t, desde);
+      v.onended = () => { if (vieja === v) vieja = null; v.disconnect(); };
+      v.stop(t);
+    } catch { return false; }   // contexto cerrándose
+    vieja = v;
+    fuente = f;
+    inicio = t;
+    bucle = nuevo;
+    cero = t - base / tasa;
+    emp = null;
+    avisarCue('relevo');
+    return true;
+  }
+
+  // Cambia el bucle. Sonando, con un relevo; si no se puede (contexto suspendido, o al filo del final), con otra fuente ya mismo.
+  function ponerBucle(nuevo) {
+    if (sonando && !relevar(nuevo)) {
+      const p = deck.posicion();
+      bucle = nuevo;
+      deck.seek(envolver(p, nuevo));
+      return true;
+    }
+    bucle = nuevo;
+    if (!sonando && gira(nuevo)) parado = envolverMuestra(parado, nuevo, buffer.sampleRate);
+    avisar();
+    return true;
+  }
+
+  // Lleva la velocidad a la base con una rampa, pasando antes por `v` durante `bloques` (el empujón; 0 = directo, el tempo). La
+  // tasa de antes se lee acá, con la base vieja. Después, el relevo. false = contexto cerrándose.
+  function cambiarVelocidad(v, base, bloques) {
+    let r;
+    try { r = programarEmpuje(fuente.playbackRate, Math.max(ctx.currentTime + GUARDA_EMPUJE, inicio), v, TAU, ctx.sampleRate, base, bloques); } catch { return false; }
+    const antes = emp ? enEmpuje(emp, r.t0, TAU) : { pos: (r.t0 - cero) * tasa, tasa };
+    emp = { ...r, p0: antes.pos, r0: antes.tasa, v, base };
+    tasa = base;
+    clearTimeout(relevo);
+    relevo = setTimeout(relevar, ESPERA_RELEVO_MS);
+    avisarCue('empuje', { v, base, bloques });
+    return true;
   }
 
   const deck = {
@@ -151,16 +259,23 @@ function crearDeck(avisar, alFuente = () => {}) {
       ctx = c;
       entrada = nodoEntrada;
     },
-    _soltar() { soltarFuente(); sonando = false; buffer = null; meta = null; parado = 0; ctx = null; entrada = null; },
+    _soltar() { soltarFuente(); sonando = false; buffer = null; bucle = null; meta = null; parado = 0; ctx = null; entrada = null; },
     // Para el cue: el buffer (el MISMO que suena en el master), si suena y su `cero` (el currentTime DEL
-    // MASTER que corresponde a la posición 0 mientras suena).
-    _reloj() { return { buffer, sonando, cero }; },
+    // MASTER que corresponde a la posición 0 mientras suena). Con un empujón en curso, el `cero` que queda AL TERMINAR: una
+    // fuente de cue creada en ese momento nace a la velocidad del deck y coincide cuando el empujón acaba. Si se sigue girando
+    // queda corrida unos ms hasta el relevo, que la vuelve a alinear.
+    _reloj() {
+      if (!emp) return { buffer, sonando, cero, tasa, bucle };
+      const fin = finEmpuje(emp, TAU);
+      return { buffer, sonando, cero: fin - enEmpuje(emp, fin, TAU).pos / tasa, tasa, bucle };
+    },
 
     // Reemplaza lo cargado (lo que sonaba se para). `meta`: lo que la página quiera guardar (pista, registro).
     cargarBuffer(b, m = null) {
       soltarFuente();
       sonando = false;
       buffer = b;
+      bucle = null;
       meta = m;
       parado = 0;
       avisar();
@@ -179,10 +294,12 @@ function crearDeck(avisar, alFuente = () => {}) {
       sonando = false;
       avisar();
     },
-    // Mueve la posición; si sonaba sigue sonando desde ahí. Más allá del final = parado al final.
+    // Mueve la posición; si sonaba sigue sonando desde ahí. Más allá del final = parado al final. Fuera del bucle, lo apaga (queda
+    // marcado: alternarBucle vuelve a entrar).
     seek(segundos) {
       if (!buffer) return;
       const t = recortar(Number(segundos) || 0, 0, buffer.duration);
+      if (gira(bucle) && !adentro(enMuestra(t, buffer.sampleRate), bucle)) bucle = { ...bucle, activo: false };
       if (sonando) {
         soltarFuente();
         if (t >= buffer.duration) { sonando = false; parado = buffer.duration; }
@@ -197,13 +314,51 @@ function crearDeck(avisar, alFuente = () => {}) {
     posicion() {
       if (!buffer) return 0;
       if (!sonando || !ctx) return parado;
-      return recortar(ctx.currentTime - cero, 0, buffer.duration);
+      return recortar(envolver(posicionEn(ctx.currentTime), bucle), 0, buffer.duration);
+    },
+    // Lo que usa el jog en pausa: como seek, pero en un bucle da la vuelta en vez de apagarlo.
+    buscar(segundos) { deck.seek(gira(bucle) ? darVuelta(segundos, bucle) : segundos); },
+    // ── Bucle manual (DJ-TREN-3). false = no se podía y no cambió nada.
+    bucle() { return bucle; },
+    // IN: la entrada, acá. Descarta el bucle anterior (si estaba girando, sale).
+    marcarEntrada() {
+      if (!buffer) return false;
+      return ponerBucle({ a: enMuestra(deck.posicion(), buffer.sampleRate), b: null, activo: false });
+    },
+    // OUT: la salida, acá, y a repetir. Con el bucle girando, lo acorta.
+    marcarSalida() {
+      if (!buffer || !bucle) return false;
+      const b = enMuestra(deck.posicion(), buffer.sampleRate);
+      if (b - bucle.a < BUCLE_MIN_S) return false;
+      return ponerBucle({ a: bucle.a, b, activo: true });
+    },
+    // RELOOP: girando, sale y la pista sigue de largo; si no, salta a la entrada y repite. No cambia si suena o no.
+    alternarBucle() {
+      if (!buffer || !bucle || bucle.b === null) return false;
+      if (gira(bucle)) return ponerBucle({ ...bucle, activo: false });
+      bucle = { ...bucle, activo: true };
+      deck.seek(bucle.a);
+      return true;
+    },
+    // Suma `v` a la velocidad del deck, tempo incluido (0,05 = 5 % más rápido; negativo, más lento; a lo sumo ±50 %) durante EMPUJE_S y vuelve sola
+    // a la normal. Llamarlo otra vez antes de que termine lo renueva. Sólo sonando: si no, false y no cambia nada.
+    empujar(v) {
+      if (!fuente || !sonando || !ctx || !finito(v)) return false;
+      return cambiarVelocidad(tasa + recortar(v, -0.5, 0.5), tasa, undefined);
+    },
+    // La velocidad base del deck (tempo.js). Sonando va con rampa; en pausa sólo se guarda y la usa la próxima fuente.
+    _fijarTasa(t) {
+      if (t === tasa) return;
+      // Un empujón a medias sigue, sumado a la velocidad nueva, los bloques que le faltaban.
+      const n = ctx ? bloquesRestantes(emp, ctx.currentTime + GUARDA_EMPUJE, ctx.sampleRate) : 0;
+      if (!fuente || !sonando || !ctx || !cambiarVelocidad(n ? t + emp.v - emp.base : t, t, n)) tasa = t;
     },
     // Libera el buffer (y la memoria decodificada, cuando el GC lo recoja).
     descargar() {
       soltarFuente();
       sonando = false;
       buffer = null;
+      bucle = null;
       meta = null;
       parado = 0;
       avisar();
@@ -220,7 +375,7 @@ function crearDeck(avisar, alFuente = () => {}) {
 // 'running' después de setSinkId (ESPERA_CUE_MS; las pruebas lo bajan).
 export function crearMotor({ sampleRate = TASA_DJ, latencyHint = 'interactive', esperaCueMs = ESPERA_CUE_MS } = {}) {
   let ctx = null;
-  let nodos = null;   // { A: { vol, xf }, B: { vol, xf }, bus, lp, hp, master } mientras hay contexto
+  let nodos = null;   // { A: { canal, vol, xf }, B: { canal, vol, xf }, bus, master } mientras hay contexto
   let cerrado = false;
   const oyentes = new Set();
   const alCierre = new Set();   // lo que hay que soltar al cerrar (alCerrar)
@@ -228,21 +383,39 @@ export function crearMotor({ sampleRate = TASA_DJ, latencyHint = 'interactive', 
   // Estado del cue (ver la cabecera). `gen` crece con cada apertura/setSinkId y con cada cierre o fallo:
   // un resultado de setSinkId que llega con otra generación es viejo y se descarta (gana el último).
   const cue = {
-    ctx: null, nodos: null,              // nodos = { A: Gain, B: Gain, vol: Gain } con el contexto en 'running'
+    ctx: null, nodos: null,              // nodos = { A: Gain, B: Gain, vol: Gain, canal: { A, B } } con el contexto en 'running'
     salida: null, nombre: '', pedido: null,   // pedido = el id del último setSinkId
     estado: 'sin-salida', aviso: null,
     activo: { A: false, B: false },
     volumen: VOLUMEN_CUE_INICIAL, desfaseMs: 0,
     fuentes: { A: null, B: null },
+    cuando: { A: 0, B: 0 },   // el instante en que arranca cada fuente
     gen: 0, quitarOyentes: null, cortarEspera: null,
     ultimaSync: null,   // { K, t (performance.now) } de la última fuente de cue creada; sólo lo lee diagCue
     canales: '1-2',     // los elegidos (e2c)
     etapa: null,        // { canales, nodos } = la salida armada entre cueVol y el destination
   };
   const ahora = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
-  const decks = { A: crearDeck(avisar, (ev) => alFuenteDeck('A', ev)), B: crearDeck(avisar, (ev) => alFuenteDeck('B', ev)) };
+  const decks = { A: crearDeck(avisar, (ev, dato) => alFuenteDeck('A', ev, dato)), B: crearDeck(avisar, (ev, dato) => alFuenteDeck('B', ev, dato)) };
   // Valores OBJETIVO de la mezcla (los del control, no lo que vale el AudioParam en este instante).
-  const mezcla = { volumen: { ...MEZCLA_INICIAL.volumen }, crossfader: MEZCLA_INICIAL.crossfader, filtro: MEZCLA_INICIAL.filtro };
+  const mezcla = { volumen: { ...MEZCLA_INICIAL.volumen }, crossfader: MEZCLA_INICIAL.crossfader,
+    canal: { A: { ...CANAL_INICIAL }, B: { ...CANAL_INICIAL } } };
+  const tempos = { A: { ...TEMPO_INICIAL }, B: { ...TEMPO_INICIAL } };
+  // La tasa con la que se calculan las frecuencias del CFX: la del contexto si existe (la REAL); si todavía no hay, la
+  // pedida, y si se pidió la nativa, TASA_DJ (sólo para mezcla(): al crear el contexto se recalcula desde las posiciones).
+  const tasa = () => ctx?.sampleRate ?? sampleRate ?? TASA_DJ;
+  // Lleva un canal a sus objetivos con rampas: sólo los AudioParam de `claves` (trim, graves, medios, agudos, lp, hp). En
+  // el master si está vivo y, desde 1a T3, en el cue si tiene nodos (encendido o apagado), cada uno con la tasa y el
+  // reloj de SU contexto. Sin ninguno de los dos, nada: el valor ya quedó en mezcla.canal.
+  function rampaCanal(lado, claves) {
+    const llevar = (n, tasaCtx, fn) => {
+      const v = objetivosCanal(mezcla.canal[lado], tasaCtx);
+      const param = { trim: n.trim.gain, graves: n.bandas.graves.gain, medios: n.bandas.medios.gain, agudos: n.bandas.agudos.gain, lp: n.lp.frequency, hp: n.hp.frequency };
+      for (const k of claves) fn(param[k], v[k]);
+    };
+    if (vivo()) llevar(nodos[lado].canal, ctx.sampleRate, rampa);
+    if (cue.nodos && cue.ctx) llevar(cue.nodos.canal[lado], cue.ctx.sampleRate, rampaCue);
+  }
 
   // Con el contexto vivo, una rampa hacia `v`; sin contexto (o cerrado), nada: el valor ya quedó
   // guardado en `mezcla` y se aplica al crear los nodos. Nunca lanza.
@@ -282,12 +455,14 @@ export function crearMotor({ sampleRate = TASA_DJ, latencyHint = 'interactive', 
     // Los dos relojes en la MISMA tarea.
     const k = offsetRelojes({ salidaMaster: salida(ctx), salidaCue: salida(cc), tiempoMaster: ctx.currentTime, tiempoCue: cc.currentTime });
     if (!k) return;
-    const plan = planCue({ cero: r.cero, K: k.K, desfaseMs: cue.desfaseMs, cuandoCue: cc.currentTime + GUARDA_CUE, duracion: r.buffer.duration });
+    const plan = planCue({ cero: r.cero, K: k.K, desfaseMs: cue.desfaseMs, cuandoCue: cc.currentTime + GUARDA_CUE, duracion: r.buffer.duration, tasa: r.tasa, bucle: r.bucle });
     if (!plan.crear) return;
     try {
       const f = cc.createBufferSource();
       f.buffer = r.buffer;
-      f.connect(cue.nodos[lado]);
+      if (gira(r.bucle)) { f.loop = true; f.loopStart = r.bucle.a; f.loopEnd = r.bucle.b; }
+      if (r.tasa !== 1) f.playbackRate.value = r.tasa;   // valor inicial, como en el master
+      f.connect(cue.nodos.canal[lado].entrada);
       f.onended = () => {
         if (cue.fuentes[lado] !== f) return;
         cue.fuentes[lado] = null;
@@ -295,13 +470,30 @@ export function crearMotor({ sampleRate = TASA_DJ, latencyHint = 'interactive', 
       };
       f.start(plan.cuando, plan.offset);
       cue.fuentes[lado] = f;
+      cue.cuando[lado] = plan.cuando;
       cue.ultimaSync = { K: k.K, t: ahora() };   // sólo para diagCue
     } catch { /* contexto cerrándose */ }
   }
   const sincronizarCues = () => { for (const lado of ['A', 'B']) sincronizarCue(lado); };
-  function alFuenteDeck(lado, evento) {
+  // El relevo del master (ver RELEVO en la cabecera) también en el cue: la fuente nueva, alineada, arranca cuando la vieja se
+  // para, sin el hueco de GUARDA_CUE.
+  function relevarCue(lado) {
+    const vieja = cue.fuentes[lado];
+    if (!vieja || !cue.activo[lado]) return;
+    cue.fuentes[lado] = null;
+    vieja.onended = () => { try { vieja.disconnect(); } catch { /* ya desconectada */ } };
+    sincronizarCue(lado);
+    try { vieja.stop(cue.fuentes[lado] ? cue.cuando[lado] : 0); } catch { /* ya parada */ }
+  }
+  function alFuenteDeck(lado, evento, dato) {
     if (cerrado) return;
     if (evento === 'arranco') sincronizarCue(lado);
+    else if (evento === 'empuje') {   // la MISMA rampa en el reloj del cue: al terminar, los dos avanzaron lo mismo
+      // Con desfase, el cue toca lo que el master tocó hace `desfase`: su rampa también va `desfase` después. Con uno negativo no se
+      // puede adelantar: queda corrido desfase · cambio de velocidad hasta el relevo.
+      const f = cue.fuentes[lado], d = Math.max(0, cue.desfaseMs / 1000);
+      if (f && cue.ctx) programarEmpuje(f.playbackRate, Math.max(cue.ctx.currentTime + GUARDA_EMPUJE + d, cue.cuando[lado]), dato.v, TAU, cue.ctx.sampleRate, dato.base, dato.bloques);
+    } else if (evento === 'relevo') relevarCue(lado);
     else pararFuenteCue(lado);
   }
   function ponerEstadoCue(estado, aviso = null) {
@@ -462,7 +654,11 @@ export function crearMotor({ sampleRate = TASA_DJ, latencyHint = 'interactive', 
       const A = ganancia(0), B = ganancia(0);
       A.connect(vol);
       B.connect(vol);
-      cue.nodos = { A, B, vol };
+      // 1a T3: la tira de canal de cada deck, con los valores del estado y la tasa de ESTE contexto, antes de cueA/cueB.
+      const canal = { A: armarCanal(c, mezcla.canal.A), B: armarCanal(c, mezcla.canal.B) };
+      canal.A.salida.connect(A);
+      canal.B.salida.connect(B);
+      cue.nodos = { A, B, vol, canal };
     }
     if (!cue.etapa || cue.etapa.canales !== cue.canales) {
       desmontarSalidaCue(c);
@@ -489,30 +685,38 @@ export function crearMotor({ sampleRate = TASA_DJ, latencyHint = 'interactive', 
       ctx = new AudioContext(sampleRate ? { sampleRate, latencyHint } : { latencyHint });
       // Los valores guardados son los INICIALES de cada nodo: es la única vez que se escribe .value.
       const xf = potenciaIgual(mezcla.crossfader);
-      const fr = filtroFrecuencias(mezcla.filtro);
       const ganancia = (v) => { const g = ctx.createGain(); g.gain.value = v; return g; };
-      const biquad = (tipo, hz) => { const f = ctx.createBiquadFilter(); f.type = tipo; f.frequency.value = hz; f.Q.value = Q_FILTRO; return f; };
       const bus = ganancia(1);
-      const lp = biquad('lowpass', fr.lp);
-      const hp = biquad('highpass', fr.hp);
       const master = ganancia(1);
-      bus.connect(lp);
-      lp.connect(hp);
-      hp.connect(master);
+      bus.connect(master);
       master.connect(ctx.destination);
-      nodos = { bus, lp, hp, master };
+      nodos = { bus, master, medir: { master: armarMedidor(ctx, master) }, mudo: false };
       for (const lado of ['A', 'B']) {
+        const canal = armarCanal(ctx, mezcla.canal[lado]);
         const vol = ganancia(gananciaVolumen(mezcla.volumen[lado]));
         const cruce = ganancia(lado === 'A' ? xf.a : xf.b);
+        canal.salida.connect(vol);
         vol.connect(cruce);
         cruce.connect(bus);
-        nodos[lado] = { vol, xf: cruce };
-        decks[lado]._conectar(ctx, nodos[lado].vol);
+        nodos[lado] = { canal, vol, xf: cruce };
+        nodos.medir[lado] = armarMedidor(ctx, canal.salida);
+        decks[lado]._conectar(ctx, canal.entrada);
       }
       duenoActual = motor;
       return ctx;
     },
     contexto() { return ctx; },
+    // DJ-TREN-3: el pico lineal de cada lado [izquierdo, derecho] del canal A, del B (despues de EQ y filtro, antes del volumen) y
+    // del master. Se llama en cada cuadro: los arreglos son siempre los mismos. null = sin contexto, suspendido, o nada suena y
+    // ya se midio el silencio.
+    niveles() {
+      if (!vivo() || ctx.state !== 'running') return null;
+      const suena = decks.A.estado().sonando || decks.B.estado().sonando;
+      if (!suena && nodos.mudo) return null;
+      const n = { A: nodos.medir.A(), B: nodos.medir.B(), master: nodos.medir.master() };
+      nodos.mudo = [n.A, n.B, n.master].every((p) => p[0] < 1e-4 && p[1] < 1e-4);
+      return n;
+    },
     suscribir(fn) { oyentes.add(fn); return () => { oyentes.delete(fn); }; },
     // Lo que se pidió al crear el motor (el sampleRate REAL es el del contexto): lo lee la medición MIDI.
     opciones: Object.freeze({ sampleRate: sampleRate || null, latencyHint }),
@@ -545,35 +749,67 @@ export function crearMotor({ sampleRate = TASA_DJ, latencyHint = 'interactive', 
       avisar();
       return true;
     },
-    // f de −1 (paso bajo al máximo) a 1 (paso alto al máximo); 0 = plano. Sólo frecuencias, nunca .type.
-    fijarFiltro(f) {
-      if (!finito(f)) return false;
-      mezcla.filtro = recortar(f, -1, 1);
-      if (vivo()) {
-        const fr = filtroFrecuencias(mezcla.filtro);
-        rampa(nodos.lp.frequency, fr.lp);
-        rampa(nodos.hp.frequency, fr.hp);
-      }
+    // ── Tira de canal (1a T2). lado 'A' | 'B'; v de 0 a 1 (centro 0,5 = plano), recortado. Un lado o una banda que no
+    // existen, o un v que no es un número finito, se DESCARTAN (false, sin cambiar nada). Las curvas, en canal.js.
+    fijarTrim(lado, v) {
+      if (!(lado in decks) || !finito(v)) return false;
+      mezcla.canal[lado].trim = recortar(v, 0, 1);
+      rampaCanal(lado, ['trim']);
       avisar();
       return true;
     },
-    // Los valores objetivo (copia): los del control y lo que se le pide a cada AudioParam.
+    // banda 'graves' | 'medios' | 'agudos': kill (0 exacto) a la izquierda, +6 dB a la derecha.
+    fijarEq(lado, banda, v) {
+      if (!(lado in decks) || !BANDAS.includes(banda) || !finito(v)) return false;
+      mezcla.canal[lado][banda] = recortar(v, 0, 1);
+      rampaCanal(lado, [banda]);
+      avisar();
+      return true;
+    },
+    // El CFX de UN canal: el único setter del filtro desde 1a T6 (la UI y el MIDI lo llaman por canal). Sólo frecuencias, nunca .type.
+    fijarFiltroCanal(lado, v) {
+      if (!(lado in decks) || !finito(v)) return false;
+      mezcla.canal[lado].cfx = recortar(v, 0, 1);
+      rampaCanal(lado, ['lp', 'hp']);
+      avisar();
+      return true;
+    },
+    // ── Tempo (DJ-TREN-2, tempo.js): el fader de 0 a 1 (0,5 = 0 %, 1 = lo más rápido) y su rango en %. No finito o un rango que no
+    // existe → false, sin cambiar nada.
+    fijarTempo(lado, v) {
+      if (!(lado in decks) || !finito(v)) return false;
+      tempos[lado].pos = recortar(v, 0, 1);
+      decks[lado]._fijarTasa(tasaTempo(tempos[lado].pos, tempos[lado].rango));
+      avisar();
+      return true;
+    },
+    fijarRangoTempo(lado, rango) {
+      if (!(lado in decks) || !RANGOS_TEMPO.includes(rango)) return false;
+      tempos[lado].rango = rango;
+      return motor.fijarTempo(lado, tempos[lado].pos);
+    },
+    tempo(lado) { return { ...tempos[lado], tasa: tasaTempo(tempos[lado].pos, tempos[lado].rango) }; },
+    // Los valores objetivo (copia): los del control y lo que se le pide a cada AudioParam. `tasa` es la de las
+    // frecuencias (la del contexto si existe).
     mezcla() {
       const g = potenciaIgual(mezcla.crossfader);
-      const fr = filtroFrecuencias(mezcla.filtro);
+      const t = tasa();
+      const obj = { A: objetivosCanal(mezcla.canal.A, t), B: objetivosCanal(mezcla.canal.B, t) };
+      const gan = (o) => ({ trim: o.trim, graves: o.graves, medios: o.medios, agudos: o.agudos });
       return {
         volumen: { ...mezcla.volumen },
         crossfader: mezcla.crossfader,
-        filtro: mezcla.filtro,
-        ganancias: { volA: gananciaVolumen(mezcla.volumen.A), volB: gananciaVolumen(mezcla.volumen.B), xfA: g.a, xfB: g.b },
-        frecuencias: { lp: fr.lp, hp: fr.hp },
+        canal: { A: { ...mezcla.canal.A }, B: { ...mezcla.canal.B } },
+        tasa: t,
+        ganancias: { volA: gananciaVolumen(mezcla.volumen.A), volB: gananciaVolumen(mezcla.volumen.B), xfA: g.a, xfB: g.b, A: gan(obj.A), B: gan(obj.B) },
+        frecuencias: { A: { lp: obj.A.lp, hp: obj.A.hp }, B: { lp: obj.B.lp, hp: obj.B.hp } },
       };
     },
 
     // ── Cue a audífonos (sub-paso e2; ver la cabecera). Nada de esto lanza ni toca el master.
     // La salida de audífonos: un deviceId (string no vacío) y su nombre (para los avisos); null = sin
     // audífonos (cierra el contexto de cue y apaga los cues). Con el contexto de cue abierto, cambia la
-    // salida con setSinkId y resincroniza; sin contexto sólo la guarda (se abre al activar un cue).
+    // salida con setSinkId y resincroniza; sin contexto sólo la guarda (se abre al encender los audífonos de un lado).
     // → Promise<{ ok, error? }> que NUNCA rechaza: error = el name del error, 'valor-invalido',
     // 'cerrado', 'reemplazada' (otra llamada más nueva ganó) o 'sin-canales-3-4'.
     // `opciones` (e2c): undefined, null o { canales: '1-2' | '3-4', abrir: boolean } (validarCanales; sin

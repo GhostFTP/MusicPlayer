@@ -1,7 +1,9 @@
 // dj-unit.mjs — unitaria del Modo DJ (sub-paso b), con node y sin navegador, como routes-unit.mjs.
-// Prueba lo PURO del motor: music-client/src/dj/motor/mezcla.js (crossfader de igual potencia y filtro
-// bipolar) y music-client/src/dj/motor/carga.js (antesDeBajar, clasificarRespuesta y cargarPista con
-// un fetch y un decodeAudioData falsos: que nunca lance, que use Bearer y no ?token=, y el registro) y
+// Prueba lo PURO del motor: music-client/src/djrev/motor/mezcla.js (crossfader de igual potencia y filtro
+// bipolar) y music-client/src/djrev/motor/carga.js (antesDeBajar y cargarPista con el bajar del proveedor de SonoraRev
+// —music-client/src/dj/proveedorSonoraRev.js, 0c2: clasificarRespuesta y el fetch— con un fetch y un decodeAudioData
+// falsos: que nunca lance, que use Bearer y no ?token=, los mismos avisos y el registro), el contrato del proveedor
+// (djrev/proveedor.js: validarProveedor, almacenSeguro, ganchos; PistaDj y la traduccion de claves de SonoraRev) y
 // motor.js con un AudioContext falso: la tasa del contexto (TASA_DJ = 44 100) y la mezcla del sub-paso c
 // (grafo, valores iniciales, rampas con TAU sin escribir .value, crossfader, filtro sin cambiar .type), y
 // midi.js (sub-paso d): interpretar, 14 bits, solo MSB / solo LSB, duplicados, el mapa del DDJ-400, el
@@ -14,17 +16,22 @@ import { join, dirname } from 'node:path';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..');
 const desde = (p) => import(pathToFileURL(join(ROOT, p)).href);
-const { potenciaIgual, filtroBipolar, ZONA_MUERTA, PASO_BAJO, PASO_ALTO, gananciaVolumen, filtroFrecuencias, LP_NEUTRA, HP_NEUTRA } = await desde('music-client/src/dj/motor/mezcla.js');
-const { antesDeBajar, clasificarRespuesta, cargarPista, MAX_SEG, MEMORIA_AVISO_B, TASA_PEOR_CASO } = await desde('music-client/src/dj/motor/carga.js');
-const { crearMotor, TASA_DJ, TAU, Q_FILTRO, GUARDA_CUE } = await desde('music-client/src/dj/motor/motor.js');
-const { interpretar, crearCombinador, crearDeduplicador, valorParaMotor, aplicar, crearColector, crearConexionMidi, MAPA_DDJ400 } = await desde('music-client/src/dj/motor/midi.js');
+const { potenciaIgual, filtroBipolar, ZONA_MUERTA, PASO_BAJO, PASO_ALTO, gananciaVolumen, filtroFrecuencias, LP_NEUTRA, HP_NEUTRA } = await desde('music-client/src/djrev/motor/mezcla.js');
+const { antesDeBajar, cargarPista, MAX_SEG, MEMORIA_AVISO_B, TASA_PEOR_CASO } = await desde('music-client/src/djrev/motor/carga.js');
+const { clasificarRespuesta, crearBajarSonoraRev, aPistaDj, aPistasDj, crearAlmacenSonoraRev, claveReal, crearProveedorSonoraRev, CLAVES_GUARDADAS, PREFIJO_CLAVES, crearAlmacenLocal } = await desde('music-client/src/dj/proveedorSonoraRev.js');
+const { validarProveedor, almacenSeguro, llamarGancho } = await desde('music-client/src/djrev/proveedor.js');
+const { crearMotor, TASA_DJ, TAU, Q_FILTRO, GUARDA_CUE, MEZCLA_INICIAL } = await desde('music-client/src/djrev/motor/motor.js');
+const { interpretar, crearCombinador, crearDeduplicador, valorParaMotor, aplicar, crearColector, crearConexionMidi, MAPA_DDJ400, controlesActivos, PERILLAS_MIDI, SENTIDO_TEMPO } = await desde('music-client/src/djrev/motor/midi.js');
+// DJ-V2 1a T5: el texto accesible con la marca «sin sincronizar» (y textoPerilla, con otro nombre: el bloque de perilla.js
+// de más abajo tiene el suyo).
+const { textoPerilla: textoPerillaT5, textoAccesible, TEXTO_SIN_SYNC } = await desde('music-client/src/djrev/perilla.js');
 const { recortarDesfase, volumenCue, offsetRelojes, planCue, filtrarSalidas, hayNombres, elegirGuardada, textoAviso, validarCanales, DESFASE_MAX_MS, VOLUMEN_CUE_INICIAL,
   nombresVisibles, decidirEleccion, textoListaSalidas, textoEstadoCue,
   textoCuesActivos, estadoBotonCue, textoNotaCue, textoDesfase, crearDiferido, buscarVuelta, pistaMezcladora,
   CLAVE_CUE, TOPE_SALIDAS, crearAlmacen, leerCueGuardado, serializarCue, cueVacio, recordarActual, olvidarActual, recordarDesfase, migrarId,
   desfaseGuardado, decidirRestauracion, decidirVuelta,
-  MOTIVO_CUE_SIN_SALIDA, MOTIVO_CUE_ERROR, motivoCueAusente, desfaseAlUsar } = await desde('music-client/src/dj/motor/cue.js');
-const { crearListaSalidas } = await desde('music-client/src/dj/motor/salidas.js');
+  MOTIVO_CUE_SIN_SALIDA, MOTIVO_CUE_ERROR, motivoCueAusente, desfaseAlUsar } = await desde('music-client/src/djrev/motor/cue.js');
+const { crearListaSalidas } = await desde('music-client/src/djrev/motor/salidas.js');
 
 const R = {};
 // `ok` va DESPUÉS del detalle: varios detalles son resultados { ok: false, error } y no deben pisar el veredicto.
@@ -81,7 +88,7 @@ console.info = () => {};   // cargarPista registra cada carga con console.info: 
 
 // ── antesDeBajar ──
 {
-  const p = (duration, sample_rate = 44100) => ({ id: 1, duration, sample_rate });
+  const p = (duracionSeg, tasaHz = 44100) => ({ id: 1, duracionSeg, tasaHz });   // PistaDj (0c2)
   const r901 = antesDeBajar(p(901));
   ok('antes_rechaza_901', r901.ok === false && r901.error.tipo === 'larga', r901);
   ok('antes_acepta_899', antesDeBajar(p(899)).ok === true);
@@ -134,9 +141,10 @@ console.info = () => {};   // cargarPista registra cada carga con console.info: 
   ok('resp_200_sin_audio_es_formato', j.ok === false && j.error.tipo === 'formato' && v.ok === false && v.error.tipo === 'formato');
 }
 
-// ── cargarPista con fetch y decodeAudioData falsos ──
+// ── cargarPista con fetch y decodeAudioData falsos (0c2: por el bajar del proveedor de SonoraRev) ──
 {
-  const pista = { id: 42, duration: 120, sample_rate: 44100 };
+  const pista = aPistaDj({ id: 42, duration: 120, sample_rate: 44100 });
+  const conProveedor = (token) => ({ bajar: crearBajarSonoraRev({ obtenerToken: () => token }) });
   const pedidos = [];
   const respuesta = (status, ct, bytes = 1000) => ({
     status,
@@ -153,12 +161,12 @@ console.info = () => {};   // cargarPista registra cada carga con console.info: 
       return { duration: 120, sampleRate: TASA_DJ, numberOfChannels: 2, length: 120 * TASA_DJ };
     },
   };
-  const intentar = async (opts) => { try { return await cargarPista(pista, { contexto, token: 'T0K', ...opts }); } catch (e) { return { lanzo: String(e) }; } };
+  const intentar = async (opts) => { try { return await cargarPista(pista, { contexto, ...conProveedor('T0K'), ...opts }); } catch (e) { return { lanzo: String(e) }; } };
 
   siguiente = respuesta(200, 'audio/flac', 5000);
   const bien = await intentar();
   const p0 = pedidos.at(-1);
-  ok('carga_bearer_sin_token_en_url', p0.url === '/stream/42' && !/token/i.test(p0.url) && p0.init.headers.Authorization === 'Bearer T0K', { url: p0.url });
+  ok('carga_bearer_sin_token_en_url', p0.url === '/stream/42' && !/token/i.test(p0.url) && p0.init?.headers?.Authorization === 'Bearer T0K', { url: p0.url });
   ok('carga_registro_completo', bien.ok === true && bien.registro.bytes === 5000 && bien.registro.duracion === 120 && bien.registro.sampleRate === 44100
     && bien.registro.canales === 2 && bien.registro.memoriaBytes === 120 * 44100 * 2 * 4 && bien.registro.msBajada >= 0 && bien.registro.msDecodificacion >= 0, bien.registro ?? bien);
 
@@ -180,9 +188,9 @@ console.info = () => {};   // cargarPista registra cada carga con console.info: 
   ok('carga_cancelada_sin_lanzar', rAb.ok === false && rAb.error?.tipo === 'cancelada', rAb);
 
   const antes = pedidos.length;
-  const larga = await cargarPista({ id: 7, duration: 901 }, { contexto, token: 'T0K' });
+  const larga = await cargarPista(aPistaDj({ id: 7, duration: 901 }), { contexto, ...conProveedor('T0K') });
   ok('carga_larga_no_llama_a_fetch', larga.ok === false && larga.error.tipo === 'larga' && pedidos.length === antes, { pedidos: pedidos.length - antes });
-  const sinToken = await cargarPista(pista, { contexto, token: null });
+  const sinToken = await cargarPista(pista, { contexto, ...conProveedor(null) });
   ok('carga_sin_token_no_pide', sinToken.ok === false && sinToken.error.tipo === 'sesion' && pedidos.length === antes);
 
   // Lectura por TROZOS (res.body.getReader). Los trozos son VISTAS con desplazamiento dentro de un
@@ -205,7 +213,7 @@ console.info = () => {};   // cargarPista registra cada carga con console.info: 
     captura.recibido = null;
     const prog = [];
     siguiente = enTrozos(cl);
-    const r = await cargarPista(pista, { contexto: ctxCaptura, token: 'T0K', onProgreso: (x) => prog.push(x) });
+    const r = await cargarPista(pista, { contexto: ctxCaptura, ...conProveedor('T0K'), onProgreso: (x) => prog.push(x) });
     return { r, prog, rec: captura.recibido };
   };
   const igual = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
@@ -225,7 +233,7 @@ console.info = () => {};   // cargarPista registra cada carga con console.info: 
     siguiente = enTrozos(15);
     const lector0 = siguiente.body.getReader;
     siguiente.body.getReader = () => { const l = lector0(); return { read: async () => { eventos.push('read'); return l.read(); } }; };
-    return cargarPista(pista, { contexto: ctxCaptura, token: 'T0K' });
+    return cargarPista(pista, { contexto: ctxCaptura, ...conProveedor('T0K') });
   };
   let rEv;
   try { rEv = await leerConEventos(); } finally { globalThis.Uint8Array = U8; }
@@ -302,6 +310,8 @@ console.info = () => {};   // cargarPista registra cada carga con console.info: 
       this.nodos = []; this.destination = new Nodo(this, 'destination'); creados.push(this);
     }
     createGain() { const n = new Nodo(this, 'gain'); n.gain = param(1); return n; }
+    createChannelSplitter() { return new Nodo(this, 'splitter'); }
+    createAnalyser() { const n = new Nodo(this, 'analyser'); n.nivel = 0; n.lecturas = 0; n.getFloatTimeDomainData = (b) => { n.lecturas++; b.fill(0); b[7] = -n.nivel; }; return n; }
     createBiquadFilter() {
       const n = new Nodo(this, 'biquad'); let tipo = 'lowpass'; n.tiposEscritos = 0;
       Object.defineProperty(n, 'type', { get: () => tipo, set: (v) => { tipo = v; n.tiposEscritos++; } });
@@ -314,17 +324,40 @@ console.info = () => {};   // cargarPista registra cada carga con console.info: 
   const AC0 = globalThis.AudioContext;
   globalThis.AudioContext = ACFalso;
   const cerca = (a, b, tol = 1e-9) => Math.abs(a - b) <= tol;
-  // El grafo por TOPOLOGÍA (no por orden de creación): el vol de A es al que se conecta la fuente de A.
+  // El grafo por TOPOLOGÍA (no por orden de creación). 1a T2: bus ← xf ← vol ← cfxHP ← cfxLP ← suma ← 3 bandas ← … ← trim;
+  // el canal de A es el que tiene como trim el nodo al que se conecta la fuente de A.
+  const { gananciaTrim, gananciaBanda, frecuenciasCfx, Q_LR4 } = await desde('music-client/src/djrev/motor/canal.js');
   const grafo = (c) => {
-    const entra = (n) => c.nodos.filter((x) => x.salidas.includes(n));
-    const master = entra(c.destination)[0], hp = master && entra(master)[0], lp = hp && entra(hp)[0], bus = lp && entra(lp)[0];
-    const fuentes = c.nodos.filter((n) => n.clase === 'fuente');
-    const volA = fuentes.find((f) => f.deck === 'A')?.salidas[0] ?? null;
-    const xfs = bus ? entra(bus) : [];
-    const volB = xfs.map((x) => entra(x)[0]).find((v) => v && v !== volA) ?? null;
-    const cadena = (n) => { const out = []; for (let x = n, i = 0; x && i < 12; x = x.salidas[0], i++) out.push(x.clase === 'biquad' ? 'biquad:' + x.type : x.clase); return out.join(' → '); };
-    return { master, hp, lp, bus, volA, volB, xfA: volA?.salidas[0], xfB: volB?.salidas[0], cadenaA: volA && cadena(volA), cadenaB: volB && cadena(volB) };
+    const entra = (n) => c.nodos.filter((x) => x.salidas.includes(n) && x.clase !== 'fuente');
+    const master = entra(c.destination)[0] ?? null, bus = master && (entra(master)[0] ?? null);
+    const canal = (xf) => {
+      // Cada eslabón se valida por CLASE y TIPO: con otra topología queda null y los casos fallan por nombre (no lanzan).
+      const es = (n, clase, tipo) => (n && n.clase === clase && (!tipo || n.type === tipo) ? n : null);
+      const vol = es(entra(xf)[0], 'gain'), hp = vol && es(entra(vol)[0], 'biquad', 'highpass'), lp = hp && es(entra(hp)[0], 'biquad', 'lowpass'), suma = lp && es(entra(lp)[0], 'gain');
+      const bandas = suma ? entra(suma) : [];
+      let trim = bandas[0] ?? null;
+      for (let i = 0; trim && entra(trim).length && i < 12; i++) trim = entra(trim)[0];
+      const porEntrada = (tipo, hz) => bandas.find((b) => entra(b)[0]?.type === tipo && entra(b)[0]?.frequency.value === hz) ?? null;
+      return { xf, vol, hp, lp, suma, trim, graves: porEntrada('allpass', 2500), medios: porEntrada('lowpass', 2500), agudos: porEntrada('highpass', 2500) };
+    };
+    const canales = bus ? entra(bus).map(canal) : [];
+    const trimA = c.nodos.find((n) => n.clase === 'fuente' && n.deck === 'A')?.salidas[0] ?? null;
+    const A = canales.find((k) => k.trim === trimA) ?? null, B = canales.find((k) => k !== A) ?? null;
+    return { master, bus, canales, A, B, volA: A?.vol, volB: B?.vol, xfA: A?.xf, xfB: B?.xf };
   };
+  // La firma de un canal: cada rama del trim hasta la suma, y de la suma hasta el bus.
+  const desc = (n) => (!n ? '∅' : n.clase === 'biquad' ? `${n.type}@${n.frequency.value}/${Number(n.Q.value.toFixed(4))}` : n.clase);
+  const tramo = (n, hasta) => { const out = []; for (let x = n, i = 0; x && x !== hasta && i < 8; x = x.salidas[0], i++) out.push(desc(x)); return out.join(' → '); };
+  const firma = (k) => {
+    if (!k?.trim || !k.suma) return null;
+    const [bajo, alto] = k.trim.salidas;
+    const alto2 = alto?.salidas[0];
+    return [`trim(${k.trim.salidas.length})`, tramo(bajo, k.suma), `${tramo(alto, null).split(' → ').slice(0, 2).join(' → ')} (${alto2?.salidas.length})`,
+      tramo(alto2?.salidas[0], k.suma), tramo(alto2?.salidas[1], k.suma), tramo(k.suma, null)].join(' | ');
+  };
+  const FIRMA = 'trim(2) | lowpass@250/-3.0103 → lowpass@250/-3.0103 → allpass@2500/0.7071 → gain | highpass@250/-3.0103 → highpass@250/-3.0103 (2)'
+    + ' | lowpass@2500/-3.0103 → lowpass@2500/-3.0103 → gain | highpass@2500/-3.0103 → highpass@2500/-3.0103 → gain'
+    + ' | gain → lowpass@22050/0.707 → highpass@2/0.707 → gain → gain → gain → gain → destination';
   const tocarA = (m, c) => { m.decks.A.cargarBuffer({ duration: 10 }); m.decks.A.play(); const f = c.nodos.filter((n) => n.clase === 'fuente').at(-1); if (f) f.deck = 'A'; };
   try {
     // Tasa del contexto (sub-paso b).
@@ -333,48 +366,88 @@ console.info = () => {};   // cargarPista registra cada carga con console.info: 
     const c0 = m0.asegurarContexto();
     ok('motor_por_defecto_44100_interactive', sinGesto === 0 && creados.length === 1 && c0.sampleRate === 44100
       && JSON.stringify(c0.opciones) === JSON.stringify({ sampleRate: 44100, latencyHint: 'interactive' }), { opciones: c0.opciones, sinGesto });
-    m0.cerrar();
+    // DJ-TREN-3, bloque 1: los medidores. Cada uno cuelga de la salida de SU canal (lo que entra al volumen) o del master, un oido
+    // por lado con el mono copiado a los dos, y de ahi nada sigue: el destination solo recibe al master.
+    {
+      const g = grafo(c0), deQuien = (n) => c0.nodos.filter((x) => x.salidas.includes(n));
+      const oidos = c0.nodos.filter((n) => n.clase === 'analyser');
+      const ramas = c0.nodos.filter((n) => n.clase === 'splitter').map((s) => { const e = deQuien(s)[0]; return { s, e, origen: deQuien(e)[0], suma: `${e?.channelCount} ${e?.channelCountMode} ${e?.channelInterpretation}` }; });
+      const de = (n) => ramas.find((r) => r.origen === n);
+      const salCanal = (vol) => deQuien(vol)[0];
+      ok('medidores_ramas_laterales_en_su_punto', oidos.length === 6 && oidos.every((n) => n.salidas.length === 0 && n.fftSize === 2048) && ramas.length === 3 && ramas.every((r) => r.suma === '2 explicit speakers' && r.s.salidas.length === 2)
+        && g.canales.length === 2 && g.canales.every((k) => k.hp && de(k.hp) && k.hp.salidas[0] === k.vol && salCanal(k.vol) === k.hp) && !!de(g.master) && deQuien(c0.destination).length === 1 && deQuien(c0.destination)[0] === g.master,
+      { oidos: oidos.length, ramas: ramas.map((r) => r.suma) });
+      // Se leen por separado; con todo en silencio y nada sonando se dejan de leer; al sonar vuelven.
+      const leer = () => { const n = m0.niveles(); return n && JSON.stringify([n.A, n.B, n.master].map((x) => x.map((v) => Math.round(v * 100) / 100))); };
+      const poner = (nodo, a, b) => { const [x, y] = de(nodo).s.salidas; x.nivel = a; y.nivel = b; };
+      const [k1, k2] = g.canales;
+      poner(k1.hp, 0.5, 0.25); poner(g.master, 1, 0.75);
+      const l1 = leer(); poner(k1.hp, 0, 0); poner(k2.hp, 0, 0); poner(g.master, 0, 0);
+      const l2 = leer(), antes = oidos[0].lecturas, l3 = leer(), sinLeer = oidos[0].lecturas === antes;
+      m0.decks.B.cargarBuffer({ duration: 10 }); m0.decks.B.play(); const l4 = leer(); m0.decks.B.descargar(); c0.state = 'suspended'; const l5 = leer(); c0.state = 'running';
+      ok('medidores_por_canal_y_por_lado_y_se_duermen', ['[[0.5,0.25],[0,0],[1,0.75]]', '[[0,0],[0.5,0.25],[1,0.75]]'].includes(l1) && l2 === '[[0,0],[0,0],[0,0]]' && l3 === null && sinLeer && l4 === l2 && l5 === null, { l1, l2, l3, sinLeer, l4, l5 });
+    }
     const m48 = crearMotor({ sampleRate: 48000 });
     const c48 = m48.asegurarContexto();
-    m48.cerrar();
     const mNat = crearMotor({ sampleRate: null });
     const cNat = mNat.asegurarContexto();
-    mNat.cerrar();
     ok('motor_sampleRate_se_puede_cambiar', c48.opciones.sampleRate === 48000 && c48.opciones.latencyHint === 'interactive'
       && JSON.stringify(cNat.opciones) === JSON.stringify({ latencyHint: 'interactive' }) && cNat.sampleRate === 96000, { c48: c48.opciones, nativo: cNat.opciones });
+    // 1a T2: el CFX de cada canal nace en su centro con la tasa DEL CONTEXTO (44 100, 48 000 y la nativa falsa, 96 000):
+    // lowpass en Nyquist (bypass) y highpass en reposo a 2 Hz, y vuelve a ese objetivo EXACTO (===) al regresar al centro.
+    const bypass = [[m0, c0], [m48, c48], [mNat, cNat]].map(([mm, cc]) => {
+      const g = grafo(cc);
+      const nq = cc.sampleRate / 2;
+      const ini = g.canales.map((k) => [k.lp?.frequency.value, k.hp?.frequency.value]);
+      mm.fijarFiltroCanal('A', 0.1); mm.fijarFiltroCanal('B', 0.9); mm.fijarFiltroCanal('A', 0.5); mm.fijarFiltroCanal('A', 0.515); mm.fijarFiltroCanal('B', 0.515);
+      const vuelta = g.canales.map((k) => [k.lp?.frequency.objetivo(), k.hp?.frequency.objetivo()]);
+      return { tasa: cc.sampleRate, n: g.canales.length, ok: g.canales.length === 2 && [...ini, ...vuelta].every(([lp, hp]) => lp === nq && hp === 2), ini, vuelta };
+    });
+    ok('motor_cfx_centro_exacto_con_la_tasa_del_contexto', bypass.every((b) => b.ok), { bypass });
+    m0.cerrar(); m48.cerrar(); mNat.cerrar();
 
     ok('tau_es_0_01', TAU === 0.01 && Q_FILTRO === 0.707, { TAU, Q_FILTRO });
 
     // Antes del contexto: los setters sólo guardan.
     const m = crearMotor();
     const antes = creados.length;
-    const r0 = [m.fijarVolumen('A', 0.8), m.fijarVolumen('B', 0.3), m.fijarCrossfader(0.25), m.fijarFiltro(-0.5)];
+    const r0 = [m.fijarVolumen('A', 0.8), m.fijarVolumen('B', 0.3), m.fijarCrossfader(0.25), m.fijarFiltroCanal('A', 0.25), m.fijarFiltroCanal('B', 0.25), m.fijarTrim('A', 0), m.fijarEq('B', 'graves', 0)];
     const mz0 = m.mezcla();
     ok('motor_mezcla_sin_contexto_solo_guarda', r0.every(Boolean) && creados.length === antes && m.contexto() === null
-      && mz0.volumen.A === 0.8 && mz0.volumen.B === 0.3 && mz0.crossfader === 0.25 && mz0.filtro === -0.5 && cerca(mz0.ganancias.volA, 0.64), mz0);
+      && mz0.volumen.A === 0.8 && mz0.volumen.B === 0.3 && mz0.crossfader === 0.25 && !('filtro' in mz0) && cerca(mz0.ganancias.volA, 0.64)
+      && mz0.tasa === 44100 && mz0.canal.A.cfx === 0.25 && mz0.canal.B.cfx === 0.25 && mz0.canal.A.trim === 0 && mz0.canal.B.graves === 0
+      && mz0.frecuencias.A.lp === frecuenciasCfx(0.25, 44100).lp && mz0.frecuencias.B.hp === 2 && mz0.ganancias.B.graves === 0, mz0);
+    // 1a T6: la perilla única de V1 (fijarFiltro) y su valor (mezcla.filtro) ya no existen; el CFX se mueve canal por canal.
+    ok('motor_sin_perilla_unica_de_v1', typeof m.fijarFiltro === 'undefined' && !('filtro' in mz0) && !('filtro' in MEZCLA_INICIAL) && Object.isFrozen(MEZCLA_INICIAL),
+      { fijarFiltro: typeof m.fijarFiltro, mezcla: Object.keys(mz0), inicial: Object.keys(MEZCLA_INICIAL) });
 
     // Al crear el contexto, esos valores son los INICIALES de cada nodo.
     const c = m.asegurarContexto();
     tocarA(m, c);
     const g = grafo(c);
-    const pi = potenciaIgual(0.25), fr = filtroFrecuencias(-0.5);
+    const pi = potenciaIgual(0.25), fr = frecuenciasCfx(0.25, 44100);
     ok('motor_valores_guardados_son_iniciales_al_crear', !!g.volA && !!g.volB && cerca(g.volA.gain.value, 0.64) && cerca(g.volB.gain.value, 0.09)
-      && cerca(g.xfA.gain.value, pi.a) && cerca(g.xfB.gain.value, pi.b) && cerca(g.lp.frequency.value, fr.lp) && g.hp.frequency.value === 20
-      && g.lp.type === 'lowpass' && g.hp.type === 'highpass' && g.lp.Q.value === 0.707 && g.hp.Q.value === 0.707 && g.bus.gain.value === 1 && g.master.gain.value === 1,
-    { volA: g.volA?.gain.value, volB: g.volB?.gain.value, lp: g.lp?.frequency.value });
-    const esperada = 'gain → gain → gain → biquad:lowpass → biquad:highpass → gain → destination';
-    ok('motor_grafo_vol_xf_bus_lp_hp_master', g.cadenaA === esperada && g.cadenaB === esperada && g.xfA !== g.xfB
-      && c.nodos.filter((n) => n.clase === 'biquad').length === 2, { A: g.cadenaA, B: g.cadenaB });
+      && cerca(g.xfA.gain.value, pi.a) && cerca(g.xfB.gain.value, pi.b) && [g.A, g.B].every((k) => k?.lp?.frequency.value === fr.lp && k?.hp?.frequency.value === 2)
+      && g.A?.trim?.gain.value === gananciaTrim(0) && g.B?.trim?.gain.value === 1 && g.B?.graves?.gain.value === 0 && g.A?.graves?.gain.value === 1
+      && g.bus?.gain.value === 1 && g.master?.gain.value === 1,
+    { volA: g.volA?.gain.value, volB: g.volB?.gain.value, lpA: g.A?.lp.frequency.value, trimA: g.A?.trim.gain.value });
+    // 1a T2: la tira de canal por deck (cadena.js) va entre la fuente y el vol; el filtro de V1 ya no está sobre el bus.
+    const firmas = [firma(g.A), firma(g.B)].map((f) => f?.replace(`lowpass@${fr.lp}/`, 'lowpass@22050/'));
+    ok('motor_grafo_canal_por_deck_vol_xf_bus_master', firmas[0] === FIRMA && firmas[1] === FIRMA && !!g.A?.trim && g.A !== g.B && g.A.trim !== g.B?.trim
+      && c.nodos.filter((n) => n.clase === 'biquad').length === 22 && g.canales.length === 2 && c.nodos.filter((n) => n.clase === 'fuente').at(-1)?.salidas[0] === g.A?.trim,
+    { A: firmas[0], B: firmas[1], biquads: c.nodos.filter((n) => n.clase === 'biquad').length });
 
     // Con contexto: rampas con TAU y currentTime, ninguna escritura de .value.
-    const params = [g.volA.gain, g.volB.gain, g.xfA.gain, g.xfB.gain, g.lp.frequency, g.hp.frequency, g.lp.Q, g.hp.Q, g.bus.gain, g.master.gain];
+    const delCanal = (k) => [k.trim.gain, k.graves.gain, k.medios.gain, k.agudos.gain, k.suma.gain, k.lp.frequency, k.hp.frequency, k.lp.Q, k.hp.Q];
+    const params = [g.volA.gain, g.volB.gain, g.xfA.gain, g.xfB.gain, ...delCanal(g.A), ...delCanal(g.B), g.bus.gain, g.master.gain];
     const escr0 = params.map((p) => p.escrituras);
-    const tipos0 = g.lp.tiposEscritos + g.hp.tiposEscritos;
+    const biq = c.nodos.filter((n) => n.clase === 'biquad');
+    const tipos0 = biq.reduce((s, n) => s + n.tiposEscritos, 0);
     c.currentTime = 3.5;
-    m.fijarVolumen('A', 0.5); m.fijarVolumen('B', 1); m.fijarCrossfader(0.75); m.fijarFiltro(0.6);
+    m.fijarVolumen('A', 0.5); m.fijarVolumen('B', 1); m.fijarCrossfader(0.75); m.fijarFiltroCanal('A', 0.8); m.fijarFiltroCanal('B', 0.8);
     const ult = (p) => p.rampas.at(-1);
-    const pi75 = potenciaIgual(0.75), fr6 = filtroFrecuencias(0.6);
-    const rampasOk = [[g.volA.gain, 0.25], [g.volB.gain, 1], [g.xfA.gain, pi75.a], [g.xfB.gain, pi75.b], [g.lp.frequency, 20000], [g.hp.frequency, fr6.hp]]
+    const pi75 = potenciaIgual(0.75), fr6 = frecuenciasCfx(0.8, 44100);
+    const rampasOk = [[g.volA.gain, 0.25], [g.volB.gain, 1], [g.xfA.gain, pi75.a], [g.xfB.gain, pi75.b], [g.A.lp.frequency, 22050], [g.A.hp.frequency, fr6.hp], [g.B.lp.frequency, 22050], [g.B.hp.frequency, fr6.hp]]
       .every(([p, v]) => ult(p) && cerca(ult(p).v, v) && ult(p).t === 3.5 && ult(p).tau === TAU);
     ok('motor_setters_rampa_con_tau_sin_escribir_value', rampasOk && params.every((p, i) => p.escrituras === escr0[i]), { rampasOk, escrituras: params.map((p, i) => p.escrituras - escr0[i]) });
 
@@ -382,40 +455,68 @@ console.info = () => {};   // cargarPista registra cada carga con console.info: 
     const xs = [0, 0.25, 0.5, 0.75, 1].map((x) => { m.fijarCrossfader(x); const a = g.xfA.gain.objetivo(), b = g.xfB.gain.objetivo(); return { x, a, b, p: a * a + b * b }; });
     ok('motor_crossfader_potencia_igual', xs.every((r) => cerca(r.p, 1, 1e-12) && cerca(r.a, potenciaIgual(r.x).a) && cerca(r.b, potenciaIgual(r.x).b)) && xs[0].b === 0 && xs[4].a === 0, { xs });
 
-    // Filtro: sólo frecuencias; el .type no se toca después de crear.
-    const fs = [-1, -0.5, 0, 0.5, 1].map((f) => { m.fijarFiltro(f); return { f, lp: g.lp.frequency.objetivo(), hp: g.hp.frequency.objetivo() }; });
-    ok('motor_filtro_mueve_frecuencias_sin_cambiar_tipo', g.lp.tiposEscritos + g.hp.tiposEscritos === tipos0 && g.lp.type === 'lowpass' && g.hp.type === 'highpass'
-      && fs.every((r) => cerca(r.lp, filtroFrecuencias(r.f).lp) && cerca(r.hp, filtroFrecuencias(r.f).hp)) && fs[0].lp === 60 && fs[4].hp === 12000,
-    { fs, tipos: g.lp.tiposEscritos + g.hp.tiposEscritos - tipos0 });
+    // El CFX de cada canal (1a T6: el único setter del filtro) en 5 posiciones por canal: sólo frecuencias, nunca .type.
+    const fs = [0, 0.25, 0.5, 0.75, 1].map((v) => { m.fijarFiltroCanal('A', v); m.fijarFiltroCanal('B', v); return { v, A: [g.A.lp.frequency.objetivo(), g.A.hp.frequency.objetivo()], B: [g.B.lp.frequency.objetivo(), g.B.hp.frequency.objetivo()] }; });
+    const esp = (v) => { const e = frecuenciasCfx(v, 44100); return [e.lp, e.hp]; };
+    ok('motor_cfx_canal_solo_frecuencias_sin_cambiar_tipo', biq.reduce((s, n) => s + n.tiposEscritos, 0) === tipos0
+      && fs.every((r) => JSON.stringify(r.A) === JSON.stringify(esp(r.v)) && JSON.stringify(r.B) === JSON.stringify(esp(r.v)))
+      && fs[0].A[0] === 60 && fs[4].B[1] === 12000 && fs[2].A[0] === 22050 && fs[2].A[1] === 2 && fs[2].B[0] === 22050 && fs[2].B[1] === 2,
+    { fs, tipos: biq.reduce((s, n) => s + n.tiposEscritos, 0) - tipos0 });
 
-    // Sobreviven a play, seek y cargar otra pista: no se recrean nodos y la fuente nueva va al mismo vol.
-    m.fijarVolumen('A', 0.4); m.fijarVolumen('B', 0.7); m.fijarCrossfader(0.3); m.fijarFiltro(-0.25);
+    // Tira de canal: cada setter lleva SU AudioParam (y sólo ése) con TAU; kill = 0 exacto; el CFX de un canal no toca el otro.
+    const cuenta = () => params.map((p) => p.rampas.length);
+    const n0 = cuenta();
+    c.currentTime = 4.25;
+    const rc = [m.fijarTrim('A', 0), m.fijarEq('B', 'medios', 0), m.fijarEq('A', 'agudos', 1), m.fijarFiltroCanal('B', 0)];
+    const nuevas = cuenta().map((n, i) => n - n0[i]);
+    const tocados = params.map((p, i) => (nuevas[i] ? i : -1)).filter((i) => i >= 0);
+    const idx = (p) => params.indexOf(p);
+    const sinFiltro = !('filtro' in m.mezcla());
+    ok('motor_canal_cada_setter_su_param', rc.every(Boolean)
+      && JSON.stringify(tocados) === JSON.stringify([idx(g.A.trim.gain), idx(g.A.agudos.gain), idx(g.B.medios.gain), idx(g.B.lp.frequency), idx(g.B.hp.frequency)].sort((a, b) => a - b))
+      && ult(g.A.trim.gain).v === gananciaTrim(0) && ult(g.B.medios.gain).v === 0 && ult(g.A.agudos.gain).v === gananciaBanda(1) && ult(g.B.lp.frequency).v === 60 && ult(g.B.hp.frequency).v === 2
+      && [g.A.trim.gain, g.B.medios.gain, g.A.agudos.gain, g.B.lp.frequency].every((p) => ult(p).t === 4.25 && ult(p).tau === TAU)
+      && params.every((p, i) => p.escrituras === escr0[i]) && sinFiltro && m.mezcla().canal.A.cfx === 1,
+    { tocados, rc, sinFiltro });
+    const mzC = m.mezcla();
+    ok('motor_mezcla_expone_canal_y_frecuencias', mzC.tasa === 44100 && mzC.canal.A.trim === 0 && mzC.canal.B.medios === 0 && mzC.canal.B.cfx === 0
+      && mzC.ganancias.A.trim === gananciaTrim(0) && mzC.ganancias.B.medios === 0 && mzC.frecuencias.B.lp === 60 && mzC.frecuencias.B.hp === 2
+      && mzC.frecuencias.A.lp === 22050 && mzC.frecuencias.A.hp === 12000 && Q_LR4 < 0, mzC);
+
+    // Sobreviven a play, seek y cargar otra pista: no se recrean nodos y la fuente nueva va al mismo trim.
+    m.fijarVolumen('A', 0.4); m.fijarVolumen('B', 0.7); m.fijarCrossfader(0.3); m.fijarFiltroCanal('A', 0.375); m.fijarFiltroCanal('B', 0.375); m.fijarEq('A', 'graves', 0.2);
     const antesMz = JSON.stringify(m.mezcla());
     const nodosMezcla = c.nodos.filter((n) => n.clase !== 'fuente').length;
     m.decks.A.pausa(); m.decks.A.play(); m.decks.A.seek(4); m.decks.A.cargarBuffer({ duration: 20 }); m.decks.A.play();
     m.decks.B.cargarBuffer({ duration: 30 });
     const fuenteNueva = c.nodos.filter((n) => n.clase === 'fuente').at(-1);
     ok('motor_valores_sobreviven_play_seek_cargar', JSON.stringify(m.mezcla()) === antesMz && c.nodos.filter((n) => n.clase !== 'fuente').length === nodosMezcla
-      && fuenteNueva.salidas[0] === g.volA && cerca(g.volA.gain.objetivo(), 0.16), { mezcla: m.mezcla() });
+      && fuenteNueva.salidas[0] === g.A.trim && cerca(g.volA.gain.objetivo(), 0.16), { mezcla: m.mezcla() });
 
-    // Valores fuera de rango se recortan; los que no son números se descartan.
-    const rInv = [m.fijarVolumen('A', NaN), m.fijarVolumen('C', 1), m.fijarCrossfader('0.3'), m.fijarFiltro(Infinity), m.fijarVolumen('B', undefined)];
+    // Valores fuera de rango se recortan; los que no son números (o un lado / una banda que no existen) se descartan.
+    const rInv = [m.fijarVolumen('A', NaN), m.fijarVolumen('C', 1), m.fijarCrossfader('0.3'), m.fijarVolumen('B', undefined),
+      m.fijarTrim('C', 1), m.fijarTrim('A', NaN), m.fijarEq('A', 'bajos', 0), m.fijarEq('A', 'graves', '0'), m.fijarEq('Z', 'medios', 0), m.fijarFiltroCanal('B', null), m.fijarFiltroCanal('A', -Infinity)];
     const mInv = JSON.stringify(m.mezcla());
-    m.fijarVolumen('A', 2); m.fijarFiltro(-3); m.fijarCrossfader(-1);
+    m.fijarVolumen('A', 2); m.fijarCrossfader(-1); m.fijarTrim('A', 2); m.fijarEq('B', 'agudos', -1); m.fijarFiltroCanal('B', 5);
     const mRec = m.mezcla();
     ok('motor_valores_invalidos_se_descartan_y_se_recortan', rInv.every((r) => r === false) && mInv === antesMz
-      && mRec.volumen.A === 1 && mRec.filtro === -1 && mRec.crossfader === 0, { rInv, mRec });
+      && mRec.volumen.A === 1 && mRec.crossfader === 0 && mRec.canal.A.trim === 1 && mRec.canal.B.agudos === 0 && mRec.canal.B.cfx === 1, { rInv, mRec });
 
     // Contexto cerrado (por fuera) y motor cerrado: los setters no lanzan y sólo guardan.
     try {
       c.state = 'closed';
-      const n0 = g.volA.gain.rampas.length;
-      m.fijarVolumen('A', 0.2); m.fijarCrossfader(0.6); m.fijarFiltro(0.1);
-      const sinRampa = g.volA.gain.rampas.length === n0;
+      const n0c = g.volA.gain.rampas.length, t0c = g.A.trim.gain.rampas.length;
+      m.fijarVolumen('A', 0.2); m.fijarCrossfader(0.6); m.fijarTrim('A', 0.3); m.fijarEq('A', 'medios', 0.1); m.fijarFiltroCanal('B', 0.2);
+      const sinRampa = g.volA.gain.rampas.length === n0c && g.A.trim.gain.rampas.length === t0c;
       m.cerrar();
-      m.fijarVolumen('B', 0.1); m.fijarCrossfader(0.9); m.fijarFiltro(-0.9);
-      ok('motor_setters_no_lanzan_con_contexto_cerrado', sinRampa && m.mezcla().volumen.A === 0.2 && m.mezcla().volumen.B === 0.1 && m.mezcla().filtro === -0.9, { sinRampa });
+      m.fijarVolumen('B', 0.1); m.fijarCrossfader(0.9); m.fijarTrim('B', 0.7); m.fijarEq('B', 'graves', 0.6); m.fijarFiltroCanal('A', 0.4);
+      ok('motor_setters_no_lanzan_con_contexto_cerrado', sinRampa && m.mezcla().volumen.A === 0.2 && m.mezcla().volumen.B === 0.1
+        && m.mezcla().canal.A.trim === 0.3 && m.mezcla().canal.B.trim === 0.7 && m.mezcla().canal.A.cfx === 0.4, { sinRampa });
     } catch (e) { ok('motor_setters_no_lanzan_con_contexto_cerrado', false, { lanzo: String(e) }); }
+  } catch (e) {
+    // Un grafo que los lectores no reconocen (otra topología) no tumba la suite: los casos que alcanzaron a correr
+    // fallan por nombre y éste registra dónde se cortó el bloque. En una corrida sana no aparece.
+    ok('motor_bloque_sin_excepcion', false, { lanzo: String(e).split('\n')[0] });
   } finally {
     globalThis.AudioContext = AC0;
   }
@@ -482,6 +583,7 @@ console.info = () => {};   // cargarPista registra cada carga con console.info: 
       creados.push(this);
     }
     createChannelSplitter(n) { const x = new Nodo(this, 'splitter'); x.n = n; return x; }
+    createAnalyser() { const n = new Nodo(this, 'analyser'); n.getFloatTimeDomainData = (b) => b.fill(0); return n; }
     createChannelMerger(n) { const x = new Nodo(this, 'merger'); x.n = n; return x; }
     addEventListener(t, fn) { (this.oy[t] ??= new Set()).add(fn); }
     removeEventListener(t, fn) { this.oy[t]?.delete(fn); }
@@ -527,6 +629,43 @@ console.info = () => {};   // cargarPista registra cada carga con console.info: 
   ACCue.maxPorId = { [ID_DDJ]: 4, [ID2]: 8 };
   const fuentes = (c) => c.nodos.filter((n) => n.clase === 'fuente');
   const gains = (c) => c.nodos.filter((n) => n.clase === 'gain');
+  // 1a T3: el contexto de cue arma una tira de canal por deck (cadena.js): 5 Gain (trim, 3 bandas, suma) y 11 biquad cada
+  // una. Gains del cue = cueA + cueB + cueVol + 2 × 5.
+  const GAINS_CUE = 3 + 2 * 5;
+  const { objetivosCanal } = await desde('music-client/src/djrev/motor/cadena.js');
+  const { frecuenciasCfx: frCfx } = await desde('music-client/src/djrev/motor/canal.js');
+  // El canal del cue que alimenta a cueX, por TOPOLOGÍA y validando clase y tipo (con otra topología, null y el caso
+  // falla por nombre): cueX ← hp ← lp ← suma ← 3 bandas ← … ← trim.
+  const canalCue = (c, cueX) => {
+    const entra = (n) => c.nodos.filter((x) => x.salidas.includes(n) && x.clase !== 'fuente');
+    const es = (n, clase, tipo) => (n && n.clase === clase && (!tipo || n.type === tipo) ? n : null);
+    const hp = cueX && es(entra(cueX)[0], 'biquad', 'highpass'), lp = hp && es(entra(hp)[0], 'biquad', 'lowpass'), suma = lp && es(entra(lp)[0], 'gain');
+    const bandas = suma ? entra(suma) : [];
+    let trim = bandas[0] ?? null;
+    for (let i = 0; trim && entra(trim).length && i < 12; i++) trim = entra(trim)[0];
+    const porEntrada = (tipo, hz) => bandas.find((b) => entra(b)[0]?.type === tipo && entra(b)[0]?.frequency.value === hz) ?? null;
+    if (!hp || !lp || !suma || bandas.length !== 3 || trim?.clase !== 'gain') return null;
+    return { hp, lp, suma, trim, graves: porEntrada('allpass', 2500), medios: porEntrada('lowpass', 2500), agudos: porEntrada('highpass', 2500) };
+  };
+  // cueVol = el Gain que va al destination (1-2); cueA/cueB = los Gain que entran a cueVol. cueA es el que se encendió.
+  const cuesDe = (c) => { const vol = gains(c).find((x) => x.salidas.includes(c.destination)) ?? null; const ab = vol ? gains(c).filter((x) => x.salidas.includes(vol)) : []; return { vol, ab }; };
+  const descC = (n) => (!n ? '∅' : n.clase === 'biquad' ? `${n.type}@${n.frequency.value}/${Number(n.Q.value.toFixed(4))}` : n.clase);
+  const tramoC = (n, hasta) => { const out = []; for (let x = n, i = 0; x && x !== hasta && i < 8; x = x.salidas[0], i++) out.push(descC(x)); return out.join(' → '); };
+  const firmaCue = (k) => {
+    if (!k?.trim || !k.suma) return null;
+    const [bajo, alto] = k.trim.salidas;
+    const alto2 = alto?.salidas[0];
+    return [`trim(${k.trim.salidas.length})`, tramoC(bajo, k.suma), `${tramoC(alto, null).split(' → ').slice(0, 2).join(' → ')} (${alto2?.salidas.length})`,
+      tramoC(alto2?.salidas[0], k.suma), tramoC(alto2?.salidas[1], k.suma), tramoC(k.suma, null)].join(' | ');
+  };
+  const FIRMA_CUE = (nq) => 'trim(2) | lowpass@250/-3.0103 → lowpass@250/-3.0103 → allpass@2500/0.7071 → gain | highpass@250/-3.0103 → highpass@250/-3.0103 (2)'
+    + ' | lowpass@2500/-3.0103 → lowpass@2500/-3.0103 → gain | highpass@2500/-3.0103 → highpass@2500/-3.0103 → gain'
+    + ` | gain → lowpass@${nq}/0.707 → highpass@2/0.707 → gain → gain → destination`;
+  const paramsCanal = (k) => ({ trim: k.trim.gain, graves: k.graves.gain, medios: k.medios.gain, agudos: k.agudos.gain, lp: k.lp.frequency, hp: k.hp.frequency });
+  // Los dos canales del cue (cueA = el que recibió la rampa a 1: el cue encendido es siempre el de A en estos casos).
+  const canalesCue = (c) => { const { ab } = cuesDe(c); const cA = ab.find((n) => n.gain.rampas.at(-1)?.v === 1) ?? null; const cB = ab.find((n) => n !== cA) ?? null; return { ab, A: canalCue(c, cA), B: canalCue(c, cB) }; };
+  // Cada AudioParam del canal en su valor INICIAL = el objetivo del estado con la tasa de ese contexto, sin rampas.
+  const nacioDelEstado = (k, est, tasa) => !!k && Object.entries(paramsCanal(k)).every(([n, p]) => p.value === objetivosCanal(est, tasa)[n] && p.rampas.length === 0 && p.escrituras === 1);
   // Un motor con el master creado, una pista en A sonando desde el master t = 10 (cero = 10) y la salida
   // elegida. Relojes: master en 50 (posición 40), cue en 3.
   // (e2c: `salida` = [id, nombre, opciones] de fijarSalidaCue; por defecto los auriculares, sin opciones.)
@@ -655,18 +794,22 @@ console.info = () => {};   // cargarPista registra cada carga con console.info: 
       ok('motor_cue_none_y_setSinkId', act === true && enElClic.creados === 1 && enElClic.estado === 'abriendo' && !!cc && cc !== cm
         && JSON.stringify(cc.opciones) === JSON.stringify({ sampleRate: 44100, latencyHint: 'interactive', sinkId: { type: 'none' } })
         && JSON.stringify(cc.sinks) === JSON.stringify([ID]) && antesDeRunning.estado === 'abriendo' && antesDeRunning.state === 'suspended' && antesDeRunning.gains === 0
-        && antesDeRunning.fuentes === 0 && m.cue().estado === 'lista' && gains(cc).length === 3 && fuentes(cc).length === 1, { opciones: cc?.opciones, sinks: cc?.sinks, enElClic, antesDeRunning, estado: m.cue().estado });
+        && antesDeRunning.fuentes === 0 && m.cue().estado === 'lista' && gains(cc).length === GAINS_CUE && fuentes(cc).length === 1, { opciones: cc?.opciones, sinks: cc?.sinks, enElClic, antesDeRunning, estado: m.cue().estado });
       m.cerrar();
     }
-    // Grafo del cue: fuente ─ cueA ─ cueVol ─ destination, todo en el contexto de cue, sin biquad y sin
-    // ninguna conexión con el master (PRE-fader); la fuente usa el MISMO AudioBuffer del deck.
+    // Grafo del cue (1a T3): fuente ─ [canal A del cue] ─ cueA ─ cueVol ─ destination, todo en el contexto de cue, sin
+    // ninguna conexión con el master (PRE-fader: ni vol, ni xf, ni bus); la fuente usa el MISMO AudioBuffer del deck.
+    // El camino por la primera salida de cada nodo: trim → rama de graves (LR4 + allpass) → banda → suma → lp → hp.
     const { m, cm, cc, buf } = await armar();
     {
       const f = fuentes(cc).at(-1);
-      const cadena = []; for (let x = f, i = 0; x && i < 6; x = x.salidas[0], i++) cadena.push(x);
+      const cadena = []; for (let x = f, i = 0; x && i < 14; x = x.salidas[0], i++) cadena.push(x);
       const cruzadas = [...cc.nodos.flatMap((n) => n.salidas.filter((d) => d.context !== cc)), ...cm.nodos.flatMap((n) => n.salidas.filter((d) => d.context !== cm))];
-      ok('motor_cue_pre_fader', !!f && cadena.map((x) => x.clase).join(' → ') === 'fuente → gain → gain → destination' && cadena.every((x) => x.context === cc)
-        && cadena[3] === cc.destination && cc.nodos.every((n) => n.clase !== 'biquad') && cruzadas.length === 0 && gains(cc).length === 3,
+      const { vol: cv, ab } = cuesDe(cc);
+      ok('motor_cue_pre_fader', !!f && cadena.map((x) => x.clase).join(' → ') === 'fuente → gain → biquad → biquad → biquad → gain → gain → biquad → biquad → gain → gain → destination'
+        && cadena.every((x) => x.context === cc) && cadena[11] === cc.destination && cadena[10] === cv && ab.includes(cadena[9])
+        && cadena[7]?.type === 'lowpass' && cadena[8]?.type === 'highpass' && cc.nodos.filter((n) => n.clase === 'biquad').length === 22
+        && cruzadas.length === 0 && gains(cc).length === GAINS_CUE,
       { cadena: cadena.map((x) => `${x.clase}@${x.context === cc ? 'cue' : 'master'}`), cruzadas: cruzadas.length });
       ok('motor_cue_mismo_buffer', !!f && f.buffer === buf && fuentes(cm).at(-1).buffer === buf, {});
       // start(when, offset) = planCue con los relojes falsos: K por getOutputTimestamp.
@@ -698,8 +841,8 @@ console.info = () => {};   // cargarPista registra cada carga con console.info: 
       cc.currentTime = 4;
       const r = [m.fijarVolumenCue(0.8), m.fijarVolumenCue(NaN), m.fijarVolumenCue('1'), m.fijarVolumenCue(2)];
       const rampas = cueVol.gain.rampas.slice(-2);
-      ok('motor_cue_volumen_v2', ini.v === 0.25 && ini.escr === 1 && JSON.stringify(r) === JSON.stringify([true, false, false, true]) && cerca(rampas[0].v, 0.64) && rampas[0].t === 4
-        && rampas[0].tau === TAU && rampas[1].v === 1 && m.cue().volumen === 1, { ini, r, rampas });
+      ok('motor_cue_volumen_v2', ini.v === 0.25 && ini.escr === 1 && JSON.stringify(r) === JSON.stringify([true, false, false, true]) && cerca(rampas[0]?.v, 0.64) && rampas[0]?.t === 4
+        && rampas[0]?.tau === TAU && rampas[1]?.v === 1 && m.cue().volumen === 1, { ini, r, rampas });
       m.fijarVolumenCue(0.5);
     }
     // Apagar: rampa a 0 con TAU y stop(currentTime + 6·TAU); volver a activar: rampa a 1 y fuente nueva
@@ -713,8 +856,8 @@ console.info = () => {};   // cargarPista registra cada carga con console.info: 
       const tras = { n: fuentes(cc).length, paradas: [...fAntes.paradas] };
       const r2 = m.fijarCue('A', true);
       const rOn = cueA.gain.rampas.at(-1);
-      ok('motor_cue_apagar_rampa_y_stop', r && rOff.v === 0 && rOff.t === 7 && rOff.tau === TAU && tras.n === n0 && tras.paradas.length === 1 && cerca(tras.paradas[0], 7 + 6 * TAU)
-        && m.cue().activo.A === true && r2 && rOn.v === 1 && rOn.tau === TAU && fuentes(cc).length === n0 + 1 && fAntes.paradas.length === 2 && fAntes.paradas[1] === undefined && fAntes.desconexiones >= 1,
+      ok('motor_cue_apagar_rampa_y_stop', r && rOff?.v === 0 && rOff.t === 7 && rOff.tau === TAU && tras.n === n0 && tras.paradas.length === 1 && cerca(tras.paradas[0], 7 + 6 * TAU)
+        && m.cue().activo.A === true && r2 && rOn?.v === 1 && rOn.tau === TAU && fuentes(cc).length === n0 + 1 && fAntes.paradas.length === 2 && fAntes.paradas[1] === undefined && fAntes.desconexiones >= 1,
       { rOff, tras, rOn, paradas: fAntes.paradas });
     }
     // Resincroniza (una fuente nueva por evento) en play, seek, «Al inicio», activar, desfase, cambio de
@@ -742,7 +885,7 @@ console.info = () => {};   // cargarPista registra cada carga con console.info: 
       const n0 = fuentes(cc).length;
       await espera(40);
       cm.currentTime = 80; cc.currentTime = 33;
-      m.fijarVolumen('A', 0.3); m.fijarCrossfader(0.9); m.fijarFiltro(0.4); m.fijarVolumen('B', 0.2);
+      m.fijarVolumen('A', 0.3); m.fijarCrossfader(0.9); m.fijarFiltroCanal('A', 0.7); m.fijarVolumen('B', 0.2);
       await espera(40);
       ok('motor_cue_sin_resincronizacion_continua', fuentes(cc).length === n0, { n0, n: fuentes(cc).length });
     }
@@ -764,7 +907,8 @@ console.info = () => {};   // cargarPista registra cada carga con console.info: 
     // Los nodos del cue no reciben escrituras de .value después de crearlos.
     {
       const ps = gains(cc).map((g) => g.gain.escrituras);
-      ok('motor_cue_sin_escrituras_value_tras_crear', ps.length === 3 && ps.every((x) => x === 1), { ps });
+      const bq = cc.nodos.filter((n) => n.clase === 'biquad').flatMap((n) => [n.frequency.escrituras, n.Q.escrituras]);
+      ok('motor_cue_sin_escrituras_value_tras_crear', ps.length === GAINS_CUE && ps.every((x) => x === 1) && bq.length === 44 && bq.every((x) => x === 1), { ps, bq });
     }
     // Cerrar: los DOS contextos cerrados, sin oyentes en el de cue.
     {
@@ -782,6 +926,106 @@ console.info = () => {};   // cargarPista registra cada carga con console.info: 
       ok('motor_cue_volumen_guardado_es_el_inicial', cerca(ovol.gain.value, 0.36, 1e-12) && ovol.gain.escrituras === 1 && ovol.gain.rampas.length === 0, { v: ovol.gain.value });
       otro.m.cerrar();
     }
+    // ── 1a T3: la tira de canal replicada en el cue ──
+    // Topología: por lado, la misma firma del master (con el Nyquist del contexto de CUE) entre la fuente y cueX; la fuente
+    // de A entra al trim del canal que alimenta a cueA; el de B es otro canal.
+    {
+      const x = await armar();
+      const k = canalesCue(x.cc), nq = x.cc.sampleRate / 2, f = fuentes(x.cc).at(-1);
+      ok('motor_cue_canal_topologia', k.ab.length === 2 && !!k.A && !!k.B && k.A.trim !== k.B.trim && firmaCue(k.A) === FIRMA_CUE(nq) && firmaCue(k.B) === FIRMA_CUE(nq)
+        && f?.salidas.length === 1 && f.salidas[0] === k.A.trim, { A: firmaCue(k.A), B: firmaCue(k.B), nq });
+      x.m.cerrar();
+    }
+    // Un solo estado: cada setter de la tira lleva SU AudioParam del cue con rampaCue (reloj del CUE, TAU, objetivo con la tasa
+    // del cue) y ninguno más; con el cue de A APAGADO sigue llevándolo; el CFX de los dos canales llega al cue. Cero .value.
+    {
+      const x = await armar();
+      const k = canalesCue(x.cc);
+      const todos = k.A && k.B ? ['A', 'B'].flatMap((l) => Object.entries(paramsCanal(k[l])).map(([n, p]) => [`${l}.${n}`, p])) : [];
+      const escr0 = todos.map(([, p]) => p.escrituras), r0 = todos.map(([, p]) => p.rampas.length);
+      const ult = (p) => p.rampas.at(-1);
+      const tc = x.cc.sampleRate;
+      x.cc.currentTime = 5.5; x.cm.currentTime = 60;
+      const rs = [x.m.fijarTrim('A', 0), x.m.fijarEq('B', 'medios', 0), x.m.fijarFiltroCanal('B', 0.1)];
+      const tocados = todos.filter(([, p], i) => p.rampas.length > r0[i]).map(([n]) => n).sort();
+      const est1 = x.m.mezcla().canal;
+      const conReloj = tocados.length > 0 && tocados.every((n) => { const [l, q] = n.split('.'); const r = ult(paramsCanal(k[l])[q]); return r?.t === 5.5 && r.tau === TAU && r.v === objetivosCanal(est1[l], tc)[q]; });
+      x.m.fijarCue('A', false);
+      const g0 = k.A ? k.A.graves.gain.rampas.length : -1;
+      x.cc.currentTime = 6;
+      x.m.fijarEq('A', 'graves', 0); x.m.fijarFiltroCanal('A', 0.8); x.m.fijarFiltroCanal('B', 0.8);
+      const est2 = x.m.mezcla().canal;
+      const apagado = !!k.A && k.A.graves.gain.rampas.length === g0 + 1 && ult(k.A.graves.gain)?.v === 0 && ult(k.A.graves.gain)?.t === 6
+        && ['A', 'B'].every((l) => ['lp', 'hp'].every((q) => ult(paramsCanal(k[l])[q])?.v === objetivosCanal(est2[l], tc)[q] && ult(paramsCanal(k[l])[q])?.t === 6));
+      ok('motor_cue_canal_sigue_setters', rs.every(Boolean) && JSON.stringify(tocados) === JSON.stringify(['A.trim', 'B.hp', 'B.lp', 'B.medios']) && conReloj && apagado
+        && todos.every(([, p], i) => p.escrituras === escr0[i]), { tocados, conReloj, apagado });
+      x.m.cerrar();
+    }
+    // Creado TARDE: con trim, EQ y filtro movidos antes de abrir el cue, su canal nace con esos valores (los del estado, con la
+    // tasa del cue): sin rampas desde el centro, una sola escritura de .value por AudioParam.
+    {
+      const x = await armar({ activar: false });
+      x.m.fijarTrim('A', 0.2); x.m.fijarEq('B', 'agudos', 0); x.m.fijarFiltroCanal('A', 0.1); x.m.fijarEq('A', 'medios', 0.8);
+      x.m.fijarCue('A', true); await listo();
+      const yc = x.m.contextoCue();
+      const k = yc ? canalesCue(yc) : {};
+      const est = x.m.mezcla().canal;
+      ok('motor_cue_canal_creado_tarde', !!yc && nacioDelEstado(k.A, est.A, yc.sampleRate) && nacioDelEstado(k.B, est.B, yc.sampleRate)
+        && k.A.trim.gain.value !== 1 && k.B.agudos.gain.value === 0 && k.A.lp.frequency.value < yc.sampleRate / 2,
+      { trimA: k.A?.trim.gain.value, lpA: k.A?.lp.frequency.value, agudosB: k.B?.agudos.gain.value });
+      x.m.cerrar();
+    }
+    // Tasa PROPIA: master a 48 000 y cue a 44 100. Al centro, el lowpass de cada uno en SU Nyquist (24 000 y 22 050, exactos);
+    // movido, cada objetivo con su tasa; de vuelta al centro, exactos otra vez.
+    {
+      const x = await armar({ opciones: { sampleRate: 48000 } });
+      const k = canalesCue(x.cc);
+      const lpM = x.cm.nodos.filter((n) => n.clase === 'biquad' && n.type === 'lowpass' && n.Q.value === 0.707);
+      const ini = { master: lpM.map((n) => n.frequency.value), cue: [k.A?.lp.frequency.value, k.B?.lp.frequency.value] };
+      x.m.fijarFiltroCanal('A', 0.2);
+      const movido = { master: lpM.map((n) => n.frequency.rampas.at(-1)?.v ?? null), cue: k.A?.lp.frequency.rampas.at(-1)?.v };
+      x.m.fijarFiltroCanal('A', 0.5);
+      const vuelta = { master: lpM.map((n) => n.frequency.rampas.at(-1)?.v ?? n.frequency.value), cue: k.A?.lp.frequency.rampas.at(-1)?.v };
+      ok('motor_cue_tasa_propia', x.cm.sampleRate === 48000 && x.cc.sampleRate === 44100 && lpM.length === 2 && ini.master.every((v) => v === 24000) && ini.cue.every((v) => v === 22050)
+        && movido.master.includes(frCfx(0.2, 48000).lp) && movido.cue === frCfx(0.2, 44100).lp && movido.cue !== frCfx(0.2, 48000).lp
+        && vuelta.master.every((v) => v === 24000) && vuelta.cue === 22050, { ini, movido, vuelta });
+      x.m.cerrar();
+    }
+    // Destruir y reabrir: con el cue cerrado los setters sólo guardan (el contexto viejo no recibe nada); al reabrir, el canal
+    // nuevo nace del estado.
+    {
+      const x = await armar();
+      const viejo = x.cc;
+      const rampasDe = (c) => c.nodos.reduce((t, n) => t + (n.gain?.rampas.length ?? 0) + (n.frequency?.rampas.length ?? 0), 0);
+      await x.m.fijarSalidaCue(null);
+      const c0 = rampasDe(viejo);
+      let lanzo = null, rs = [];
+      try { rs = [x.m.fijarTrim('B', 0.9), x.m.fijarEq('A', 'graves', 0), x.m.fijarFiltroCanal('A', 0.8)]; } catch (e) { lanzo = String(e); }
+      const quieto = rampasDe(viejo) === c0;
+      await x.m.fijarSalidaCue(ID, NOMBRE); x.m.fijarCue('A', true); await listo();
+      const yc = x.m.contextoCue();
+      const k = yc ? canalesCue(yc) : {};
+      const est = x.m.mezcla().canal;
+      ok('motor_cue_reabrir_arma_desde_el_estado', lanzo === null && rs.every(Boolean) && quieto && viejo.state === 'closed' && !!yc && yc !== viejo
+        && nacioDelEstado(k.A, est.A, yc.sampleRate) && nacioDelEstado(k.B, est.B, yc.sampleRate) && k.A.graves.gain.value === 0, { lanzo, quieto });
+      x.m.cerrar();
+    }
+    // Setters mientras el cue está 'abriendo' (setSinkId pendiente, sin nodos): no lanzan, no crean nada; al quedar 'lista'
+    // el canal nace con lo último del estado.
+    {
+      const x = await armar({ modo: { tipo: 'pendiente' }, activar: false });
+      x.m.fijarCue('A', true);
+      const xc = x.m.contextoCue();
+      let lanzo = null, rs = [];
+      try { rs = [x.m.fijarTrim('A', 0.3), x.m.fijarEq('B', 'graves', 0), x.m.fijarFiltroCanal('B', 0.7), x.m.fijarFiltroCanal('A', 0.3), x.m.fijarFiltroCanal('B', 0.3)]; } catch (e) { lanzo = String(e); }
+      const enAbriendo = { estado: x.m.cue().estado, gains: xc ? gains(xc).length : null };
+      xc?.pendientes[0]?.resolver(); await listo();
+      const k = xc ? canalesCue(xc) : {};
+      const est = x.m.mezcla().canal;
+      ok('motor_cue_setters_en_abriendo', lanzo === null && rs.every(Boolean) && enAbriendo.estado === 'abriendo' && enAbriendo.gains === 0 && x.m.cue().estado === 'lista'
+        && nacioDelEstado(k.A, est.A, xc.sampleRate) && nacioDelEstado(k.B, est.B, xc.sampleRate) && est.A.cfx === 0.3 && est.B.cfx === 0.3, { lanzo, enAbriendo });
+      x.m.cerrar();
+    }
     // setSinkId que rechaza (NotFoundError): estado 'error', aviso exacto, contexto de cue cerrado, y el
     // master igual (estado, nodos, mezcla, deck sonando).
     {
@@ -793,7 +1037,7 @@ console.info = () => {};   // cargarPista registra cada carga con console.info: 
       const e = x.m.cue();
       const despues = { state: x.cm.state, nodos: x.cm.nodos.length, mezcla: JSON.stringify(x.m.mezcla()), sonando: x.m.decks.A.estado().sonando, rampas: x.cm.nodos.filter((n) => n.gain).reduce((s, n) => s + n.gain.rampas.length, 0) };
       ok('motor_cue_rechazo_apaga_y_no_toca_master', act === true && !!xc && JSON.stringify(xc.opciones?.sinkId) === JSON.stringify({ type: 'none' }) && e.estado === 'error'
-        && e.aviso === 'No se encontró la salida «Headphones (Elgato Wave:XLR)». Cue apagado; el master sigue igual.' && xc.state === 'closed' && x.m.contextoCue() === null
+        && e.aviso === 'No se encontró la salida «Headphones (Elgato Wave:XLR)». Audífonos apagados; el master sigue igual.' && xc.state === 'closed' && x.m.contextoCue() === null
         && e.activo.A === false && e.activo.B === false && xc.oyentes() === 0 && gains(xc).length === 0 && JSON.stringify(antes) === JSON.stringify(despues) && x.cm.sinks.length === 0,
       { e, xc: xc?.state, antes, despues });
       // Volver a activar con la salida aún elegida: otro intento (contexto nuevo).
@@ -810,7 +1054,7 @@ console.info = () => {};   // cargarPista registra cada carga con console.info: 
       const xc = x.m.contextoCue();
       await espera(80);
       const e = x.m.cue();
-      ok('motor_cue_no_llega_a_running', e.estado === 'error' && e.aviso === 'No se pudo abrir la salida de audífonos (TimeoutError). Cue apagado; el master sigue igual.'
+      ok('motor_cue_no_llega_a_running', e.estado === 'error' && e.aviso === 'No se pudo abrir la salida de audífonos (TimeoutError). Audífonos apagados; el master sigue igual.'
         && xc.state === 'closed' && x.m.contextoCue() === null && gains(xc).length === 0 && x.cm.state === 'running', { e, xc: xc.state });
       x.m.cerrar();
     }
@@ -829,7 +1073,7 @@ console.info = () => {};   // cargarPista registra cada carga con console.info: 
       await listo();
       const r2 = await p2;
       ok('motor_cue_dos_setSinkId_gana_el_ultimo', creados.length - n0 === 1 && JSON.stringify(sinks) === JSON.stringify([ID, ID2]) && trasPrimero.estado === 'abriendo' && trasPrimero.gains === 0
-        && r2.ok === true && x.m.cue().estado === 'lista' && x.m.cue().salida === ID2 && gains(xc).length === 3 && fuentes(xc).length === 1, { sinks, trasPrimero, r2, e: x.m.cue() });
+        && r2.ok === true && x.m.cue().estado === 'lista' && x.m.cue().salida === ID2 && gains(xc).length === GAINS_CUE && fuentes(xc).length === 1, { sinks, trasPrimero, r2, e: x.m.cue() });
       x.m.cerrar();
     }
     // cerrar() con un setSinkId pendiente: el contexto de cue se cierra y no queda ningún rechazo sin atrapar.
@@ -862,7 +1106,7 @@ console.info = () => {};   // cargarPista registra cada carga con console.info: 
       xc.sinkId = 'otro-id';
       xc.emitir('sinkchange');
       const e = x.m.cue();
-      ok('motor_cue_sinkchange_no_pedido_apaga', sigue === 'lista' && e.estado === 'error' && e.aviso === 'Se desconectó «Headphones (Elgato Wave:XLR)». Cue apagado; el master sigue igual.'
+      ok('motor_cue_sinkchange_no_pedido_apaga', sigue === 'lista' && e.estado === 'error' && e.aviso === 'Se desconectó «Headphones (Elgato Wave:XLR)». Audífonos apagados; el master sigue igual.'
         && xc.state === 'closed' && e.activo.A === false && x.cm.state === 'running' && x.m.decks.A.estado().sonando, { sigue, e });
       x.m.cerrar();
     }
@@ -877,7 +1121,7 @@ console.info = () => {};   // cargarPista registra cada carga con console.info: 
       const yc = x.m.contextoCue();
       yc.ponerEstado('closed');
       const e2 = x.m.cue();
-      const txt = 'Se desconectó «Headphones (Elgato Wave:XLR)». Cue apagado; el master sigue igual.';
+      const txt = 'Se desconectó «Headphones (Elgato Wave:XLR)». Audífonos apagados; el master sigue igual.';
       ok('motor_cue_error_y_closed_inesperados', e1.estado === 'error' && e1.aviso === txt && xc.state === 'closed' && yc !== xc && e2.estado === 'error' && e2.aviso === txt
         && x.m.contextoCue() === null && x.cm.state === 'running', { e1, e2 });
       x.m.cerrar();
@@ -981,7 +1225,7 @@ console.info = () => {};   // cargarPista registra cada carga con console.info: 
         x.m.cerrar();
       }
       ok('motor_cue_canales_por_defecto_igual', res.every((r) => r.canales === '1-2' && r.estado === 'lista' && r.escr === 0 && r.cuenta === 2 && r.interp === 'speakers'
-        && r.volA === 'destination' && r.aDestino === 'gain' && r.clases === 'destination,fuente,gain'), { res });
+        && r.volA === 'destination' && r.aDestino === 'gain' && r.clases === 'biquad,destination,fuente,gain'), { res });
     }
     // `opciones` inválidas → 'valor-invalido' y no cambia nada (ni canales, ni setSinkId, ni el destination).
     {
@@ -1040,7 +1284,7 @@ console.info = () => {};   // cargarPista registra cada carga con console.info: 
       const e = x.m.cue();
       ACCue.setter = 'lanza';
       ok('motor_cue_canales_34_sin_4_falla', lanzo === null && act === true && !!xc && e.estado === 'error'
-        && e.aviso === 'La salida «Headphones (Elgato Wave:XLR)» no tiene canales 3-4. Cue apagado; el master sigue igual.' && e.activo.A === false
+        && e.aviso === 'La salida «Headphones (Elgato Wave:XLR)» no tiene canales 3-4. Audífonos apagados; el master sigue igual.' && e.activo.A === false
         && xc.state === 'closed' && x.m.contextoCue() === null && escrituras(xc).length === 0 && !xc.nodos.some((n) => n.clase === 'merger')
         && foto() === antes && x.m.decks.A.estado().sonando && sinAtrapar === s0, { e, xc: xc?.state, ev: xc?.eventos.map((v) => v.join(':')), antes, despues: foto() });
       x.m.cerrar();
@@ -1051,7 +1295,7 @@ console.info = () => {};   // cargarPista registra cada carga con console.info: 
       const x = await x34();
       const e = x.m.cue();
       ACCue.setter = 'lanza';
-      ok('motor_cue_canales_34_setter_lanza', e.estado === 'error' && e.aviso === 'No se pudo abrir la salida de audífonos (IndexSizeError). Cue apagado; el master sigue igual.'
+      ok('motor_cue_canales_34_setter_lanza', e.estado === 'error' && e.aviso === 'No se pudo abrir la salida de audífonos (IndexSizeError). Audífonos apagados; el master sigue igual.'
         && x.cc.state === 'closed' && x.m.contextoCue() === null && x.cm.state === 'running' && escrituras(x.cm).length === 0, { e });
       x.m.cerrar();
     }
@@ -1098,7 +1342,7 @@ console.info = () => {};   // cargarPista registra cada carga con console.info: 
       await listo();
       const e2 = y.m.cue();
       ok('motor_cue_canales_otra_salida_rechequea', r.ok === false && r.error === 'sin-canales-3-4' && e.estado === 'error'
-        && e.aviso === 'La salida «Headphones (Elgato Wave:XLR)» no tiene canales 3-4. Cue apagado; el master sigue igual.'
+        && e.aviso === 'La salida «Headphones (Elgato Wave:XLR)» no tiene canales 3-4. Audífonos apagados; el master sigue igual.'
         && JSON.stringify(ev) === JSON.stringify(['channelCount:2', 'channelInterpretation:speakers', `setSinkId:${ID}`]) && c.state === 'closed'
         && r2.ok === true && e2.estado === 'lista' && e2.salida === ID2 && y.cc.destination.channelCount === 4 && y.cc.destination.channelInterpretation === 'discrete' && y.m.contextoCue() === y.cc,
       { r, ev, e, r2, e2 });
@@ -1152,11 +1396,11 @@ console.info = () => {};   // cargarPista registra cada carga con console.info: 
       const e = m.cue();
       const g = cc ? gains(cc) : [];
       const vol = g.find((n) => n.salidas.includes(cc?.destination));
-      const AB = g.filter((n) => n !== vol);
+      const AB = g.filter((n) => vol && n.salidas.includes(vol));
       ok('motor_cue_abrir_crea_contexto', r.ok === true && enLaLlamada.creados === 2 && enLaLlamada.estado === 'abriendo' && !!cc && cc !== cm
         && JSON.stringify(cc.opciones) === JSON.stringify({ sampleRate: 44100, latencyHint: 'interactive', sinkId: { type: 'none' } })
         && JSON.stringify(cc.sinks) === JSON.stringify([ID]) && cc.state === 'running' && m.contextoCue() === cc && e.estado === 'lista' && e.salida === ID && e.nombre === NOMBRE
-        && e.canales === '1-2' && e.activo.A === false && e.activo.B === false && e.aviso === null && fuentes(cc).length === 0 && g.length === 3 && !!vol
+        && e.canales === '1-2' && e.activo.A === false && e.activo.B === false && e.aviso === null && fuentes(cc).length === 0 && g.length === GAINS_CUE && !!vol
         && AB.length === 2 && AB.every((n) => n.gain.value === 0 && n.gain.rampas.length === 0) && cm.sinks.length === 0,
       { r, enLaLlamada, sinks: cc?.sinks, e, fuentes: cc ? fuentes(cc).length : null, gains: g.length, AB: AB.map((n) => [n.gain.value, n.gain.rampas.length]) });
       m.cerrar();
@@ -1184,7 +1428,7 @@ console.info = () => {};   // cargarPista registra cada carga con console.info: 
       const cc = creados.at(-1);
       const e = m.cue();
       ok('motor_cue_abrir_falla_error_y_master_intacto', lanzo === null && r?.ok === false && r.error === 'NotFoundError' && e.estado === 'error'
-        && e.aviso === 'No se encontró la salida «Headphones (Elgato Wave:XLR)». Cue apagado; el master sigue igual.' && e.salida === ID
+        && e.aviso === 'No se encontró la salida «Headphones (Elgato Wave:XLR)». Audífonos apagados; el master sigue igual.' && e.salida === ID
         && m.contextoCue() === null && cc !== cm && cc.state === 'closed' && JSON.stringify(cc.sinks) === JSON.stringify([ID])
         && fotoMaster(cm) === antes && cm.state === 'running' && m.decks.A.estado().sonando === true,
       { lanzo, r, e, cc: cc?.state, master: fotoMaster(cm) === antes });
@@ -1308,6 +1552,11 @@ const motorFalso = (log = []) => ({
   fijarVolumen: (lado, v) => { log.push(['fijarVolumen', lado, v]); return true; },
   fijarCrossfader: (v) => { log.push(['fijarCrossfader', v]); return true; },
   fijarFiltro: (v) => { log.push(['fijarFiltro', v]); return true; },
+  fijarTempo: (lado, v) => { log.push(['fijarTempo', lado, v]); return true; },
+  tempo: () => ({ pos: 0.5, rango: 10, tasa: 1 }),
+  fijarTrim: (lado, v) => { log.push(['fijarTrim', lado, v]); return true; },
+  fijarEq: (lado, banda, v) => { log.push(['fijarEq', lado, banda, v]); return true; },
+  fijarFiltroCanal: (lado, v) => { log.push(['fijarFiltroCanal', lado, v]); return true; },
   contexto: () => ({ state: 'running', sampleRate: 44100, baseLatency: 0.01, outputLatency: 0.04 }),
   decks: { A: { estado: () => ({ sonando: true }) }, B: { estado: () => ({ sonando: false }) } },
   opciones: { latencyHint: 'interactive' },
@@ -1315,17 +1564,44 @@ const motorFalso = (log = []) => ({
   alCerrar(fn) { this._cierre = fn; return () => {}; },
 });
 {
+  // DJ-V2 1a T5: el mapa son DATOS. 13 controles (los números medidos por Oscar: TRIM 04, EQ HI 07, MID 0B, LOW 0F por deck;
+  // CFX 17 y 18 en el canal 7); los 13 verificados (2026-12-16: Oscar probó Trim y EQ con la DDJ-400 real); invertir false en
+  // todos; congelado. controlesActivos: sin diag los verificados (hoy los 13), con diag todos; con un mapa que tiene uno sin
+  // verificar, ése sólo con diag.
+  const CLAVES = ['1:19', '2:19', '7:31', '1:4', '1:7', '1:11', '1:15', '2:4', '2:7', '2:11', '2:15', '7:23', '7:24', '1:0', '2:0'];
+  const VERIF = CLAVES;
+  const mapaUno = { x: { funcion: 'trim', lado: 'A', verificado: false, invertir: false }, y: { funcion: 'trim', lado: 'B', verificado: true, invertir: false } };
+  const ent = Object.entries(MAPA_DDJ400);
+  const congelado = Object.isFrozen(MAPA_DDJ400) && ent.every(([, c]) => Object.isFrozen(c));
+  ok('midi_mapa_ddj400_datos_verificado_e_invertir', JSON.stringify(Object.keys(MAPA_DDJ400).sort()) === JSON.stringify([...CLAVES].sort()) && congelado
+    && ent.every(([k, c]) => c.verificado === VERIF.includes(k) && c.invertir === (c.funcion === 'tempo' && SENTIDO_TEMPO < 0))
+    && JSON.stringify(Object.keys(controlesActivos(false)).sort()) === JSON.stringify([...VERIF].sort())
+    && JSON.stringify(Object.keys(controlesActivos(true)).sort()) === JSON.stringify([...CLAVES].sort())
+    && JSON.stringify(Object.keys(controlesActivos(false, mapaUno))) === '["y"]' && JSON.stringify(Object.keys(controlesActivos(true, mapaUno))) === '["x","y"]'
+    && JSON.stringify(PERILLAS_MIDI) === JSON.stringify(['trim', 'agudos', 'medios', 'graves', 'filtro']), { mapa: MAPA_DDJ400 });
+  // Cada control a SU setter y SU lado (el filtro de cada canal con la posición tal cual, de 0 a 1).
   const mf = motorFalso();
-  const f = (clave) => MAPA_DDJ400[clave];
-  aplicar(mf, f('1:19'), 0.25); aplicar(mf, f('2:19'), 0.75); aplicar(mf, f('7:31'), 0.1); aplicar(mf, f('7:23'), 1); aplicar(mf, f('7:23'), 0);
-  const sinMapa = aplicar(mf, MAPA_DDJ400['1:7'], 0.5);
-  ok('midi_mapa_ddj400_al_setter_correcto', JSON.stringify(mf.log) === JSON.stringify([['fijarVolumen', 'A', 0.25], ['fijarVolumen', 'B', 0.75], ['fijarCrossfader', 0.1], ['fijarFiltro', 1], ['fijarFiltro', -1]])
-    && sinMapa === false && Object.keys(MAPA_DDJ400).length === 4, { log: mf.log });
-  // El centro de la perilla (MSB 64, LSB 0 = 8192) y su vecino 8191 caen en la zona muerta del filtro.
-  const centro = filtroFrecuencias(valorParaMotor('filtro', 8192 / 16383));
-  const vecino = filtroFrecuencias(valorParaMotor('filtro', 8191 / 16383));
-  ok('midi_centro_del_filtro_en_zona_muerta', centro.lp === LP_NEUTRA && centro.hp === HP_NEUTRA && vecino.lp === LP_NEUTRA && vecino.hp === HP_NEUTRA
-    && Math.abs(valorParaMotor('filtro', 8192 / 16383) - 0.000061) < 1e-6, { f: valorParaMotor('filtro', 8192 / 16383), centro });
+  for (const k of CLAVES) aplicar(mf, MAPA_DDJ400[k], 0.25);
+  const sinMapa = aplicar(mf, MAPA_DDJ400['1:5'], 0.5);
+  ok('midi_mapa_ddj400_al_setter_correcto', JSON.stringify(mf.log) === JSON.stringify([['fijarVolumen', 'A', 0.25], ['fijarVolumen', 'B', 0.25], ['fijarCrossfader', 0.25],
+    ['fijarTrim', 'A', 0.25], ['fijarEq', 'A', 'agudos', 0.25], ['fijarEq', 'A', 'medios', 0.25], ['fijarEq', 'A', 'graves', 0.25],
+    ['fijarTrim', 'B', 0.25], ['fijarEq', 'B', 'agudos', 0.25], ['fijarEq', 'B', 'medios', 0.25], ['fijarEq', 'B', 'graves', 0.25],
+    ['fijarFiltroCanal', 'A', 0.25], ['fijarFiltroCanal', 'B', 0.25], ['fijarTempo', 'A', SENTIDO_TEMPO < 0 ? 0.75 : 0.25], ['fijarTempo', 'B', SENTIDO_TEMPO < 0 ? 0.75 : 0.25]]) && sinMapa === false && !mf.log.some((x) => x[0] === 'fijarFiltro'), { log: mf.log });
+  // invertir: el setter recibe 1 − pos (y nada más cambia).
+  const mi = motorFalso();
+  aplicar(mi, { ...MAPA_DDJ400['1:4'], invertir: true }, 0.25); aplicar(mi, { ...MAPA_DDJ400['7:24'], invertir: true }, 1); aplicar(mi, MAPA_DDJ400['1:4'], 0.25);
+  ok('midi_invertir_da_la_vuelta', JSON.stringify(mi.log) === JSON.stringify([['fijarTrim', 'A', 0.75], ['fijarFiltroCanal', 'B', 0], ['fijarTrim', 'A', 0.25]])
+    && valorParaMotor({ invertir: true }, 0.3) === 0.7 && valorParaMotor({ invertir: false }, 0.3) === 0.3, { log: mi.log });
+  // Los pares de 14 bits de la tira (LSB = MSB + 32): TRIM A 04/24, LOW B 0F/2F, CFX B 18/38.
+  const cb = crearCombinador();
+  const t = [[0xb0, 4, 100], [0xb0, 36, 50], [0xb1, 15, 1], [0xb1, 47, 127], [0xb6, 24, 64], [0xb6, 56, 0]].map((b) => cb.recibir(interpretar(b)));
+  ok('midi_14_bits_de_la_tira', t[1].clave === '1:4' && t[1].pos === (100 * 128 + 50) / 16383 && t[3].clave === '2:15' && t[3].pos === (128 + 127) / 16383
+    && t[5].clave === '7:24' && t[5].pos === 8192 / 16383 && t.every((x) => x.modo !== '7 bits'), { t });
+  // El centro de la perilla (MSB 64, LSB 0 = 8192) y su vecino 8191 caen en la zona muerta del CFX del canal: plano.
+  const centro = textoPerillaT5('filtro', 'A', valorParaMotor(MAPA_DDJ400['7:23'], 8192 / 16383), 44100);
+  const vecino = textoPerillaT5('filtro', 'B', valorParaMotor(MAPA_DDJ400['7:24'], 8191 / 16383), 44100);
+  ok('midi_centro_del_filtro_en_zona_muerta', centro === 'Filtro A: plano' && vecino === 'Filtro B: plano' && Math.abs(valorParaMotor(MAPA_DDJ400['7:23'], 8192 / 16383) - 0.50003) < 1e-5,
+    { centro, vecino });
 }
 {
   const col = crearColector();
@@ -1421,6 +1697,99 @@ const motorFalso = (log = []) => ({
     ok('midi_doble_montaje_un_solo_oyente', F.ddj.oy.size === 1 && F.acc.oy.size === 1 && c2.estado().estado === 'conectado' && c1.estado().estado !== 'conectado'
       && c0.estado().estado !== 'conectado', { oy: [F.ddj.oy.size, F.acc.oy.size], c0: c0.estado(), c1: c1.estado(), c2: c2.estado() });
     c2.cerrar();
+  }
+  // DJ-V2 1a T5: la conexión con la tira. Sin diag se escuchan los verificados: con el mapa real, los 13 (Trim, EQ y 7:23 /
+  // 7:24, cada uno a su canal); con un mapa donde Trim A NO está verificado, ése se ignora y Trim B no. Con diag, cada
+  // perilla: UN setter, dentro de silencio(), y DESPUÉS alPerilla(lado, funcion).
+  {
+    const F = fake({ permiso: 'granted' });
+    const log = [];
+    const mf = motorFalso(log);
+    let callado = false, enSilencio = 0, malSilencio = 0;
+    const silencio = (fn) => { callado = true; enSilencio++; try { return fn(); } finally { callado = false; } };
+    const mfs = new Proxy(mf, { get(o, k) { const v = o[k]; return typeof v === 'function' && String(k).startsWith('fijar') ? (...a) => { if (String(k) !== 'fijarVolumen' && String(k) !== 'fijarCrossfader' && !callado) malSilencio++; return v.apply(o, a); } : v; } });
+    const pintadas = [];
+    const cs = crearConexionMidi({ motor: mfs, nav: F.nav, silencio, alPerilla: (l, f) => pintadas.push([l, f, log.length]) });
+    await cs.autoConectar(); await tic();
+    const par = (st, n, v14) => [[st, n, v14 >> 7], [st, n + 32, v14 & 127]];
+    for (const b of [...par(0xb0, 4, 3000), ...par(0xb1, 11, 3000), ...par(0xb6, 23, 4000), ...par(0xb6, 24, 12000)]) F.ddj.enviar(b);
+    const sinDiag = log.map((x) => x.slice(0, 3).join(' '));
+    cs.cerrar();
+    const N = fake({ permiso: 'granted' });
+    const logN = [];
+    const mapaSinTrimA = { ...MAPA_DDJ400, '1:4': { ...MAPA_DDJ400['1:4'], verificado: false } };
+    const cu = crearConexionMidi({ motor: motorFalso(logN), nav: N.nav, mapa: mapaSinTrimA });
+    await cu.autoConectar(); await tic();
+    for (const b of [...par(0xb0, 4, 3000), ...par(0xb1, 4, 5000)]) N.ddj.enviar(b);
+    const sinVerif = logN.map((x) => x.slice(0, 2).join(' '));
+    const marcasU = [cu.sinSincronizar('A', 'trim'), cu.sinSincronizar('B', 'trim')];
+    cu.cerrar();
+    ok('midi_sin_diag_solo_los_verificados', JSON.stringify(sinDiag) === JSON.stringify(['fijarTrim A ' + 23 / 127, 'fijarTrim A ' + 3000 / 16383, 'fijarEq B medios', 'fijarEq B medios',
+      'fijarFiltroCanal A ' + 31 / 127, 'fijarFiltroCanal A ' + 4000 / 16383, 'fijarFiltroCanal B ' + 93 / 127, 'fijarFiltroCanal B ' + 12000 / 16383])
+      && JSON.stringify(sinVerif) === JSON.stringify(['fijarTrim B', 'fijarTrim B']) && logN[1][2] === 5000 / 16383 && marcasU[0] === false && marcasU[1] === false,
+    { sinDiag, sinVerif, marcasU });
+    const G = fake({ permiso: 'granted' });
+    log.length = 0; pintadas.length = 0; enSilencio = 0;
+    const cd = crearConexionMidi({ motor: mfs, diag: true, nav: G.nav, silencio, alPerilla: (l, f) => pintadas.push([l, f, log.length]), ahora: () => 0 });
+    await cd.autoConectar(); await tic();
+    const PERS = [[0xb0, 4, 'A', 'trim'], [0xb0, 7, 'A', 'agudos'], [0xb0, 11, 'A', 'medios'], [0xb0, 15, 'A', 'graves'], [0xb6, 23, 'A', 'filtro'],
+      [0xb1, 4, 'B', 'trim'], [0xb1, 7, 'B', 'agudos'], [0xb1, 11, 'B', 'medios'], [0xb1, 15, 'B', 'graves'], [0xb6, 24, 'B', 'filtro']];
+    const cada = PERS.map(([st, cc, lado, funcion], i) => {
+      const l0 = log.length, p0 = pintadas.length;
+      G.ddj.enviar([st, cc, 10 + i]);   // sólo el MSB: «solo MSB» → (10 + i) / 127
+      const nuevos = log.slice(l0), pin = pintadas.slice(p0);
+      const esperado = funcion === 'trim' ? ['fijarTrim', lado, (10 + i) / 127] : funcion === 'filtro' ? ['fijarFiltroCanal', lado, (10 + i) / 127] : ['fijarEq', lado, funcion, (10 + i) / 127];
+      return { funcion, lado, ok: nuevos.length === 1 && JSON.stringify(nuevos[0]) === JSON.stringify(esperado) && pin.length === 1 && pin[0][0] === lado && pin[0][1] === funcion && pin[0][2] === l0 + 1 };
+    });
+    const l1 = log.length, s1 = enSilencio;
+    G.ddj.enviar([0xb0, 19, 30]); G.ddj.enviar([0xb6, 31, 30]);
+    ok('midi_diag_cada_perilla_su_setter_en_silencio_y_luego_pinta', cada.every((x) => x.ok) && malSilencio === 0 && s1 === 10 && enSilencio === s1
+      && log.length === l1 + 2 && pintadas.length === 10, { cada, malSilencio, enSilencio, pintadas });
+    // La marca «sin sincronizar»: conectado + perilla activa + sin mensaje todavía. Sin diag sólo los dos Filtro.
+    const marcas = (cx) => PERS.map(([, , l, f]) => (cx.sinSincronizar(l, f) ? 1 : 0)).join('');
+    const H = fake({ permiso: 'granted' });
+    let cambios = 0;
+    const cm = crearConexionMidi({ motor: motorFalso(), diag: true, nav: H.nav, alCambiar: () => { cambios++; } });
+    const antes = marcas(cm);
+    await cm.autoConectar(); await tic();
+    const alConectar = marcas(cm);
+    H.ddj.enviar([0xb0, 4, 64]); H.ddj.enviar([0xb0, 19, 64]);
+    const trasTrimA = marcas(cm);
+    H.ddj.enviar([0xb1, 4, 64]);   // el mismo cc en el canal 2: Trim B
+    const trasTrimB = marcas(cm);
+    H.ddj.state = 'disconnected'; H.acc.cambio(H.ddj);
+    const desconectado = marcas(cm);
+    const c0 = cambios;
+    H.ddj.state = 'connected'; H.acc.cambio(H.ddj);
+    const reconectado = marcas(cm);
+    const I = fake({ permiso: 'granted' });
+    const cn = crearConexionMidi({ motor: motorFalso(), nav: I.nav });
+    await cn.autoConectar(); await tic();
+    const sinDiagMarcas = marcas(cn);
+    I.ddj.enviar([0xb6, 24, 64]); I.ddj.enviar([0xb0, 7, 64]);
+    const sinDiagTrasB = marcas(cn);
+    ok('midi_marca_sin_sincronizar_hasta_el_primer_mensaje', antes === '0000000000' && alConectar === '1111111111' && trasTrimA === '0111111111' && trasTrimB === '0111101111'
+      && desconectado === '0000000000' && reconectado === '1111111111' && cambios > c0 && sinDiagMarcas === '1111111111' && sinDiagTrasB === '1011111110',
+    { antes, alConectar, trasTrimA, trasTrimB, desconectado, reconectado, sinDiagMarcas, sinDiagTrasB });
+    cd.cerrar(); cm.cerrar(); cn.cerrar();
+  }
+  // Doble montaje (StrictMode) con un mensaje: crear → cerrar → crear, permiso concedido; UN mensaje llega UNA vez al setter
+  // (al del motor vivo, ninguno al del motor cerrado).
+  {
+    const F = fake({ permiso: 'granted' });
+    const log0 = [], log1 = [];
+    const c0 = crearConexionMidi({ motor: motorFalso(log0), nav: F.nav, diag: true });
+    const v0 = c0.autoConectar();
+    c0.cerrar();
+    await v0; await tic();
+    const c1 = crearConexionMidi({ motor: motorFalso(log1), nav: F.nav, diag: true });
+    await c1.autoConectar(); await tic();
+    F.ddj.enviar([0xb0, 4, 70]);
+    const ta = [textoAccesible('trim', 'A', 0.5, 44100, true), textoAccesible('trim', 'A', 0.5, 44100, false), textoAccesible('filtro', 'B', 0.5, 48000, true)];
+    ok('midi_texto_accesible_con_la_marca', TEXTO_SIN_SYNC === 'sin sincronizar con el DDJ-400' && ta[0] === 'Trim A 0,0 dB, sin sincronizar con el DDJ-400'
+      && ta[1] === 'Trim A 0,0 dB' && ta[1] === textoPerillaT5('trim', 'A', 0.5, 44100) && ta[2] === 'Filtro B: plano, sin sincronizar con el DDJ-400', { ta });
+    ok('midi_doble_montaje_un_mensaje_un_setter', log0.length === 0 && log1.length === 1 && log1[0][0] === 'fijarTrim' && F.ddj.oy.size === 1, { log0, log1, oy: F.ddj.oy.size });
+    c1.cerrar();
   }
   // Permiso denegado y sin DDJ-400; sin diag no hay stats.
   {
@@ -1559,7 +1928,7 @@ const motorFalso = (log = []) => ({
     ok('cue_e4_leer_valida_y_descarta', malLeidos.length === 0
       && igual(lv, { actual: { id: 'a1', nombre: 'Headphones', canales: '3-4' }, salidas: [{ id: 'a1', nombre: 'H', desfaseMs: 250, usada: 5 }, { id: 'c', nombre: '', desfaseMs: 13, usada: 0 }, { id: '', nombre: 'Sólo nombre', desfaseMs: -4, usada: 0 }] })
       && igual(sinCanales.actual, { id: 'a1', nombre: 'H', canales: '1-2' }) && canalesMalos.every((g) => g && g.actual === null)
-      && igual(sinIdNiNombre, { actual: null, salidas: [] }) && CLAVE_CUE === 'djCue', { malLeidos, lv, sinCanales, canalesMalos, sinIdNiNombre });
+      && igual(sinIdNiNombre, { actual: null, salidas: [] }) && CLAVE_CUE === 'cue' && claveReal(CLAVE_CUE) === 'djCue', { malLeidos, lv, sinCanales, canalesMalos, sinIdNiNombre });
     const diez = Array.from({ length: 10 }, (_, i) => ({ id: `s${i + 1}`, nombre: `S${i + 1}`, desfaseMs: i, usada: i + 1 }));
     const l8 = leerCueGuardado(J({ v: 1, actual: null, salidas: diez }));
     ok('cue_e4_tope_de_salidas', TOPE_SALIDAS === 8 && l8.salidas.length === 8 && igual(l8.salidas.map((s) => s.id), ['s10', 's9', 's8', 's7', 's6', 's5', 's4', 's3']), { ids: l8.salidas.map((s) => s.id) });
@@ -1640,6 +2009,7 @@ const motorFalso = (log = []) => ({
       getItemLanza: crearAlmacen(() => ({ getItem: lanza('SecurityError'), setItem: () => {} })),
       setItemLanza: crearAlmacen(() => ({ getItem: () => 'x', setItem: lanza('QuotaExceededError') })),
       noEsTexto: crearAlmacen(() => ({ getItem: () => 42, setItem: () => {} })),
+      sinGetter: crearAlmacen(),   // 1a T6: sin getter por defecto, almacén vacío
     };
     let lanzo = null;
     const vistos = {};
@@ -1648,7 +2018,7 @@ const motorFalso = (log = []) => ({
     const escrito = ab.escribir(CLAVE_CUE, serializarCue(recordarActual(cueVacio(), { id: 'w', nombre: 'Wave', canales: '3-4' })));
     const vuelta = leerCueGuardado(ab.leer(CLAVE_CUE));
     ok('cue_e4_almacen_nunca_lanza', lanzo === null && igual(vistos, { getterLanza: [null, false], sinStorage: [null, false], noEsStorage: [null, false], getItemLanza: [null, true],
-      setItemLanza: ['x', false], noEsTexto: [null, true] }) && escrito === true && igual(vuelta, ACT({ id: 'w', nombre: 'Wave', canales: '3-4' })), { lanzo, vistos, vuelta });
+      setItemLanza: ['x', false], noEsTexto: [null, true], sinGetter: [null, false] }) && escrito === true && igual(vuelta, ACT({ id: 'w', nombre: 'Wave', canales: '3-4' })), { lanzo, vistos, vuelta });
 
     // u6: se serializa SÓLO el esquema: nunca activo, volumen ni maxChannelCount (ni arriba, ni en actual, ni en salidas).
     const sucio = { activo: { A: true }, volumen: 0.9, maxChannelCount: 4,
@@ -1669,39 +2039,39 @@ const motorFalso = (log = []) => ({
       textoAviso('volvio-lista', 'Wave'), textoAviso('volvio-lista', ' ')];
     ok('cue_e4_avisos', igual(av4, ['La salida de audífonos guardada «Wave» no está conectada. Conéctala o elige otra.', 'La salida de audífonos guardada no está conectada. Conéctala o elige otra.',
       'Hay más de una salida llamada «Headphones». Elige cuál y pulsa «Usar».', 'Hay más de una salida con ese nombre. Elige cuál y pulsa «Usar».',
-      'Volvió «Wave». Cue listo (apagado).', 'Volvió la salida de audífonos. Cue listo (apagado).']), { av4 });
+      'Volvió «Wave». Audífonos listos (apagados).', 'Volvió la salida de audífonos. Audífonos listos (apagados).']), { av4 });
   }
 
   // textoAviso.
   const N = 'Headphones (Elgato Wave:XLR)';
   const avisos = {
-    'no-conectada': 'La salida de audífonos «Headphones (Elgato Wave:XLR)» no está conectada. Cue apagado.',
-    desconectada: 'Se desconectó «Headphones (Elgato Wave:XLR)». Cue apagado; el master sigue igual.',
-    NotFoundError: 'No se encontró la salida «Headphones (Elgato Wave:XLR)». Cue apagado; el master sigue igual.',
-    NotAllowedError: 'El navegador no dejó usar la salida «Headphones (Elgato Wave:XLR)». Cue apagado; el master sigue igual.',
-    'misma-salida': 'Esa salida es la misma del master: el cue sonaría por los mismos altavoces.',
-    AbortError: 'No se pudo abrir la salida de audífonos (AbortError). Cue apagado; el master sigue igual.',
+    'no-conectada': 'La salida de audífonos «Headphones (Elgato Wave:XLR)» no está conectada. Audífonos apagados.',
+    desconectada: 'Se desconectó «Headphones (Elgato Wave:XLR)». Audífonos apagados; el master sigue igual.',
+    NotFoundError: 'No se encontró la salida «Headphones (Elgato Wave:XLR)». Audífonos apagados; el master sigue igual.',
+    NotAllowedError: 'El navegador no dejó usar la salida «Headphones (Elgato Wave:XLR)». Audífonos apagados; el master sigue igual.',
+    'misma-salida': 'Esa salida es la misma del master: la preescucha sonaría por los mismos altavoces.',
+    AbortError: 'No se pudo abrir la salida de audífonos (AbortError). Audífonos apagados; el master sigue igual.',
   };
   const malos = Object.entries(avisos).filter(([m, t]) => textoAviso(m, N) !== t).map(([m]) => [m, textoAviso(m, N)]);
   ok('cue_aviso_textos', malos.length === 0, { malos });
   ok('cue_aviso_invalidstate_es_null', textoAviso('InvalidStateError', N) === null && textoAviso('InvalidStateError', '') === null);
   // Sin nombre: la frase habla de «la salida de audífonos», sin comillas ni «esa salida».
   const sinNombre = {
-    'no-conectada': 'La salida de audífonos no está conectada. Cue apagado.',
-    desconectada: 'Se desconectó la salida de audífonos. Cue apagado; el master sigue igual.',
-    NotFoundError: 'No se encontró la salida de audífonos. Cue apagado; el master sigue igual.',
-    NotAllowedError: 'El navegador no dejó usar la salida de audífonos. Cue apagado; el master sigue igual.',
-    AbortError: 'No se pudo abrir la salida de audífonos (AbortError). Cue apagado; el master sigue igual.',
+    'no-conectada': 'La salida de audífonos no está conectada. Audífonos apagados.',
+    desconectada: 'Se desconectó la salida de audífonos. Audífonos apagados; el master sigue igual.',
+    NotFoundError: 'No se encontró la salida de audífonos. Audífonos apagados; el master sigue igual.',
+    NotAllowedError: 'El navegador no dejó usar la salida de audífonos. Audífonos apagados; el master sigue igual.',
+    AbortError: 'No se pudo abrir la salida de audífonos (AbortError). Audífonos apagados; el master sigue igual.',
   };
   const malosVacio = Object.entries(sinNombre).flatMap(([m, t]) => ['', '   ', undefined, null].filter((n) => textoAviso(m, n) !== t).map((n) => [m, n, textoAviso(m, n)]));
   ok('cue_aviso_nombre_vacio', malosVacio.length === 0
-    && textoAviso(undefined, N) === 'No se pudo abrir la salida de audífonos (error desconocido). Cue apagado; el master sigue igual.', { malosVacio });
+    && textoAviso(undefined, N) === 'No se pudo abrir la salida de audífonos (error desconocido). Audífonos apagados; el master sigue igual.', { malosVacio });
   // e2c: los canales del cue y su aviso.
   const canalesMalos = [null, '', '3-4 ', '5-6', '1-2,3-4', 34, 3, {}, ['3-4']].filter((v) => validarCanales(v) !== null);
   ok('cue_validar_canales', validarCanales(undefined) === '1-2' && validarCanales('1-2') === '1-2' && validarCanales('3-4') === '3-4' && canalesMalos.length === 0, { canalesMalos });
   const sin34 = ['', '   ', undefined, null].map((n) => textoAviso('sin-canales-3-4', n));
-  ok('cue_aviso_sin_canales_3_4', textoAviso('sin-canales-3-4', N) === `La salida «${N}» no tiene canales 3-4. Cue apagado; el master sigue igual.`
-    && sin34.every((t) => t === 'La salida de audífonos no tiene canales 3-4. Cue apagado; el master sigue igual.'), { conNombre: textoAviso('sin-canales-3-4', N), sin34 });
+  ok('cue_aviso_sin_canales_3_4', textoAviso('sin-canales-3-4', N) === `La salida «${N}» no tiene canales 3-4. Audífonos apagados; el master sigue igual.`
+    && sin34.every((t) => t === 'La salida de audífonos no tiene canales 3-4. Audífonos apagados; el master sigue igual.'), { conNombre: textoAviso('sin-canales-3-4', N), sin34 });
 }
 
 // ── cue.js (sub-paso e3a): lo puro del selector de audífonos ──
@@ -1733,12 +2103,12 @@ const motorFalso = (log = []) => ({
   ok('cue_textos_lista_salidas', malosLista.length === 0 && textoListaSalidas('error', 'NotReadableError') === 'No se pudo pedir el permiso de micrófono (NotReadableError).'
     && textoListaSalidas('error') === 'No se pudo pedir el permiso de micrófono (error desconocido).' && textoListaSalidas('lista') === null && textoListaSalidas('otra') === null,
   { malosLista, error: textoListaSalidas('error', 'NotReadableError') });
-  ok('cue_texto_sin_soporte', textoListaSalidas('sin-soporte') === 'Este navegador no puede mandar el cue a otra salida.', { t: textoListaSalidas('sin-soporte') });
+  ok('cue_texto_sin_soporte', textoListaSalidas('sin-soporte') === 'Este navegador no puede mandar la preescucha a otra salida.', { t: textoListaSalidas('sin-soporte') });
   // La línea de estado del cue: 'lista' con o sin contexto; 'error' → null (el aviso del motor va aparte).
   const est = [textoEstadoCue('sin-salida', '', '1-2', false), textoEstadoCue('abriendo', 'Línea (2- DDJ-400)', '3-4', true), textoEstadoCue('lista', 'Línea (2- DDJ-400)', '3-4', true),
     textoEstadoCue('lista', 'Headphones', '1-2', false), textoEstadoCue('error', 'Headphones', '1-2', false), textoEstadoCue('otro', 'x', '1-2', true)];
   ok('cue_texto_estado_cue', JSON.stringify(est) === JSON.stringify(['Sin salida de audífonos.', 'Abriendo «Línea (2- DDJ-400)»…', 'Listo: «Línea (2- DDJ-400)» · canales 3-4.',
-    '«Headphones» · canales 1-2. Se abre al cargar una pista o al activar un cue.', null, null]), { est });
+    '«Headphones» · canales 1-2. Se abre al cargar una pista o al activar la preescucha.', null, null]), { est });
 }
 
 // ── cue.js (sub-paso e3b): botones Cue, volumen y desfase; la vuelta de una salida y la pista DDJ ──
@@ -1748,12 +2118,12 @@ const motorFalso = (log = []) => ({
     textoCuesActivos(null), textoCuesActivos({ A: 1, B: 'si' })];
   const est = [textoEstadoCue('lista', 'Línea (2- DDJ-400)', '3-4', true, { A: true, B: true }), textoEstadoCue('lista', 'Headphones', '1-2', false, { A: false, B: true }),
     textoEstadoCue('lista', 'Headphones', '1-2', true, { A: false, B: false }), textoEstadoCue('abriendo', 'Headphones', '1-2', true, { A: true, B: false })];
-  ok('cue_texto_cues_activos_y_estado', JSON.stringify(act) === JSON.stringify(['cue A', 'cue B', 'cue A y B', '', '', ''])
-    && JSON.stringify(est) === JSON.stringify(['Listo: «Línea (2- DDJ-400)» · canales 3-4 · cue A y B.', '«Headphones» · canales 1-2 · cue B. Se abre al cargar una pista o al activar un cue.',
+  ok('cue_texto_cues_activos_y_estado', JSON.stringify(act) === JSON.stringify(['audífonos A', 'audífonos B', 'audífonos A y B', '', '', ''])
+    && JSON.stringify(est) === JSON.stringify(['Listo: «Línea (2- DDJ-400)» · canales 3-4 · audífonos A y B.', '«Headphones» · canales 1-2 · audífonos B. Se abre al cargar una pista o al activar la preescucha.',
       'Listo: «Headphones» · canales 1-2.', 'Abriendo «Headphones»…']), { act, est });
-  const SIN = 'Elige la salida de audífonos en «Audífonos (cue)»', ERR = 'La salida falló: quítala o elige otra';
+  const SIN = 'Elige la salida de audífonos en «Audífonos»', ERR = 'La salida falló: quítala o elige otra';
   // e4b: cada estado lleva además su `motivo` (el renglón visible); null con el botón habilitado.
-  const M_SIN = 'Para usar Cue, elige una salida de audífonos abajo, en «Audífonos (cue)».', M_ERR = 'Cue no disponible: la salida de audífonos falló. Quítala o elige otra.';
+  const M_SIN = 'Para usar los audífonos, elige una salida abajo, en «Audífonos».', M_ERR = 'Audífonos no disponibles: la salida falló. Quítala o elige otra.';
   const bot = ['sin-salida', 'abriendo', 'lista', 'error', null, 'otro'].map((e) => estadoBotonCue(e));
   ok('cue_boton_cue_estados', JSON.stringify(bot) === JSON.stringify([{ habilitado: false, titulo: SIN, motivo: M_SIN }, { habilitado: true, titulo: null, motivo: null },
     { habilitado: true, titulo: null, motivo: null }, { habilitado: false, titulo: ERR, motivo: M_ERR }, { habilitado: false, titulo: SIN, motivo: M_SIN },
@@ -1761,7 +2131,7 @@ const motorFalso = (log = []) => ({
   // e4b: el motivo en los TRES casos (sin salida, error, la que falta) con los textos escritos acá; `ausente` gana sobre
   // 'sin-salida' y 'error' pero nunca deshabilita un botón habilitado; un ausente vacío o que no es texto no cuenta.
   {
-    const W = 'Headphones (Elgato Wave:XLR)', M_AUS = `Cue no disponible: conecta «${W}» o elige otra salida.`;
+    const W = 'Headphones (Elgato Wave:XLR)', M_AUS = `Audífonos no disponibles: conecta «${W}» o elige otra salida.`;
     const casos = [['sin-salida', null], ['error', null], ['sin-salida', W], ['error', W], ['lista', W], ['abriendo', W], ['sin-salida', ''], ['sin-salida', '  '], ['error', 7], [null, W]];
     const r = casos.map(([e, a]) => estadoBotonCue(e, a));
     const esp = [{ h: false, m: M_SIN }, { h: false, m: M_ERR }, { h: false, m: M_AUS }, { h: false, m: M_AUS }, { h: true, m: null }, { h: true, m: null },
@@ -1780,8 +2150,8 @@ const motorFalso = (log = []) => ({
       desfaseAlUsar(g, { id: 'z', nombre: 'Cero' }, 40), desfaseAlUsar(null, { id: 'w', nombre: 'Wave' }, 3), desfaseAlUsar(g, null, 3), desfaseAlUsar(cueVacio(), { id: 'w', nombre: 'Wave' }, -8)];
     ok('cue_e4b_desfase_al_usar', JSON.stringify(r) === JSON.stringify([23, null, 23, null, null, 9, 0, null, null, null]), { r });
   }
-  const VACIO = 'Cue activo: carga una canción y dale play para oírla en los audífonos.';
-  const PAUSA = 'Cue activo: dale play para preescuchar. En esta versión el cue no suena en pausa: baja el volumen del deck o el crossfader para que no salga por el master.';
+  const VACIO = 'Audífonos activos: carga una canción y dale play para oírla en los audífonos.';
+  const PAUSA = 'Audífonos activos: dale play para preescuchar. En esta versión la preescucha no suena en pausa: baja el volumen del deck o el crossfader para que no salga por el master.';
   const notas = [textoNotaCue({ activo: true, cargado: false, sonando: false }), textoNotaCue({ activo: true, cargado: true, sonando: false }),
     textoNotaCue({ activo: true, cargado: true, sonando: true }), textoNotaCue({ activo: false, cargado: true, sonando: false }), textoNotaCue({ activo: false, cargado: false, sonando: false }),
     textoNotaCue(), textoNotaCue({ activo: 1, cargado: true })];
@@ -2006,6 +2376,1602 @@ const motorFalso = (log = []) => ({
     }
   } catch (e) {
     ok('salidas_sin_excepciones', false, { lanzo: String(e?.stack ?? e) });
+  }
+}
+
+// ── Contrato del proveedor (DJ-V2 0c2): validarProveedor, almacenSeguro, ganchos, PistaDj y el proveedor de SonoraRev ──
+{
+  const mismo = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const fn = () => {};
+  const lanza = () => { throw new Error('x'); };
+  const completo = () => ({ nombre: 'X', biblioteca: { listar: async () => [] }, bajar: async () => ({ ok: false, error: { tipo: 'red', mensaje: 'm' } }),
+    almacen: { leer: () => null, escribir: () => true, borrar: () => true } });
+  const sr = crearProveedorSonoraRev({ obtenerToken: () => 'T', listar: async () => [], suscribir: () => fn, insignia: fn, alActivar: fn, alDesactivar: fn, obtenerStorage: () => undefined });
+  const vSr = validarProveedor(sr);
+  ok('prov_valida_completo_y_el_de_sonorarev', validarProveedor(completo()).ok === true && vSr.ok === true && sr.nombre === 'SonoraRev'
+    && validarProveedor({ ...completo(), anfitrion: {} }).ok === true, { vSr });
+
+  const sin = (cambio) => { const p = completo(); cambio(p); return validarProveedor(p); };
+  const casos = {
+    nulo: validarProveedor(null), numero: validarProveedor(3),
+    sinNombre: sin((p) => { p.nombre = '  '; }), sinListar: sin((p) => { p.biblioteca = {}; }), suscribirMalo: sin((p) => { p.biblioteca.suscribir = 1; }),
+    sinBajar: sin((p) => { delete p.bajar; }), sinBorrar: sin((p) => { delete p.almacen.borrar; }), sinAlmacen: sin((p) => { delete p.almacen; }),
+    anfitrionMalo: sin((p) => { p.anfitrion = { alActivar: 'x', insignia: 3 }; }), anfitrionNulo: sin((p) => { p.anfitrion = null; }),
+  };
+  const faltan = { nulo: ['proveedor'], numero: ['proveedor'], sinNombre: ['nombre'], sinListar: ['biblioteca.listar'], suscribirMalo: ['biblioteca.suscribir'],
+    sinBajar: ['bajar'], sinBorrar: ['almacen.borrar'], sinAlmacen: ['almacen.leer', 'almacen.escribir', 'almacen.borrar'],
+    anfitrionMalo: ['anfitrion.alActivar', 'anfitrion.insignia'], anfitrionNulo: ['anfitrion'] };
+  ok('prov_rechaza_incompletos_y_dice_que_falta', Object.entries(faltan).every(([k, f]) => casos[k].ok === false && mismo(casos[k].faltan, f)), { casos });
+
+  // Un almacen que lanza (o que devuelve cualquier cosa, o que no existe) no rompe: leer → null, escribir/borrar → false.
+  const malos = { lanzaTodo: { leer: lanza, escribir: lanza, borrar: lanza }, noTexto: { leer: () => 42, escribir: () => 'si', borrar: () => 1 }, vacio: {}, nulo: null };
+  let lanzoA = null;
+  const vistosA = {};
+  try { for (const [k, a] of Object.entries(malos)) { const s = almacenSeguro(a); vistosA[k] = [s.leer('cue'), s.escribir('cue', 'v'), s.borrar('cue')]; } } catch (e) { lanzoA = String(e); }
+  const bien = almacenSeguro({ leer: () => 'v', escribir: () => true, borrar: () => true });
+  ok('prov_almacen_que_lanza_no_rompe', lanzoA === null && Object.values(vistosA).length === 4 && Object.values(vistosA).every((v) => mismo(v, [null, false, false]))
+    && mismo([bien.leer('k'), bien.escribir('k', 'v'), bien.borrar('k')], ['v', true, true]), { lanzoA, vistosA });
+
+  const llamadas = [];
+  let lanzoG = null;
+  try {
+    llamarGancho({ alActivar: () => llamadas.push('a') }, 'alActivar');
+    llamarGancho({ alDesactivar: lanza }, 'alDesactivar');
+    llamarGancho(undefined, 'alActivar');
+    llamarGancho({ alActivar: 3 }, 'alActivar');
+  } catch (e) { lanzoG = String(e); }
+  ok('prov_ganchos_opcionales_y_sin_lanzar', lanzoG === null && mismo(llamadas, ['a']), { lanzoG, llamadas });
+
+  // Traduccion de claves de SonoraRev: 'cue' → 'djCue' (la de siempre), lo demas → 'djrev:sonorarev:<k>'.
+  const guardado = new Map();
+  const st = { getItem: (k) => (guardado.has(k) ? guardado.get(k) : null), setItem: (k, v) => { guardado.set(k, String(v)); }, removeItem: (k) => { guardado.delete(k); } };
+  const alm = crearAlmacenSonoraRev(() => st);
+  const e1 = alm.escribir('cue', 'C'), e2 = alm.escribir('bpm', 'B');
+  const claves = [...guardado.keys()].sort();
+  const l1 = alm.leer('cue'), l2 = alm.leer('bpm'), l3 = alm.leer('nada');
+  const b1 = alm.borrar('cue');
+  ok('prov_sonorarev_traduce_claves', e1 === true && e2 === true && mismo(claves, ['djCue', 'djrev:sonorarev:bpm']) && l1 === 'C' && l2 === 'B' && l3 === null
+    && b1 === true && !guardado.has('djCue') && guardado.get('djrev:sonorarev:bpm') === 'B' && claveReal(CLAVE_CUE) === 'djCue'
+    && claveReal('toString') === 'djrev:sonorarev:toString' && CLAVES_GUARDADAS.cue === 'djCue' && PREFIJO_CLAVES === 'djrev:sonorarev:', { claves, l1, l2, l3 });
+
+  // PUNTO 1 de 0c2: lo que Oscar YA tiene guardado en 'djCue', con el formato REAL de hoy (serializarCue de cue.js:
+  // v, actual { id, nombre, canales }, salidas [{ id, nombre, desfaseMs, usada }]), se lee IGUAL por el almacen del
+  // proveedor que por la lectura de antes (crearAlmacen sobre localStorage, clave 'djCue'). Y lo que se escribe por el
+  // camino nuevo queda en 'djCue', donde la lectura de antes lo encuentra.
+  const VIEJO = '{"v":1,"actual":{"id":"8f2c41d07a9b","nombre":"Altavoces (DDJ-400)","canales":"3-4"},"salidas":[{"id":"8f2c41d07a9b","nombre":"Altavoces (DDJ-400)","desfaseMs":-12,"usada":1765400000000},{"id":"c1d2e3","nombre":"Auriculares (Realtek(R) Audio)","desfaseMs":23,"usada":1765300000000}]}';
+  const ls = new Map([['djCue', VIEJO], ['token', 'T']]);
+  const st2 = { getItem: (k) => (ls.has(k) ? ls.get(k) : null), setItem: (k, v) => { ls.set(k, String(v)); }, removeItem: (k) => { ls.delete(k); } };
+  const esFormatoReal = serializarCue(leerCueGuardado(VIEJO)) === VIEJO;
+  const comoAntes = leerCueGuardado(crearAlmacen(() => st2).leer('djCue'));
+  const comoAhora = leerCueGuardado(almacenSeguro(crearAlmacenSonoraRev(() => st2)).leer(CLAVE_CUE));
+  const cambiado = recordarDesfase(comoAhora, { id: 'c1d2e3', nombre: 'Auriculares (Realtek(R) Audio)' }, 30);
+  const escritoNuevo = almacenSeguro(crearAlmacenSonoraRev(() => st2)).escribir(CLAVE_CUE, serializarCue(cambiado));
+  const releido = crearAlmacen(() => st2).leer('djCue');
+  ok('prov_continuidad_djcue_guardado_viejo', esFormatoReal && comoAntes !== null && mismo(comoAhora, comoAntes)
+    && mismo(comoAhora.actual, { id: '8f2c41d07a9b', nombre: 'Altavoces (DDJ-400)', canales: '3-4' }) && comoAhora.salidas.length === 2
+    && comoAhora.salidas[0].desfaseMs === -12 && comoAhora.salidas[1].desfaseMs === 23
+    && escritoNuevo === true && releido === serializarCue(cambiado) && releido !== VIEJO && [...ls.keys()].sort().join() === 'djCue,token',
+  { esFormatoReal, comoAntes, comoAhora, releido });
+
+  // PistaDj: los campos de la fila TAL CUAL, en espanol; clave 'id:' + id (el listado no trae audio_md5); datos = la fila.
+  const fila = { id: 42, title: 'T', artist: 'A', album: 'L', duration: 120.5, sample_rate: 96000, codec: 'FLAC' };
+  const pd = aPistaDj(fila);
+  const lista = [fila, { id: 7, title: null }];
+  const m1 = aPistasDj(lista), m2 = aPistasDj(lista);
+  ok('prov_pistadj_campos_en_espanol', mismo(Object.keys(pd), ['id', 'titulo', 'artista', 'album', 'duracionSeg', 'tasaHz', 'clave', 'datos'])
+    && pd.id === 42 && pd.titulo === 'T' && pd.artista === 'A' && pd.album === 'L' && pd.duracionSeg === 120.5 && pd.tasaHz === 96000 && pd.clave === 'id:42' && pd.datos === fila
+    && m1 === m2 && m1.length === 2 && m1[1].titulo === null && m1[1].duracionSeg === undefined && m1[1].clave === 'id:7', { pd: { ...pd, datos: '(fila)' } });
+  const base = [fila];
+  const subs = [];
+  const sr2 = crearProveedorSonoraRev({ obtenerToken: () => 'T', listar: async () => base, suscribir: (f) => { subs.push(f); return () => subs.push('fuera'); }, obtenerStorage: () => undefined });
+  const x1 = await sr2.biblioteca.listar(), x2 = await sr2.biblioteca.listar();
+  const quitar = sr2.biblioteca.suscribir(fn);
+  quitar();
+  ok('prov_sonorarev_listar_y_suscribir', x1 === x2 && x1[0].clave === 'id:42' && x1[0].datos === fila && subs[0] === fn && subs[1] === 'fuera', { subs: subs.length });
+
+  // PUNTO 4 de 0c2: los avisos de bajar son EXACTAMENTE los de 0c1 (textos copiados de djrev/motor/carga.js de 73307cc).
+  const AV = {
+    html: 'El servidor devolvió una página en vez del audio (puede que haya vencido la sesión de Cloudflare Access). Recarga la página y vuelve a intentarlo.',
+    formato: 'El servidor no devolvió audio (application/json).', formatoSin: 'El servidor no devolvió audio (sin tipo).',
+    sesion: 'Tu sesión venció. Recarga la página para volver a entrar y cargar pistas.', noExiste: 'El archivo de esta pista no está en el servidor.',
+    http: 'El servidor respondió 502 al pedir el audio.', sinToken: 'No hay sesión. Recarga la página para volver a entrar.',
+    red: 'No se pudo conectar con el servidor para bajar la pista.', corte: 'Se cortó la descarga de la pista.', cancelada: 'Se canceló la carga.',
+  };
+  const c = (status, contentType) => clasificarRespuesta({ status, contentType }).error;
+  const fetch0 = globalThis.fetch;
+  const res = (body) => ({ status: 200, headers: { get: (k) => (k.toLowerCase() === 'content-type' ? 'audio/flac' : null) }, body });
+  const bajarCon = async (token, respuesta, opts) => { globalThis.fetch = async () => { if (respuesta instanceof Error) throw respuesta; return respuesta; }; try { return await crearBajarSonoraRev({ obtenerToken: () => token })({ id: 1 }, opts ?? {}); } finally { globalThis.fetch = fetch0; } };
+  const sinTok = await bajarCon(null, res(null));
+  const red = await bajarCon('T', new TypeError('Failed to fetch'));
+  const corte = await bajarCon('T', res({ getReader: () => ({ read: async () => { throw new Error('corte'); } }), cancel: async () => {} }));
+  const acx = new AbortController(); acx.abort();
+  const cancel = await bajarCon('T', Object.assign(new Error('AbortError'), { name: 'AbortError' }), { signal: acx.signal });
+  const vistosAv = { html: c(200, 'text/html')?.mensaje, formato: c(200, 'application/json')?.mensaje, formatoSin: c(200, '')?.mensaje, sesion: c(401, 'application/json')?.mensaje,
+    noExiste: c(404, 'text/plain')?.mensaje, http: c(502, 'audio/flac')?.mensaje, sinToken: sinTok.error?.mensaje, red: red.error?.mensaje, corte: corte.error?.mensaje, cancelada: cancel.error?.mensaje };
+  ok('prov_bajar_mismos_avisos_que_0c1', mismo(vistosAv, AV) && sinTok.error.tipo === 'sesion' && red.error.tipo === 'red' && corte.error.tipo === 'red' && cancel.error.tipo === 'cancelada',
+    { distintos: Object.keys(AV).filter((k) => vistosAv[k] !== AV[k]).map((k) => ({ k, visto: vistosAv[k] })) });
+}
+
+// -- DJ-V2 0c3: GUARDA DE FRONTERA de DJRev (frontera-djrev.mjs; falla cerrada) --
+// djrev/ solo importa djrev/ (o react / react-dom) y no nombra nada del anfitrion ni hace red propia; en music-client/src
+// nadie fuera de src/dj/ importa djrev/ y src/dj/ solo importa djrev/index.js. Los controles prueban que lo que no se
+// puede leer o clasificar es FALLA, con archivos falsos en memoria.
+{
+  const { cargarEsbuild, cargarPostcss, revisarDjrev, revisarInversa, revisarCssAnfitrion, revisarTokensDj, MINIMO_DJREV, HOJA_OBLIGATORIA, REGLAS_DJREV_EN_ANFITRION } = await import('./frontera-djrev.mjs');
+  const { sep } = await import('node:path');
+  let esb = null; let errEsb = null;
+  try { esb = await cargarEsbuild(ROOT); } catch (e) { errEsb = String(e?.message ?? e).split('\n')[0]; }
+  // 0a C3: el postcss del worktree (lo trae vite). Sin el, la hoja y el CSS del anfitrion son FALLA.
+  let pcss = null; let errPcss = null;
+  try { pcss = cargarPostcss(ROOT); } catch (e) { errPcss = String(e?.message ?? e).split('\n')[0]; }
+  const NO_CADENA = (f) => f.regla !== 'cadena-prohibida' && f.regla !== 'excepcion-sin-uso';
+  let d = null; let inv = null; let lanzo = null;
+  try { d = revisarDjrev({ raiz: ROOT, esb, postcss: pcss }); inv = revisarInversa({ raiz: ROOT, esb }); } catch (e) { lanzo = String(e?.message ?? e).split('\n')[0]; }
+  ok('frontera_djrev_imports_dentro_o_lista_blanca', !lanzo && !errEsb && d.archivos >= MINIMO_DJREV && d.specs >= 30 && d.fallas.filter(NO_CADENA).length === 0,
+    { errEsb, lanzo, archivos: d?.archivos, specs: d?.specs, fallas: d?.fallas.filter(NO_CADENA) });
+  ok('frontera_djrev_sin_cadenas_del_anfitrion', !lanzo && !errEsb && d.archivos >= MINIMO_DJREV && d.fallas.filter((f) => !NO_CADENA(f)).length === 0,
+    { errEsb, lanzo, fallas: d?.fallas.filter((f) => !NO_CADENA(f)) });
+  const inversaOtras = inv?.fallas.filter((f) => f.regla !== 'dj-salta-el-indice') ?? null;
+  ok('frontera_inversa_fuera_de_dj_nadie_importa_djrev', !lanzo && !errEsb && inv.archivos >= 50 && inversaOtras.length === 0,
+    { lanzo, archivos: inv?.archivos, fallas: inversaOtras });
+  const hacia = inv?.haciaDjrev ?? [];
+  ok('frontera_inversa_dj_solo_el_indice', !lanzo && !errEsb && inv.fallas.every((f) => f.regla !== 'dj-salta-el-indice')
+    && JSON.stringify(hacia) === JSON.stringify([{ archivo: 'music-client/src/dj/DjPage.jsx', destino: 'music-client/src/djrev/index.js' }]),
+  { lanzo, haciaDjrev: hacia, fallas: inv?.fallas.filter((f) => f.regla === 'dj-salta-el-indice') });
+
+  // 0a C4: el CSS del anfitrion. La hoja es obligatoria y en el CSS de music-client/src fuera de djrev/ no queda NINGUNA
+  // regla de DJRev (REGLAS_DJREV_EN_ANFITRION = 0): ninguna falla, tampoco regla-de-djrev-en-anfitrion.
+  let anf = null; let lanzoAnf = null;
+  try { anf = revisarCssAnfitrion({ raiz: ROOT, postcss: pcss }); } catch (e) { lanzoAnf = String(e?.message ?? e).split('\n')[0]; }
+  const otrasAnf = anf?.fallas.filter((f) => f.regla !== 'regla-de-djrev-en-anfitrion') ?? null;
+  ok('frontera_css_anfitrion_solo_lo_pactado', !lanzoAnf && !errPcss && anf.archivos >= 1 && otrasAnf.length === 0
+    && HOJA_OBLIGATORIA === true && REGLAS_DJREV_EN_ANFITRION === 0 && anf.reglasDeDjrev === 0 && anf.fallas.length === 0,
+  { errPcss, lanzoAnf, archivos: anf?.archivos, reglasDeDjrev: anf?.reglasDeDjrev, hojaObligatoria: HOJA_OBLIGATORIA, esperadas: REGLAS_DJREV_EN_ANFITRION, otras: otrasAnf });
+
+  // Controles: un arbol FALSO en memoria (raiz C:/falso) para cada caso; cada uno tiene que dar SU regla.
+  const RF = join('C:', 'falso');
+  const fsFalso = (archivos, { ilegibles = [] } = {}) => {
+    const m = new Map(Object.entries(archivos).filter(([, v]) => v !== null).map(([k, v]) => [join(RF, 'music-client', 'src', k), v]));
+    return {
+      listar: (dir) => [...m.keys()].filter((k) => k.startsWith(dir + sep)),
+      leer: (f) => { if (ilegibles.some((x) => f === join(RF, 'music-client', 'src', x))) throw Object.assign(new Error('EACCES'), { code: 'EACCES' }); return m.get(f); },
+      existe: (f) => m.has(f),
+    };
+  };
+  // MINIMO_DJREV archivos validos de relleno y (0a C4) la hoja con su import: el minimo pasa, la hoja obligatoria esta, y cada control solo agrega su archivo (o lo quita con null).
+  const relleno = Object.fromEntries(Array.from({ length: MINIMO_DJREV }, (_, i) => [`djrev/r${i}.js`, `export const r${i} = ${i};`]));
+  const djrev = (extra, op, mas = {}) => (esb ? revisarDjrev({ raiz: RF, esb, postcss: pcss, fs: fsFalso({ ...relleno, 'djrev/index.js': IDX, 'djrev/dj.css': HOJA, ...extra }, op), ...mas }) : null);
+  // 0a C3: la hoja y su unico importador permitido.
+  const IDX = 'import hojaDj from "./dj.css?inline"; export const h = hojaDj;';
+  const HOJA = '.dj-a { color: red; }\n.dj-a:hover .dj-b, .dj-c[data-x="y"] p::after { opacity: 1; }\n@media (max-width: 899px) { .dj-a { display: block; } }\n@keyframes dj-entra { from { opacity: 0; } to { opacity: 1; } }';
+  const conHoja = (css, extra = {}) => djrev({ 'djrev/index.js': IDX, 'djrev/dj.css': css, ...extra });
+  const EXC_INYECTADA = [['motor/cue.js', 'localStorage', 1, 'function crearAlmacen(obtener=()=>globalThis.localStorage){']];
+  const reglas = (r) => (r ? [...new Set(r.fallas.map((f) => f.regla))].sort() : ['(sin esbuild)']);
+  const CTRL = {
+    template_literal: [djrev({ 'djrev/x.js': 'const n = "midi"; export const f = () => import(`./motor/${n}.js`);' }), ['no-clasificable']],
+    import_variable: [djrev({ 'djrev/x.js': 'const p = "./r1.js"; export const f = () => import(p);' }), ['no-clasificable']],
+    import_meta_env: [djrev({ 'djrev/x.js': 'export const m = import.meta.env;' }), ['no-clasificable']],
+    require: [djrev({ 'djrev/x.js': 'const a = require("./r1.js"); export { a };' }), ['no-clasificable']],
+    utils_de_sonorarev: [djrev({ 'djrev/x.js': 'import { useListFilter } from "../utils/useListFilter.js"; export { useListFilter };', 'utils/useListFilter.js': 'export const useListFilter = 1;' }), ['fuera-de-djrev']],
+    paquete_no_blanco: [djrev({ 'djrev/x.js': 'import x from "lodash"; export { x };' }), ['fuera-de-djrev']],
+    subruta_de_react: [djrev({ 'djrev/x.js': 'import { createRoot } from "react-dom/client"; export { createRoot };' }), ['fuera-de-djrev']],
+    export_estrella_afuera: [djrev({ 'djrev/x.js': 'export * from "../context/AuthContext.jsx";', 'context/AuthContext.jsx': 'export const a = 1;' }), ['fuera-de-djrev']],
+    new_url_afuera: [djrev({ 'djrev/x.js': 'export const u = new URL("../assets/logo.png", import.meta.url);' }), ['fuera-de-djrev']],
+    no_resuelve: [djrev({ 'djrev/x.js': 'import { a } from "./no-existe.js"; export { a };' }), ['no-resuelve']],
+    ilegible: [djrev({ 'djrev/x.js': 'export const a = 1;' }, { ilegibles: ['djrev/x.js'] }), ['ilegible']],
+    no_parsea: [djrev({ 'djrev/x.js': 'export const = ;' }), ['no-parsea']],
+    extension: [djrev({ 'djrev/estilo.css': '.a{}' }), ['extension-inesperada']],
+    carpeta_vacia: [esb ? revisarDjrev({ raiz: RF, esb, fs: fsFalso({}) }) : null, ['hoja-falta', 'menos-archivos-que-el-minimo']],
+    menos_del_minimo: [esb ? revisarDjrev({ raiz: RF, esb, fs: fsFalso({ 'djrev/a.js': 'export {};' }) }) : null, ['hoja-falta', 'menos-archivos-que-el-minimo']],
+    sin_esbuild: [revisarDjrev({ raiz: RF, esb: null, fs: fsFalso(relleno) }), ['hoja-falta', 'sin-esbuild']],
+    api: [djrev({ 'djrev/x.js': 'export const u = "/api/tracks";' }), ['cadena-prohibida']],
+    stream_en_template: [djrev({ 'djrev/x.js': 'export const u = (id) => `/stream/${id}`;' }), ['cadena-prohibida']],
+    fetch_propio: [djrev({ 'djrev/x.js': 'export const b = (u) => fetch(u);' }), ['cadena-prohibida']],
+    window_location: [djrev({ 'djrev/x.js': 'export const h = () => window.location.href;' }), ['cadena-prohibida']],
+    session_storage: [djrev({ 'djrev/x.js': 'export const s = () => sessionStorage;' }), ['cadena-prohibida']],
+    bearer: [djrev({ 'djrev/x.js': 'export const h = (t) => "Bearer " + t;' }), ['cadena-prohibida']],
+    djcue_suelto: [djrev({ 'djrev/x.js': 'export const k = "djCue";' }), ['cadena-prohibida']],
+    localstorage_otro_archivo: [djrev({ 'djrev/x.js': 'export const s = () => globalThis.localStorage;' }), ['cadena-prohibida']],
+    // 1a T6: sin excepciones. El getter por defecto de antes es ahora una cadena prohibida; el mecanismo se prueba inyectando una.
+    localstorage_getter_en_cue: [djrev({ 'djrev/motor/cue.js': 'export function crearAlmacen(obtener = () => globalThis.localStorage) { return obtener; }' }), ['cadena-prohibida']],
+    excepcion_sin_uso: [djrev({ 'djrev/motor/cue.js': 'export function crearAlmacen(obtener) { return obtener; }' }, undefined, { excepciones: EXC_INYECTADA }), ['excepcion-sin-uso']],
+    excepcion_inyectada_exacta_pasa: [djrev({ 'djrev/motor/cue.js': 'export function crearAlmacen(obtener = () => globalThis.localStorage) { return obtener; }' }, undefined, { excepciones: EXC_INYECTADA }), []],
+    excepcion_inyectada_dos_veces: [djrev({ 'djrev/motor/cue.js': 'export function crearAlmacen(obtener = () => globalThis.localStorage) { return obtener; }\nexport const otra = () => localStorage;' }, undefined, { excepciones: EXC_INYECTADA }), ['cadena-prohibida']],
+    // 0a C3: la hoja de DJRev (djrev/dj.css importada SOLO por index.js con ?inline) y el CSS que no puede entrar.
+    hoja_valida: [conHoja(HOJA + '\n/* body { } url( /api/ en un comentario no es CSS */'), []],
+    otro_css: [djrev({ 'djrev/x.js': 'import "./otro.css"; export {};' }), ['css-no-permitido']],
+    importador_equivocado: [djrev({ 'djrev/index.js': 'export {};', 'djrev/ConsolaDj.jsx': IDX }), ['css-no-permitido', 'hoja-sin-importar']],
+    css_del_anfitrion: [djrev({ 'djrev/x.js': 'import "../styles/main.css"; export {};', 'styles/main.css': '.a{}' }), ['css-no-permitido']],
+    hoja_sin_inline: [djrev({ 'djrev/index.js': 'import "./dj.css"; export {};', 'djrev/dj.css': HOJA }), ['css-no-permitido', 'hoja-sin-importar']],
+    hoja_dinamica: [djrev({ 'djrev/index.js': 'export const f = () => import("./dj.css?inline");', 'djrev/dj.css': HOJA }), ['css-no-permitido', 'hoja-sin-importar']],
+    extra_css: [conHoja(HOJA, { 'djrev/extra.css': '.dj-z{}' }), ['extension-inesperada']],
+    scss: [djrev({ 'djrev/dj.scss': '.dj-z{}' }), ['extension-inesperada']],
+    hoja_sin_importar: [djrev({ 'djrev/index.js': 'export {};' }), ['hoja-sin-importar']],
+    hoja_dos_veces: [djrev({ 'djrev/index.js': IDX + '\nimport otra from "./dj.css?inline"; export { otra };', 'djrev/dj.css': HOJA }), ['hoja-importada-mas-de-una-vez']],
+    hoja_importada_sin_archivo: [djrev({ 'djrev/dj.css': null }), ['no-resuelve']],
+    hoja_obligatoria_falta: [djrev({ 'djrev/index.js': 'export {};', 'djrev/dj.css': null }), ['hoja-falta']],
+    hoja_no_parsea: [conHoja('.dj-a { color: red;'), ['no-parsea']],
+    hoja_ilegible: [djrev({ 'djrev/index.js': IDX, 'djrev/dj.css': HOJA }, { ilegibles: ['djrev/dj.css'] }), ['ilegible']],
+    arroba_import: [conHoja('@import "./otra.css";\n' + HOJA), ['css-prohibido']],
+    url_de_fondo: [conHoja('.dj-a { background: url(/img/x.png); }'), ['css-prohibido']],
+    font_face: [conHoja('@font-face { font-family: X; src: local(X); }\n' + HOJA), ['css-prohibido']],
+    selector_body: [conHoja('body { margin: 0; }'), ['selector-fuera-de-djrev']],
+    selector_root_y_universal: [conHoja(':root { --x: 1; }\n.dj-a * { margin: 0; }'), ['selector-fuera-de-djrev', 'variable-fuera-de-djrev']],
+    selector_del_anfitrion: [conHoja('.player-bar { display: none; }'), ['selector-fuera-de-djrev']],
+    clase_ajena_dentro: [conHoja('.dj-x .lib-heading { color: red; }'), ['selector-fuera-de-djrev']],
+    keyframes_ajeno: [conHoja('@keyframes spin { from { opacity: 0; } to { opacity: 1; } }'), ['keyframes-fuera-de-djrev']],
+    api_en_la_hoja: [conHoja('.dj-a::after { content: "/api/x"; }'), ['cadena-prohibida']],
+    // 0a C5: los tokens de la hoja.
+    token_del_anfitrion: [conHoja('.dj-a { color: var(--text-muted); }'), ['var-fuera-de-djrev']],
+    token_en_mayusculas: [conHoja('.dj-a { color: VAR(--text); }'), ['var-fuera-de-djrev']],
+    token_sin_respaldo: [conHoja('.dj-a { color: var(--dj-text); }'), ['var-sin-respaldo']],
+    respaldo_vacio: [conHoja('.dj-a { color: var(--dj-text, ); }'), ['var-respaldo-vacio']],
+    respaldo_anidado: [conHoja('.dj-a { color: var(--dj-text, var(--text)); }'), ['var-respaldo-anidado']],
+    variable_ajena_definida: [conHoja('.dj-a { --text-muted: red; }'), ['variable-fuera-de-djrev']],
+    arroba_property: [conHoja('@property --dj-x { syntax: "<color>"; inherits: false; initial-value: red; }\n' + HOJA), ['css-prohibido']],
+    var_fuera_de_un_valor: [conHoja('@media (min-width: var(--dj-ancho, 900px)) { .dj-a { color: red; } }'), ['var-fuera-de-declaracion']],
+    var_parentesis_en_texto: [conHoja('.dj-a::after { content: var(--dj-txt, "("); }'), ['var-no-clasificable']],
+    token_bien_formado: [conHoja('.dj-a { color: var(--dj-text, #f0f0f0); border: 1px solid var(--dj-border, rgba(0, 0, 0, .5)); --dj-propia: 1px; }'), []],
+    sin_postcss: [esb ? revisarDjrev({ raiz: RF, esb, postcss: null, fs: fsFalso({ ...relleno, 'djrev/index.js': IDX, 'djrev/dj.css': HOJA }) }) : null, ['sin-postcss']],
+    // Lo que SI pasa: __djCue, comentarios (no son codigo), react, react-dom, export from interno, import() y new URL con
+    // literal adentro (1a T6: ya no hay excepcion; cue.js sin getter por defecto).
+    validos: [djrev({
+      'djrev/motor/cue.js': '// localStorage, /api/, fetch( en un comentario no es codigo\nexport function crearAlmacen(obtener) { return obtener; }',
+      'djrev/x.js': 'import { useState } from "react"; import { flushSync } from "react-dom"; export { r1 } from "./r1.js"; export * from "./r2.js";\n'
+        + '/* window.location */ export const a = () => import("./r3.js"); export const u = new URL("./r4.js", import.meta.url); export const g = () => { window.__djCue = 1; }; export { useState, flushSync };',
+    }), []],
+  };
+  const malos = Object.entries(CTRL).filter(([, [r, esperado]]) => JSON.stringify(reglas(r)) !== JSON.stringify(esperado)).map(([k, [r, esperado]]) => ({ k, esperado, visto: reglas(r), fallas: r?.fallas }));
+  ok('frontera_controles_djrev_falla_cerrada', !!esb && malos.length === 0, { controles: Object.keys(CTRL).length, malos });
+
+  const inversa = (archivos, op) => (esb ? revisarInversa({ raiz: RF, esb, fs: fsFalso(archivos, op) }) : null);
+  const base = { 'djrev/index.js': 'export const x = 1;', 'djrev/motor/motor.js': 'export const m = 1;', 'App.jsx': 'export default 1;' };
+  const CTRL_I = {
+    componente_importa_djrev: [inversa({ ...base, 'components/X.jsx': 'import { x } from "../djrev/index.js"; export { x };' }), ['importa-djrev-fuera-de-dj']],
+    dinamico_a_djrev: [inversa({ ...base, 'components/X.jsx': 'export const f = () => import("../djrev/index.js");' }), ['importa-djrev-fuera-de-dj']],
+    dj_salta_el_indice: [inversa({ ...base, 'dj/DjPage.jsx': 'import { m } from "../djrev/motor/motor.js"; export { m };' }), ['dj-salta-el-indice']],
+    dj_a_la_carpeta: [inversa({ ...base, 'dj/DjPage.jsx': 'import x from "../djrev"; export { x };' }), ['dj-salta-el-indice']],
+    dj_importa_la_hoja: [inversa({ ...base, 'djrev/dj.css': '.dj-a{}', 'dj/DjPage.jsx': 'import h from "../djrev/dj.css?inline"; export { h };' }), ['dj-salta-el-indice']],
+    dj_importa_la_hoja_sin_inline: [inversa({ ...base, 'djrev/dj.css': '.dj-a{}', 'dj/DjPage.jsx': 'import "../djrev/dj.css"; export {};' }), ['dj-salta-el-indice']],
+    template_en_la_app: [inversa({ ...base, 'components/X.jsx': 'const n = "index"; export const f = () => import(`../djrev/${n}.js`);' }), ['no-clasificable']],
+    ilegible: [inversa({ ...base, 'components/X.jsx': 'export {};' }, { ilegibles: ['components/X.jsx'] }), ['ilegible']],
+    sin_esbuild: [revisarInversa({ raiz: RF, esb: null, fs: fsFalso(base) }), ['sin-esbuild']],
+    vacia: [inversa({ 'djrev/index.js': 'export {};' }), ['menos-archivos-que-el-minimo']],
+    validos: [inversa({ ...base, 'dj/DjPage.jsx': 'import { x } from "../djrev/index.js"; import React from "react"; export { x, React };', 'components/Y.jsx': 'export const f = () => import("../dj/DjPage.jsx");' }), []],
+  };
+  const malosI = Object.entries(CTRL_I).filter(([, [r, esperado]]) => JSON.stringify(reglas(r)) !== JSON.stringify(esperado)).map(([k, [r, esperado]]) => ({ k, esperado, visto: reglas(r), fallas: r?.fallas }));
+  ok('frontera_controles_inversa_falla_cerrada', !!esb && malosI.length === 0, { controles: Object.keys(CTRL_I).length, malos: malosI });
+
+  // 0a C3: controles de la guarda inversa de CSS (en el CSS del anfitrion, solo las clases dj- pactadas).
+  const anfitrion = (archivos, op, mas = {}) => revisarCssAnfitrion({ raiz: RF, postcss: pcss, fs: fsFalso(archivos, op), ...mas });
+  const MAIN = 'styles/main.css';
+  const CTRL_C = {
+    solo_lo_pactado: [anfitrion({ [MAIN]: '.dj-page { padding: 0; }\n.layout--dj .player-bar { display: none; }\n.dj-cargando { animation: dj-cargando-aparece 0s; }\n@keyframes dj-cargando-aparece { from { visibility: hidden; } }\n@media (max-width: 899px) { .dj-solo-escritorio { display: block; } }\n.dj-nota-normal{}\n.dj-page input[type="range"]::-webkit-slider-thumb { opacity: 1; }' }), []],
+    regla_de_djrev: [anfitrion({ [MAIN]: '.dj-page{}\n.dj-fila { height: 52px; }' }), ['regla-de-djrev-en-anfitrion']],
+    regla_de_djrev_en_media: [anfitrion({ [MAIN]: '@media (max-width: 899px) { .dj-decks { grid-template-columns: 1fr; } }' }), ['regla-de-djrev-en-anfitrion']],
+    keyframes_de_djrev: [anfitrion({ [MAIN]: '@keyframes dj-otro { from { opacity: 0; } }' }), ['regla-de-djrev-en-anfitrion']],
+    otra_hoja_fuera_de_djrev: [anfitrion({ [MAIN]: '.dj-page{}', 'components/x.css': '.dj-aviso { color: red; }' }), ['regla-de-djrev-en-anfitrion']],
+    no_parsea: [anfitrion({ [MAIN]: '.dj-page {' }), ['no-parsea']],
+    ilegible: [anfitrion({ [MAIN]: '.a{}' }, { ilegibles: [MAIN] }), ['ilegible']],
+    sin_css: [anfitrion({ 'App.jsx': 'export {};' }), ['menos-archivos-que-el-minimo']],
+    sin_postcss: [revisarCssAnfitrion({ raiz: RF, postcss: null, fs: fsFalso({ [MAIN]: '.a{}' }) }), ['sin-postcss']],
+    la_hoja_de_djrev_no_cuenta: [anfitrion({ [MAIN]: '.dj-page{}', 'djrev/dj.css': '.dj-fila{}' }), []],
+  };
+  const malosC = Object.entries(CTRL_C).filter(([, [r, esperado]]) => JSON.stringify(reglas(r)) !== JSON.stringify(esperado)).map(([k, [r, esperado]]) => ({ k, esperado, visto: reglas(r), fallas: r?.fallas }));
+  ok('frontera_controles_css_anfitrion_falla_cerrada', !!pcss && malosC.length === 0, { errPcss, controles: Object.keys(CTRL_C).length, malos: malosC });
+
+  // 0a C5: consistencia de los tokens del lado del ANFITRION (revisarTokensDj). Arbol real: los --dj-* que lee dj.css son
+  // exactamente los que mapea .dj-page, cada mapeo es var(--x) y cada respaldo es el valor de hoy en :root.
+  let tok = null; let lanzoTok = null;
+  try { tok = revisarTokensDj({ raiz: ROOT, postcss: pcss }); } catch (e) { lanzoTok = String(e?.message ?? e).split('\n')[0]; }
+  ok('frontera_tokens_anfitrion_consistentes', !lanzoTok && !errPcss && tok.ok && tok.usados.length >= 7 && JSON.stringify(tok.usados) === JSON.stringify(tok.mapeados),
+    { errPcss, lanzoTok, usados: tok?.usados, mapeados: tok?.mapeados, fallas: tok?.fallas });
+  const tokens = (archivos, op, mas = {}) => revisarTokensDj({ raiz: RF, postcss: pcss, fs: fsFalso(archivos, op), ...mas });
+  const RAIZ_T = ':root { --text: #f0f0f0; --border: #2c2c2c; --accent: #a78bfa; }\n';
+  const MAPA_T = '.dj-page { padding-bottom: 32px; --dj-text: var(--text); --dj-border: var(--border); }\n';
+  const HOJA_T = '.dj-a { color: var(--dj-text, #f0f0f0); border: 1px solid var(--dj-border, #2c2c2c); }\n.dj-b { color: var(--dj-text, #F0F0F0); }';
+  const DJ = 'djrev/dj.css';
+  const CTRL_T = {
+    validos: [tokens({ [MAIN]: RAIZ_T + MAPA_T, [DJ]: HOJA_T }), []],
+    falta_un_mapeo: [tokens({ [MAIN]: RAIZ_T + '.dj-page { --dj-text: var(--text); }', [DJ]: HOJA_T }), ['token-sin-mapeo']],
+    mapeo_de_mas: [tokens({ [MAIN]: RAIZ_T + MAPA_T.replace('}', ' --dj-accent: var(--accent); }'), [DJ]: HOJA_T }), ['mapeo-sin-uso']],
+    mapeo_a_otra_variable: [tokens({ [MAIN]: RAIZ_T + MAPA_T.replace('var(--border)', 'var(--text)'), [DJ]: HOJA_T }), ['mapeo-equivocado']],
+    mapeo_literal: [tokens({ [MAIN]: RAIZ_T + MAPA_T.replace('var(--border)', '#2c2c2c'), [DJ]: HOJA_T }), ['mapeo-equivocado']],
+    respaldo_distinto: [tokens({ [MAIN]: RAIZ_T + MAPA_T, [DJ]: HOJA_T.replace('#2c2c2c', '#2c2c2d') }), ['respaldo-distinto']],
+    el_anfitrion_cambia_su_tema: [tokens({ [MAIN]: RAIZ_T.replace('#2c2c2c', '#333333') + MAPA_T, [DJ]: HOJA_T }), ['respaldo-distinto']],
+    un_tema_redefine_la_variable: [tokens({ [MAIN]: RAIZ_T + MAPA_T + '@media (prefers-color-scheme: light) { :root { --border: #dddddd; } }', [DJ]: HOJA_T }), ['token-redefinido']],
+    variable_sin_raiz: [tokens({ [MAIN]: ':root { --text: #f0f0f0; }\n' + MAPA_T, [DJ]: HOJA_T }), ['token-sin-raiz']],
+    mapeo_fuera_de_dj_page: [tokens({ [MAIN]: RAIZ_T + MAPA_T + '.layout { --dj-text: var(--text); }', [DJ]: HOJA_T }), ['mapeo-fuera-de-dj-page']],
+    mapeo_en_un_media: [tokens({ [MAIN]: RAIZ_T + MAPA_T + '@media (max-width: 899px) { .dj-page { --dj-border: var(--border); } }', [DJ]: HOJA_T }), ['mapeo-fuera-de-dj-page']],
+    mapeo_repetido: [tokens({ [MAIN]: RAIZ_T + MAPA_T + '.dj-page { --dj-text: var(--text); }', [DJ]: HOJA_T }), ['mapeo-repetido']],
+    hoja_sin_tokens: [tokens({ [MAIN]: RAIZ_T + MAPA_T, [DJ]: '.dj-a { color: red; }' }), ['mapeo-sin-uso', 'sin-tokens']],
+    hoja_falta: [tokens({ [MAIN]: RAIZ_T + MAPA_T }), ['ilegible']],
+    hoja_no_parsea: [tokens({ [MAIN]: RAIZ_T + MAPA_T, [DJ]: '.dj-a {' }), ['no-parsea']],
+    anfitrion_ilegible: [tokens({ [MAIN]: RAIZ_T + MAPA_T, [DJ]: HOJA_T }, { ilegibles: [MAIN] }), ['ilegible']],
+    sin_css_del_anfitrion: [tokens({ [DJ]: HOJA_T }), ['menos-archivos-que-el-minimo']],
+    sin_postcss: [revisarTokensDj({ raiz: RF, postcss: null, fs: fsFalso({ [MAIN]: RAIZ_T + MAPA_T, [DJ]: HOJA_T }) }), ['sin-postcss']],
+  };
+  const malosT = Object.entries(CTRL_T).filter(([, [r, esperado]]) => JSON.stringify(reglas(r)) !== JSON.stringify(esperado)).map(([k, [r, esperado]]) => ({ k, esperado, visto: reglas(r), fallas: r?.fallas }));
+  ok('frontera_controles_tokens_falla_cerrada', !!pcss && malosT.length === 0, { errPcss, controles: Object.keys(CTRL_T).length, malos: malosT });
+}
+
+// 0c3: el almacen de localStorage de SonoraRev es una COPIA (src/dj/ ya no importa djrev/proveedor.js): tiene que portarse
+// igual que crearAlmacen de djrev en cada caso que no lanza, incluido borrar.
+{
+  const lanza = (name) => () => { throw Object.assign(new Error(name), { name }); };
+  const storages = {
+    getterLanza: lanza('SecurityError'), sinStorage: () => undefined, noEsStorage: () => ({ getItem: 1 }),
+    getItemLanza: () => ({ getItem: lanza('SecurityError'), setItem: () => {}, removeItem: lanza('SecurityError') }),
+    setItemLanza: () => ({ getItem: () => 'x', setItem: lanza('QuotaExceededError') }),
+    noEsTexto: () => ({ getItem: () => 42, setItem: () => {}, removeItem: () => {} }),
+  };
+  const correr = (crear) => {
+    const out = {};
+    for (const [k, obt] of Object.entries(storages)) { const a = crear(obt); out[k] = [a.leer('cue'), a.escribir('cue', 'v'), a.borrar('cue')]; }
+    const mapa = new Map();
+    const a = crear(() => ({ getItem: (k) => (mapa.has(k) ? mapa.get(k) : null), setItem: (k, v) => { mapa.set(k, String(v)); }, removeItem: (k) => { mapa.delete(k); } }));
+    out.bueno = [a.escribir('djCue', '{"v":1}'), a.leer('djCue'), a.borrar('djCue'), a.leer('djCue'), [...mapa.keys()]];
+    return out;
+  };
+  let lanzo = null; let local = null; let djr = null;
+  try { local = correr(crearAlmacenLocal); djr = correr(crearAlmacen); } catch (e) { lanzo = String(e?.name ?? e); }
+  ok('prov_almacen_local_igual_al_de_djrev', lanzo === null && JSON.stringify(local) === JSON.stringify(djr) && local.bueno[1] === '{"v":1}' && local.bueno[3] === null,
+    { lanzo, local, djr });
+}
+
+// DJ-V2 1a T1: lo PURO de la tira de canal (djrev/motor/canal.js): trim, EQ de banda con kill, filtro CFX por canal con
+// LP en bypass real y HP en reposo (2 Hz) al centro, constantes del aislador LR4 y la direccion de cada perilla. Se importa aca (y no arriba) para no
+// correr las lineas que cita dj-lab.
+{
+  const { ZONA_MUERTA_CANAL, TRIM_DB, EQ_DB, CRUCES, Q_LR4, Q_ALLPASS, PASO_BAJO_CFX, PASO_ALTO_CFX, HP_REPOSO, EXPONENTE_PASO_ALTO, INVERTIR,
+    gananciaTrim, gananciaBanda, frecuenciasCfx, nyquist, orientar } = await desde('music-client/src/djrev/motor/canal.js');
+  const TASAS = [44100, 48000];
+  const CENTROS = [0.5, 0.5 - ZONA_MUERTA_CANAL, 0.5 + ZONA_MUERTA_CANAL, 0.49, 0.51, 0.481, 0.519, 8192 / 16383];
+  const INVALIDOS = [NaN, undefined, null, '0.3', Infinity, -Infinity, {}];
+  const eps = 1e-9;
+  const barrido = (f) => { const out = []; for (let i = 0; i <= 1000; i++) out.push(f(i / 1000)); return out; };
+  // Monotona: nunca baja; y fuera de la zona muerta (indices < 480 y > 520) SUBE de verdad.
+  const monotona = (ys) => ys.every((y, i) => i === 0 || y >= ys[i - 1]) && ys.every((y, i) => i === 0 || (i > 480 && i <= 520) || y > ys[i - 1]);
+
+  // Constantes
+  ok('canal_constantes', ZONA_MUERTA_CANAL === 0.02 && CRUCES.gravesMedios === 250 && CRUCES.mediosAgudos === 2500
+    && Math.abs(Q_LR4 - -3.0103) < 1e-4 && Math.abs(Math.pow(10, Q_LR4 / 20) - Math.SQRT1_2) < 1e-12 && Q_ALLPASS === Math.SQRT1_2
+    && TRIM_DB.min === -12 && TRIM_DB.max === 6 && EQ_DB.min === -Infinity && EQ_DB.max === 6
+    && PASO_BAJO_CFX.hasta === 60 && PASO_ALTO_CFX.desde === 2 && PASO_ALTO_CFX.desde === HP_REPOSO && PASO_ALTO_CFX.hasta === 12000 && HP_REPOSO === 2
+    && [TRIM_DB, EQ_DB, CRUCES, PASO_BAJO_CFX, PASO_ALTO_CFX, INVERTIR].every(Object.isFrozen),
+    { ZONA_MUERTA_CANAL, TRIM_DB, EQ_DB, CRUCES, Q_LR4, Q_ALLPASS, PASO_BAJO_CFX, PASO_ALTO_CFX, HP_REPOSO });
+  ok('canal_invertir_todo_false', JSON.stringify(Object.keys(INVERTIR)) === JSON.stringify(['trim', 'agudos', 'medios', 'graves', 'cfx'])
+    && Object.values(INVERTIR).every((b) => b === false), { INVERTIR });
+  const or = [orientar(0.3, false), orientar(0.3, true), orientar(0, true), orientar(1, true), orientar(NaN, true), orientar(0.3, 'si'), orientar(7, false)];
+  ok('canal_orientar', or[0] === 0.3 && Math.abs(or[1] - 0.7) < 1e-12 && or[2] === 1 && or[3] === 0 && or[4] === 0.5 && or[5] === 0.3 && or[6] === 1, { or });
+
+  // Trim: -12 dB a la izquierda, +6 a la derecha, 0 dB exacto al centro
+  const t0 = gananciaTrim(0), t1 = gananciaTrim(1);
+  ok('canal_trim_extremos_exactos', t0 === Math.pow(10, -12 / 20) && t1 === Math.pow(10, 6 / 20)
+    && Math.abs(20 * Math.log10(t0) + 12) < 1e-12 && Math.abs(20 * Math.log10(t1) - 6) < 1e-12, { t0, t1 });
+  ok('canal_trim_zona_muerta_unidad_exacta', CENTROS.every((v) => gananciaTrim(v) === 1), { vals: CENTROS.map(gananciaTrim) });
+  const tr = barrido(gananciaTrim);
+  ok('canal_trim_monotono', monotona(tr));
+  const tb = [gananciaTrim(0.5 - ZONA_MUERTA_CANAL - eps), gananciaTrim(0.5 + ZONA_MUERTA_CANAL + eps)];
+  ok('canal_trim_continuo_en_el_borde', tb.every((g) => g !== 1 && Math.abs(g - 1) < 1e-6), { tb });
+  const tm = gananciaTrim(0.24);   // mitad de la izquierda (d = 0,5): -6 dB
+  ok('canal_trim_lineal_en_db', Math.abs(20 * Math.log10(tm) + 6) < 1e-9 && Math.abs(20 * Math.log10(gananciaTrim(0.76)) - 3) < 1e-9, { tm });
+  ok('canal_trim_invalido_al_centro_y_recorte', INVALIDOS.every((v) => gananciaTrim(v) === 1) && gananciaTrim(-3) === t0 && gananciaTrim(7) === t1);
+
+  // EQ de banda: kill = 0 exacto, +6 dB, 1 exacto al centro
+  const e0 = gananciaBanda(0), e1 = gananciaBanda(1);
+  ok('canal_eq_kill_cero_exacto', e0 === 0 && gananciaBanda(-5) === 0 && gananciaBanda(1e-6) > 0, { e0, casi: gananciaBanda(1e-6) });
+  ok('canal_eq_maximo_6_db', e1 === Math.pow(10, 6 / 20) && Math.abs(20 * Math.log10(e1) - 6) < 1e-12 && gananciaBanda(9) === e1, { e1 });
+  ok('canal_eq_zona_muerta_unidad_exacta', CENTROS.every((v) => gananciaBanda(v) === 1), { vals: CENTROS.map(gananciaBanda) });
+  ok('canal_eq_monotona', monotona(barrido(gananciaBanda)));
+  const eb = [gananciaBanda(0.5 - ZONA_MUERTA_CANAL - eps), gananciaBanda(0.5 + ZONA_MUERTA_CANAL + eps)];
+  ok('canal_eq_continua_en_el_borde', eb.every((g) => g !== 1 && Math.abs(g - 1) < 1e-6), { eb });
+  ok('canal_eq_curvas', Math.abs(gananciaBanda(0.24) - 0.25) < 1e-12 && Math.abs(20 * Math.log10(gananciaBanda(0.76)) - 3) < 1e-9,
+    { izq: gananciaBanda(0.24), der: gananciaBanda(0.76) });
+  ok('canal_eq_invalido_al_centro', INVALIDOS.every((v) => gananciaBanda(v) === 1));
+
+  // Filtro CFX al centro: LP en bypass real (Nyquist de la tasa recibida) y HP en reposo (2 Hz), extremos, borde, monotonia, a 44 100 y 48 000
+  const porTasa = Object.fromEntries(TASAS.map((sr) => {
+    const nq = sr / 2;
+    const cen = CENTROS.map((v) => frecuenciasCfx(v, sr));
+    const f0 = frecuenciasCfx(0, sr), f1 = frecuenciasCfx(1, sr);
+    const bI = frecuenciasCfx(0.5 - ZONA_MUERTA_CANAL - eps, sr), bD = frecuenciasCfx(0.5 + ZONA_MUERTA_CANAL + eps, sr);
+    const mI = frecuenciasCfx(0.24, sr), mD = frecuenciasCfx(0.76, sr);
+    const sw = barrido((v) => frecuenciasCfx(v, sr));
+    return [sr, {
+      nq,
+      bypass: nyquist(sr) === nq && cen.every((f) => f.lp === nq && f.hp === 2 && f.bypass === true),
+      extremos: f0.lp === 60 && f0.hp === 2 && f0.bypass === false && f1.lp === nq && f1.hp === 12000 && f1.bypass === false,
+      // Continuo en el borde de la zona muerta, en los DOS filtros (1a T2: el HP arranca en su reposo, sin escalón): a
+      // 1e-9 del borde el LP está a < 1e-6 relativo de Nyquist y el HP a < 1e-3 Hz de los 2 Hz del centro (1a T5: con
+      // d^0,5 la curva sigue siendo continua pero sube rápido al salir del borde: 2,0008 Hz a 1e-9; el escalón audible
+      // lo mide dj-render). Un arranque en 3 o 5 Hz queda a 1 o 3 Hz: falla igual.
+      borde: bI.bypass === false && bI.lp < nq && nq - bI.lp < nq * 1e-6 && bI.hp === 2 && bD.bypass === false && bD.lp === nq && bD.hp > 2 && bD.hp - 2 < 1e-3,
+      // El LP sigue exponencial puro (a mitad de recorrido, la media geométrica). El HP recorre d^0,5 (1a T5, a oído): a
+      // mitad de recorrido (d = 0,5) va por 2 · 6000^√0,5 = 938,83 Hz, no por la media geométrica (155 Hz).
+      exponencial: Math.abs(mI.lp - Math.sqrt(nq * 60)) < 1e-6 && mI.hp === 2 && Math.abs(mD.hp - 2 * Math.pow(6000, Math.SQRT1_2)) < 1e-6
+        && Math.abs(mD.hp - 938.8287) < 1e-3 && mD.lp === nq && EXPONENTE_PASO_ALTO === 0.5,
+      // 1a T5: la zona muerta del paso alto a la derecha (centro → 20 Hz) es < 15 % de la mitad: 20 Hz llega antes de
+      // v = 0,57 (bisección sobre la curva real; con d lineal era v = 0,647, el 29 %). Y no antes de salir de la zona muerta.
+      muertoDerecha: (() => { let a = 0.52, b = 1; for (let i = 0; i < 60; i++) { const m = (a + b) / 2; if (frecuenciasCfx(m, sr).hp < 20) a = m; else b = m; } return b < 0.57 && (b - 0.5) / 0.5 < 0.15 && b > 0.52 + 1e-9; })(),
+      // El LP sube de 60 a Nyquist y luego queda ahi; el HP queda en 2 y luego sube de 2 a 12 000. Nunca pasa de Nyquist.
+      monotono: sw.every((f, i) => i === 0 || (f.lp >= sw[i - 1].lp && f.hp >= sw[i - 1].hp)) && sw.every((f) => f.lp <= nq && f.hp <= 12000 && f.hp >= 2),
+      invalido: INVALIDOS.every((v) => { const f = frecuenciasCfx(v, sr); return f.lp === nq && f.hp === 2 && f.bypass === true; }),
+      muestra: { cen: cen[0], f0, f1, bI, bD, mI, mD },
+    }];
+  }));
+  ok('canal_cfx_zona_muerta_derecha_menor_15_44100_y_48000', TASAS.every((sr) => porTasa[sr].muertoDerecha), { por: Object.fromEntries(TASAS.map((sr) => [sr, porTasa[sr].muertoDerecha])) });
+  for (const k of ['bypass', 'extremos', 'borde', 'exponencial', 'monotono', 'invalido']) {
+    ok(`canal_cfx_${k}_44100_y_48000`, TASAS.every((sr) => porTasa[sr][k]), { porTasa: Object.fromEntries(TASAS.map((sr) => [sr, { ok: porTasa[sr][k], ...porTasa[sr].muestra }])) });
+  }
+  // El limite del LP sale de la tasa recibida: a 48 000 es 24 000 (nunca un 22 050 fijo), a 96 000 es 48 000.
+  ok('canal_cfx_lp_sale_de_la_tasa', frecuenciasCfx(0.5, 48000).lp === 24000 && frecuenciasCfx(0.5, 44100).lp === 22050 && frecuenciasCfx(1, 96000).lp === 48000,
+    { a48: frecuenciasCfx(0.5, 48000), a96: frecuenciasCfx(1, 96000) });
+  const tasasMalas = [0, -44100, NaN, Infinity, undefined, null, '44100'];
+  const lanzan = tasasMalas.map((sr) => { try { frecuenciasCfx(0.5, sr); return 'no lanzo'; } catch (e) { return e instanceof RangeError ? 'RangeError' : String(e); } });
+  ok('canal_cfx_tasa_invalida_lanza', lanzan.every((x) => x === 'RangeError'), { lanzan });
+
+  // Puro: ningun import ni nada del navegador en el codigo (sin comentarios).
+  const { readFileSync } = await import('node:fs');
+  const codigo = readFileSync(join(ROOT, 'music-client/src/djrev/motor/canal.js'), 'utf8').split('\n').map((l) => l.replace(/\/\/.*$/, '')).join('\n');
+  const vistos = ['import', 'AudioContext', 'document', 'window', 'globalThis', 'navigator', 'localStorage', 'fetch'].filter((p) => codigo.includes(p));
+  ok('canal_puro_sin_imports_ni_navegador', vistos.length === 0, { vistos });
+}
+
+// DJ-V2 1a T4a: lo PURO de una perilla (djrev/perilla.js): angulo, teclado, arrastre y texto accesible, mas textoFiltro
+// (el texto del Filtro de la Mezcla, que salio de ConsolaDj.jsx SIN cambiar su salida). Se importa aca (y no arriba) para
+// no correr las lineas que cita dj-lab.
+{
+  const { ANGULO_MAX, PASO_FINO, PASO_GRUESO, PX_RANGO, FACTOR_FINO, anguloPerilla, valorTrasTeclado, valorTrasArrastre, textoFiltro, textoPerilla } =
+    await desde('music-client/src/djrev/perilla.js');
+  const { gananciaBanda } = await desde('music-client/src/djrev/motor/canal.js');
+  const INVALIDOS = [NaN, undefined, null, '0.3', Infinity, -Infinity, {}];
+  const CENTROS = [0.5, 0.48, 0.52, 0.49, 0.51, 8192 / 16383];
+  const cerca = (a, b) => typeof a === 'number' && Math.abs(a - b) < 1e-12;
+
+  ok('perilla_constantes', ANGULO_MAX === 135 && PASO_FINO === 0.01 && PASO_GRUESO === 0.1 && PX_RANGO === 200 && FACTOR_FINO === 0.1,
+    { ANGULO_MAX, PASO_FINO, PASO_GRUESO, PX_RANGO, FACTOR_FINO });
+
+  // -- Angulo: -135 a la izquierda, +135 a la derecha, 0 al centro; recorta y lo invalido va al centro --
+  const ang = { a0: anguloPerilla(0), a1: anguloPerilla(1), a5: anguloPerilla(0.5), a25: anguloPerilla(0.25), a75: anguloPerilla(0.75) };
+  ok('perilla_angulo_extremos_y_centro', ang.a0 === -135 && ang.a1 === 135 && ang.a5 === 0, ang);
+  ok('perilla_angulo_lineal_y_con_signo', ang.a25 === -67.5 && ang.a75 === 67.5, ang);
+  let angMono = true;
+  for (let i = 1; i <= 1000; i++) if (!(anguloPerilla(i / 1000) > anguloPerilla((i - 1) / 1000))) angMono = false;
+  ok('perilla_angulo_monotono', angMono);
+  ok('perilla_angulo_recorte_e_invalidos', anguloPerilla(-3) === -135 && anguloPerilla(7) === 135 && INVALIDOS.every((v) => anguloPerilla(v) === 0),
+    { inv: INVALIDOS.map(anguloPerilla) });
+
+  // -- Teclado --
+  const tk = (v, t, s) => valorTrasTeclado(v, t, s);
+  const flechas = { up: tk(0.5, 'ArrowUp'), right: tk(0.5, 'ArrowRight'), down: tk(0.5, 'ArrowDown'), left: tk(0.5, 'ArrowLeft') };
+  ok('perilla_teclado_flechas_un_centesimo', flechas.up === 0.51 && flechas.right === 0.51 && flechas.down === 0.49 && flechas.left === 0.49, flechas);
+  const gruesos = { sUp: tk(0.5, 'ArrowUp', true), sRight: tk(0.5, 'ArrowRight', true), sDown: tk(0.5, 'ArrowDown', true), sLeft: tk(0.5, 'ArrowLeft', true),
+    pgUp: tk(0.5, 'PageUp'), pgDown: tk(0.5, 'PageDown'), sPgUp: tk(0.5, 'PageUp', true) };
+  ok('perilla_teclado_shift_y_repag_un_decimo', gruesos.sUp === 0.6 && gruesos.sRight === 0.6 && gruesos.sDown === 0.4 && gruesos.sLeft === 0.4
+    && gruesos.pgUp === 0.6 && gruesos.pgDown === 0.4 && gruesos.sPgUp === 0.6, gruesos);
+  const ini = { home: tk(0.7, 'Home'), end: tk(0.2, 'End'), homeInv: tk(NaN, 'Home'), endShift: tk(0.2, 'End', true) };
+  ok('perilla_teclado_inicio_y_fin', ini.home === 0 && ini.end === 1 && ini.homeInv === 0 && ini.endShift === 1, ini);
+  const nulos = [' ', 'Spacebar', 'Enter', 'Tab', 'a', 'Escape', undefined].map((t) => [tk(0.5, t), tk(0.5, t, true)]).flat();
+  ok('perilla_teclado_espacio_y_enter_no_hacen_nada', nulos.every((x) => x === null), { nulos });
+  const rec = { arriba: tk(0.995, 'ArrowUp'), tope: tk(1, 'ArrowUp'), abajo: tk(0.05, 'PageDown'), piso: tk(0, 'ArrowDown'), fuera: tk(7, 'ArrowDown'), fueraB: tk(-3, 'ArrowUp') };
+  ok('perilla_teclado_recorta_0_a_1', rec.arriba === 1 && rec.tope === 1 && rec.abajo === 0 && rec.piso === 0 && rec.fuera === 0.99 && rec.fueraB === 0.01, rec);
+  ok('perilla_teclado_invalido_desde_el_centro', INVALIDOS.every((v) => tk(v, 'ArrowUp') === 0.51 && tk(v, 'PageDown') === 0.4));
+  let diez = 0; for (let i = 0; i < 10; i++) diez = tk(diez, 'ArrowUp');
+  let cien = 0; for (let i = 0; i < 100; i++) cien = tk(cien, 'ArrowUp');
+  ok('perilla_teclado_pasos_sin_ruido_de_coma_flotante', diez === 0.1 && cien === 1 && tk(0.07, 'ArrowUp') === 0.08, { diez, cien });
+
+  // -- Arrastre vertical: 200 px el rango entero; hacia ARRIBA (dy negativo) sube; fino x0,1 --
+  const ar = (v0, dy, f) => valorTrasArrastre(v0, dy, f);
+  const dir = { arriba: ar(0.5, -20), abajo: ar(0.5, 20), todoArriba: ar(0, -200), todoAbajo: ar(1, 200), mitad: ar(0, -100), quieto: ar(0.3, 0) };
+  ok('perilla_arrastre_hacia_arriba_sube', dir.arriba === 0.6 && dir.abajo === 0.4 && dir.arriba > 0.5 && dir.abajo < 0.5, dir);
+  ok('perilla_arrastre_200px_todo_el_rango', dir.todoArriba === 1 && dir.todoAbajo === 0 && dir.mitad === 0.5 && dir.quieto === 0.3, dir);
+  const fino = { f20: ar(0.5, -20, true), f200: ar(0.5, -200, true), fAbajo: ar(0.5, 100, true), noBool: ar(0.5, -20, 1) };
+  ok('perilla_arrastre_fino_por_un_decimo', fino.f20 === 0.51 && fino.f200 === 0.6 && fino.fAbajo === 0.45 && fino.noBool === 0.6, fino);
+  const arRec = { sobre: ar(0.9, -100), bajo: ar(0.1, 100), fuera: ar(7, 20) };
+  ok('perilla_arrastre_recorta_0_a_1', arRec.sobre === 1 && arRec.bajo === 0 && arRec.fuera === 0.9, arRec);
+  ok('perilla_arrastre_invalidos', INVALIDOS.every((v) => ar(v, -20) === 0.6) && INVALIDOS.every((dy) => ar(0.3, dy) === 0.3),
+    { v0: INVALIDOS.map((v) => ar(v, -20)), dy: INVALIDOS.map((dy) => ar(0.3, dy)) });
+
+  // -- Textos (con las curvas de canal.js) --
+  const tp = (t, l, v, sr) => textoPerilla(t, l, v, sr);
+  const trim = { t0: tp('trim', 'A', 0), t1: tp('trim', 'B', 1), t5: tp('trim', 'A', 0.5), t36: tp('trim', 'A', 0.36), t24: tp('trim', 'B', 0.24) };
+  ok('perilla_texto_trim', trim.t0 === 'Trim A −12,0 dB' && trim.t1 === 'Trim B +6,0 dB' && trim.t5 === 'Trim A 0,0 dB' && trim.t36 === 'Trim A −3,0 dB'
+    && trim.t24 === 'Trim B −6,0 dB', trim);
+  const bandas = { kill: tp('graves', 'B', 0), plano: tp('graves', 'B', 0.5), mas: tp('graves', 'B', 0.712), max: tp('medios', 'A', 1), menos: tp('agudos', 'A', 0.24), menos26: tp('agudos', 'A', 0.26) };
+  ok('perilla_texto_bandas', bandas.kill === 'Graves B: kill' && bandas.plano === 'Graves B: plano' && bandas.mas === 'Graves B: +2,4 dB'
+    && bandas.max === 'Medios A: +6,0 dB' && bandas.menos === 'Agudos A: −12,0 dB' && bandas.menos26 === 'Agudos A: −10,7 dB', bandas);
+  const zm = CENTROS.map((v) => [tp('graves', 'A', v), tp('medios', 'B', v), tp('agudos', 'A', v), tp('filtro', 'B', v, 44100), tp('trim', 'A', v)]);
+  ok('perilla_texto_zona_muerta_plano', zm.every(([g, m, a, f, t]) => g === 'Graves A: plano' && m === 'Medios B: plano' && a === 'Agudos A: plano'
+    && f === 'Filtro B: plano' && t === 'Trim A 0,0 dB'), { zm });
+  // El texto dice lo que hace el grafo: «kill» SOLO cuando la ganancia es 0 exacto y «plano» SOLO cuando es 1 exacto.
+  let fiel = true;
+  for (let i = 0; i <= 1000; i++) {
+    const v = i / 1000, g = gananciaBanda(v), t = tp('graves', 'A', v);
+    if ((g === 0) !== (t === 'Graves A: kill') || (g === 1) !== (t === 'Graves A: plano')) fiel = false;
+  }
+  ok('perilla_texto_kill_y_plano_fieles_a_la_curva', fiel);
+  const fil = {};
+  for (const sr of [44100, 48000]) {
+    fil[sr] = { bajo: tp('filtro', 'A', 0.25, sr), alto: tp('filtro', 'B', 0.75, sr), cerrado: tp('filtro', 'A', 0, sr), abierto: tp('filtro', 'A', 1, sr),
+      borde: tp('filtro', 'A', 0.479, sr) };
+  }
+  ok('perilla_texto_filtro_44100_y_48000', fil[44100].bajo === 'Filtro A: paso bajo 1,3 kHz' && fil[48000].bajo === 'Filtro A: paso bajo 1,4 kHz'
+    && fil[44100].alto === 'Filtro B: paso alto 825 Hz' && fil[48000].alto === 'Filtro B: paso alto 825 Hz'
+    && fil[44100].cerrado === 'Filtro A: paso bajo 60 Hz' && fil[48000].cerrado === 'Filtro A: paso bajo 60 Hz'
+    && fil[44100].abierto === 'Filtro A: paso alto 12 kHz' && fil[48000].abierto === 'Filtro A: paso alto 12 kHz'
+    && fil[44100].borde === 'Filtro A: paso bajo 21,8 kHz' && fil[48000].borde === 'Filtro A: paso bajo 23,7 kHz', fil);
+  const inv = INVALIDOS.map((v) => [tp('trim', 'A', v), tp('graves', 'A', v), tp('filtro', 'A', v, 48000)]);
+  ok('perilla_texto_invalido_al_centro', inv.every(([t, g, f]) => t === 'Trim A 0,0 dB' && g === 'Graves A: plano' && f === 'Filtro A: plano'), { inv });
+  const lanza = (fn) => { try { fn(); return 'no lanzo'; } catch (e) { return e instanceof RangeError ? 'RangeError' : String(e); } };
+  const errores = { tipo: lanza(() => tp('volumen', 'A', 0.5)), proto: lanza(() => tp('toString', 'A', 0.5)), lado: lanza(() => tp('trim', 'C', 0.5)),
+    tasa: lanza(() => tp('filtro', 'A', 0.5)), tasaMala: lanza(() => tp('filtro', 'A', 0.3, NaN)), sinTasaTrim: lanza(() => tp('trim', 'A', 0.3)) };
+  ok('perilla_texto_errores_del_que_llama', errores.tipo === 'RangeError' && errores.proto === 'RangeError' && errores.lado === 'RangeError'
+    && errores.tasa === 'RangeError' && errores.tasaMala === 'RangeError' && errores.sinTasaTrim === 'no lanzo', errores);
+
+  // -- textoFiltro: el texto del Filtro de la Mezcla, IDENTICO al de ConsolaDj.jsx en 2073938. COPIA CONGELADA (con su hzTexto
+  // y el num de ControlDj.jsx de ese commit): si alguien cambia la salida, esto falla.
+  const { frecuenciasCfx } = await desde('music-client/src/djrev/motor/canal.js');
+  const numViejo = (v) => `${v < 0 ? '−' : ''}${Math.abs(v).toFixed(2).replace('.', ',')}`;
+  const hzViejo = (hz) => (hz >= 1000 ? `${String(Math.round(hz / 100) / 10).replace('.', ',')} kHz` : `${Math.round(hz)} Hz`);
+  const textoFiltroViejo = (f, tasa) => {
+    const fr = frecuenciasCfx((f + 1) / 2, tasa);
+    if (!fr.bypass && f < 0) return `${numViejo(f)} · paso bajo ${hzViejo(fr.lp)}`;
+    if (!fr.bypass) return `+${numViejo(f)} · paso alto ${hzViejo(fr.hp)}`;
+    return `${numViejo(f)} · plano`;
+  };
+  const fs = [];
+  for (let i = -2000; i <= 2000; i++) fs.push(i / 2000);
+  fs.push(-3, 7, -0, 1e-17, -1e-17, 0.04, -0.04, 0.0400000001, NaN, Infinity, -Infinity);
+  const distintos = [];
+  for (const sr of [44100, 48000, 96000]) for (const f of fs) { const a = textoFiltro(f, sr), b = textoFiltroViejo(f, sr); if (a !== b) distintos.push({ sr, f, a, b }); }
+  ok('perilla_texto_filtro_mezcla_identico_a_2073938', distintos.length === 0 && textoFiltro(-0.5, 44100) === '−0,50 · paso bajo 1,3 kHz'
+    && textoFiltro(0.5, 48000) === '+0,50 · paso alto 825 Hz' && textoFiltro(0, 44100) === '0,00 · plano',   // 825: la curva d^0,5 (1a T5)
+    { comparados: fs.length * 3, distintos: distintos.slice(0, 5) });
+
+  // Puro: solo importa canal.js y formato.js de djrev/, nada del navegador; y formato.js no importa nada.
+  const { readFileSync } = await import('node:fs');
+  const sinComentarios = (p) => readFileSync(join(ROOT, p), 'utf8').split('\n').map((l) => l.replace(/\/\/.*$/, '')).join('\n');
+  const codigo = sinComentarios('music-client/src/djrev/perilla.js');
+  const imports = [...codigo.matchAll(/\bimport\b[^;]*?from\s+'([^']+)'/g)].map((m) => m[1]);
+  const vistos = ['AudioContext', 'document', 'window', 'globalThis', 'navigator', 'localStorage', 'fetch', 'react', 'require('].filter((p) => codigo.includes(p));
+  const fmt = sinComentarios('music-client/src/djrev/formato.js');
+  ok('perilla_pura_solo_canal_y_formato', JSON.stringify(imports) === JSON.stringify(['./motor/canal.js', './formato.js']) && (codigo.match(/\bimport\b/g) ?? []).length === 2
+    && vistos.length === 0 && !/\bimport\b/.test(fmt), { imports, vistos });
+}
+
+// -- DJ-V2 rebanada 1, sub-paso 1: djrev/transporte.js (la maquina CUE estilo CDJ, reglas R1-R13) y djrev/plato.js (las
+// cuentas del plato). PUROS y sin cablear todavia. El deck FALSO anota cada llamada EN ORDEN (pausa antes de seek es parte
+// de la regla) y copia la conducta del motor: pausa sin sonar no hace nada y play() parado al final arranca desde 0.
+{
+  const { crearTransporte, MARGEN_FINAL_S } = await desde('music-client/src/djrev/transporte.js');
+  const { RPM_PLATO, anguloPlato, fraccionProgreso, offsetAnillo, debeEscribirAnillo } = await desde('music-client/src/djrev/plato.js');
+  const deckFalso = ({ cargado = true, sonando = false, duracion = 200, pos = 0, playDa = null } = {}) => {
+    const d = { cargado, sonando, duracion, pos, playDa, llamadas: [] };
+    d.api = {
+      play() {
+        d.llamadas.push('play');
+        if (d.playDa !== null) return d.playDa;
+        if (!d.cargado || d.sonando) return false;
+        if (d.pos >= d.duracion) d.pos = 0;
+        d.sonando = true;
+        return true;
+      },
+      pausa() { d.llamadas.push('pausa'); d.sonando = false; },
+      seek(s) { d.llamadas.push(`seek:${s}`); if (d.cargado) d.pos = Math.min(Math.max(0, s), d.duracion); },
+      posicion() { d.llamadas.push('posicion'); return d.pos; },
+      estado() { return { cargado: d.cargado, sonando: d.sonando, duracion: d.cargado ? d.duracion : 0, meta: null }; },
+    };
+    return d;
+  };
+  const acciones = (d) => d.llamadas.filter((x) => x !== 'posicion');   // sin las lecturas de posicion()
+  const limpio = (t) => JSON.stringify(t.estado()) === JSON.stringify({ puntoCue: 0, cueApretado: false, previsualizando: false });
+  // Arma un puntoCue: en pausa en `p`, apretar (preescucha) y soltar (vuelve a p). Deja el deck en pausa en p.
+  const fijarPunto = (d, t, p) => { d.pos = p; d.sonando = false; t.apretarCue(); t.soltarCue(); d.llamadas.length = 0; };
+
+  // R1: sin pista, todo no-op y false; tampoco con un deck null.
+  {
+    const d = deckFalso({ cargado: false }); const t = crearTransporte(d.api); const tn = crearTransporte(null);
+    let lanzo = null, r = null, rn = null;
+    try { r = [t.apretarCue(), t.soltarCue(), t.play(), t.cancelar(), t.apretarCue()]; t.reiniciar(); rn = [tn.apretarCue(), tn.play(), tn.soltarCue(), tn.cancelar()]; } catch (e) { lanzo = String(e); }
+    ok('transporte_r1_sin_pista_no_op', !lanzo && r.every((x) => x === false) && rn.every((x) => x === false) && d.llamadas.length === 0 && limpio(t) && limpio(tn),
+      { lanzo, r, rn, llamadas: d.llamadas, estado: t.estado() });
+  }
+  // R2: sonando, apretar CUE = pausa() y DESPUES seek(puntoCue); sin preescucha.
+  {
+    const d = deckFalso(); const t = crearTransporte(d.api);
+    fijarPunto(d, t, 30); t.play(); d.pos = 50; d.llamadas.length = 0;
+    const r = t.apretarCue();
+    ok('transporte_r2_sonando_pausa_y_vuelve_al_punto', r === true && JSON.stringify(acciones(d)) === JSON.stringify(['pausa', 'seek:30']) && !d.sonando && d.pos === 30
+      && t.estado().previsualizando === false && t.estado().puntoCue === 30, { r, llamadas: d.llamadas, estado: t.estado(), pos: d.pos });
+  }
+  // R3: en pausa (no al final), apretar = fija el punto en la posicion y play(); preescucha solo si play() da true.
+  {
+    const d = deckFalso({ pos: 12.5 }); const t = crearTransporte(d.api);
+    const r = t.apretarCue();
+    const e1 = t.estado(), l1 = [...d.llamadas];
+    const d2 = deckFalso({ pos: 12.5, playDa: false }); const t2 = crearTransporte(d2.api);
+    const r2 = t2.apretarCue();
+    ok('transporte_r3_pausa_fija_punto_y_preescucha', r === true && JSON.stringify(l1) === JSON.stringify(['posicion', 'play']) && e1.puntoCue === 12.5 && e1.previsualizando && e1.cueApretado
+      && d.sonando && r2 === false && t2.estado().previsualizando === false, { r, l1, e1, r2, e2: t2.estado() });
+  }
+  // R4: en pausa AL FINAL (pos >= duracion - MARGEN_FINAL_S), apretar = seek(puntoCue) sin fijar el punto ni reproducir.
+  {
+    const d = deckFalso(); const t = crearTransporte(d.api);
+    fijarPunto(d, t, 40);
+    d.pos = 199.99; const r = t.apretarCue(); const l1 = [...d.llamadas], e1 = t.estado(); t.soltarCue();
+    d.pos = 200 - MARGEN_FINAL_S; d.llamadas.length = 0; t.apretarCue(); const l2 = [...d.llamadas]; t.soltarCue();
+    d.pos = 199; d.llamadas.length = 0; t.apretarCue(); const l3 = [...d.llamadas];   // 1 s antes del final: ya NO es el final (R3)
+    ok('transporte_r4_al_final_vuelve_sin_fijar_ni_sonar', MARGEN_FINAL_S === 0.05 && r === true && JSON.stringify(l1) === JSON.stringify(['posicion', 'seek:40']) && e1.puntoCue === 40
+      && !e1.previsualizando && JSON.stringify(l2) === JSON.stringify(['posicion', 'seek:40']) && JSON.stringify(l3) === JSON.stringify(['posicion', 'play']),
+      { r, l1, e1, l2, l3 });
+  }
+  // R5: soltar con preescucha = pausa() y DESPUES seek(puntoCue); sin preescucha (CUE apretado sonando), no-op.
+  {
+    const d = deckFalso({ pos: 25 }); const t = crearTransporte(d.api);
+    t.apretarCue(); d.pos = 27; d.llamadas.length = 0;
+    const r = t.soltarCue(); const l1 = [...d.llamadas], e1 = t.estado();
+    t.play(); d.llamadas.length = 0; t.apretarCue(); d.llamadas.length = 0;   // R2: sin preescucha
+    const r2 = t.soltarCue();
+    ok('transporte_r5_soltar_pausa_y_vuelve', r === true && JSON.stringify(l1) === JSON.stringify(['pausa', 'seek:25']) && d.pos === 25 && !d.sonando
+      && !e1.previsualizando && !e1.cueApretado && r2 === false && d.llamadas.length === 0, { r, l1, e1, r2, l2: d.llamadas });
+  }
+  // R6 (D6): play() con CUE apretado y preescucha = sigue sonando; no llama deck.play() otra vez y soltar ya no pausa.
+  {
+    const d = deckFalso({ pos: 10 }); const t = crearTransporte(d.api);
+    t.apretarCue(); d.llamadas.length = 0;
+    const r = t.play(); const l1 = [...d.llamadas], e1 = t.estado();
+    const r2 = t.soltarCue();
+    ok('transporte_r6_play_con_cue_sigue_sonando', r === true && l1.length === 0 && !e1.previsualizando && e1.cueApretado && r2 === false && d.llamadas.length === 0 && d.sonando,
+      { r, l1, e1, r2, l2: d.llamadas, sonando: d.sonando });
+  }
+  // R7: play() normal: sonando -> pausa(); en pausa -> deck.play() y su resultado.
+  {
+    const d = deckFalso({ pos: 5 }); const t = crearTransporte(d.api);
+    const r1 = t.play(); const l1 = [...d.llamadas]; d.llamadas.length = 0;
+    const r2 = t.play(); const l2 = [...d.llamadas];
+    const d3 = deckFalso({ pos: 5, playDa: false }); const r3 = crearTransporte(d3.api).play();
+    ok('transporte_r7_play_alterna', r1 === true && JSON.stringify(l1) === JSON.stringify(['play']) && r2 === true && JSON.stringify(l2) === JSON.stringify(['pausa']) && !d.sonando
+      && r3 === false && JSON.stringify(d3.llamadas) === JSON.stringify(['play']), { r1, l1, r2, l2, r3 });
+  }
+  // R8: apretar repetido sin soltar (auto-repeticion, rebote MIDI) se ignora: ni en preescucha ni sonando.
+  {
+    const d = deckFalso({ pos: 10 }); const t = crearTransporte(d.api);
+    t.apretarCue(); d.pos = 11; d.llamadas.length = 0;
+    const r = [t.apretarCue(), t.apretarCue()]; const l1 = [...d.llamadas], e1 = t.estado();
+    ok('transporte_r8_repeticion_ignorada', r.every((x) => x === false) && l1.length === 0 && e1.puntoCue === 10 && e1.previsualizando && d.sonando, { r, l1, e1 });
+  }
+  // R9: soltar sin haber apretado se ignora.
+  {
+    const d = deckFalso({ pos: 10, sonando: true }); const t = crearTransporte(d.api);
+    const r = t.soltarCue();
+    ok('transporte_r9_soltar_sin_apretar', r === false && d.llamadas.length === 0 && limpio(t) && d.sonando, { r, llamadas: d.llamadas });
+  }
+  // R10: cancelar = soltar si habia CUE apretado; idempotente; sin apretar, nada.
+  {
+    const d = deckFalso({ pos: 8 }); const t = crearTransporte(d.api);
+    const r0 = t.cancelar();
+    t.apretarCue(); d.pos = 9; d.llamadas.length = 0;
+    const r1 = t.cancelar(); const l1 = [...d.llamadas]; d.llamadas.length = 0;
+    const r2 = t.cancelar();
+    ok('transporte_r10_cancelar_suelta_una_vez', r0 === false && r1 === true && JSON.stringify(l1) === JSON.stringify(['pausa', 'seek:8']) && r2 === false && d.llamadas.length === 0
+      && !t.estado().cueApretado && !t.estado().previsualizando && d.pos === 8, { r0, r1, l1, r2 });
+  }
+  // R11: reiniciar = puntoCue 0 y los flags en false, sin llamar al deck.
+  {
+    const d = deckFalso({ pos: 33 }); const t = crearTransporte(d.api);
+    t.apretarCue(); d.llamadas.length = 0;
+    const antes = t.estado();
+    t.reiniciar();
+    const r = t.soltarCue();
+    ok('transporte_r11_reiniciar_limpia_sin_deck', antes.puntoCue === 33 && antes.cueApretado && limpio(t) && d.llamadas.length === 0 && r === false, { antes, despues: t.estado(), llamadas: d.llamadas });
+  }
+  // R12: deck descargado con CUE apretado: soltar y cancelar limpian los flags SIN pausa ni seek.
+  {
+    const d = deckFalso({ pos: 15 }); const t = crearTransporte(d.api);
+    t.apretarCue(); d.cargado = false; d.sonando = false; d.llamadas.length = 0;
+    const r = t.soltarCue(); const l1 = [...d.llamadas], e1 = t.estado();
+    const d2 = deckFalso({ pos: 15 }); const t2 = crearTransporte(d2.api);
+    t2.apretarCue(); d2.cargado = false; d2.sonando = false; d2.llamadas.length = 0;
+    const r2 = t2.cancelar();
+    ok('transporte_r12_descargado_limpia_sin_deck', r === false && l1.length === 0 && !e1.cueApretado && !e1.previsualizando && r2 === false && d2.llamadas.length === 0
+      && !t2.estado().cueApretado && !t2.estado().previsualizando, { r, l1, e1, r2, l2: d2.llamadas });
+  }
+  // R13: la pista termina sola durante la preescucha: soltar no lanza y deja el deck en puntoCue.
+  {
+    const d = deckFalso({ pos: 50 }); const t = crearTransporte(d.api);
+    t.apretarCue(); d.sonando = false; d.pos = d.duracion; d.llamadas.length = 0;
+    let lanzo = null, r = null;
+    try { r = t.soltarCue(); } catch (e) { lanzo = String(e); }
+    ok('transporte_r13_fin_en_preescucha', !lanzo && d.pos === 50 && !d.sonando && acciones(d).includes('seek:50') && !t.estado().cueApretado && !t.estado().previsualizando,
+      { lanzo, r, llamadas: d.llamadas, pos: d.pos });
+  }
+  // El motor REAL (con un AudioContext falso): play() con el deck parado al final arranca DESDE 0 y devuelve true. Es lo
+  // que hace R7 al final de una pista (el transporte no lo cambia).
+  {
+    const prm = (v) => ({ value: v, setTargetAtTime() {}, setValueAtTime() {}, cancelScheduledValues() {} });
+    class NodoFin { connect(d) { return d; } disconnect() {} }
+    const arranques = [];
+    class ACFin {
+      constructor() { this.state = 'running'; this.currentTime = 5; this.sampleRate = 44100; this.destination = new NodoFin(); }
+      createGain() { const n = new NodoFin(); n.gain = prm(1); return n; }
+    createChannelSplitter() { return new NodoFin(); }
+    createAnalyser() { const n = new NodoFin(); n.getFloatTimeDomainData = (b) => b.fill(0); return n; }
+      createBiquadFilter() { const n = new NodoFin(); n.type = 'lowpass'; n.frequency = prm(350); n.Q = prm(1); n.gain = prm(0); n.detune = prm(0); return n; }
+      createBufferSource() { const n = new NodoFin(); n.start = (cuando, desde) => { arranques.push(desde); }; n.stop = () => {}; return n; }
+      resume() { return Promise.resolve(); }
+      close() { this.state = 'closed'; return Promise.resolve(); }
+    }
+    const AC0 = globalThis.AudioContext;
+    globalThis.AudioContext = ACFin;
+    let lanzo = null, antes = null, r = null, despues = null;
+    try {
+      const m = crearMotor();
+      m.asegurarContexto();
+      const dk = m.decks.A;
+      dk.cargarBuffer({ duration: 10, numberOfChannels: 2, sampleRate: 44100 });
+      dk.seek(10);
+      antes = { pos: dk.posicion(), sonando: dk.estado().sonando };
+      r = dk.play();
+      despues = { pos: dk.posicion(), sonando: dk.estado().sonando, desde: arranques.at(-1) };
+      m.cerrar();
+    } catch (e) { lanzo = String(e); } finally { globalThis.AudioContext = AC0; }
+    ok('transporte_motor_play_al_final_arranca_desde_0', !lanzo && antes?.pos === 10 && antes.sonando === false && r === true && despues?.sonando === true && despues.desde === 0 && despues.pos === 0,
+      { lanzo, antes, r, despues });
+  }
+
+  // plato.js
+  const dist = (a, b) => { const x = Math.abs(a - b) % 360; return Math.min(x, 360 - x); };
+  {
+    const conocidos = [[0, 0], [0.45, 90], [0.9, 180], [1.35, 270], [1.8, 0], [2.25, 90], [3.6, 0]];
+    const a = conocidos.map(([p, g]) => ({ p, g, a: anguloPlato(p) }));
+    ok('plato_angulo_segundos_conocidos', RPM_PLATO === 100 / 3 && a.every((x) => dist(x.a, x.g) < 1e-9) && anguloPlato(0) === 0 && dist(anguloPlato(1, 45), 270) < 1e-9, { a });
+  }
+  {
+    const fuera = [];
+    for (let p = 0; p <= 600; p += 0.37) {
+      const g = anguloPlato(p);
+      if (!(Number.isFinite(g) && g >= 0 && g < 360) || dist(anguloPlato(p + 1.8), g) > 1e-6) fuera.push({ p, g });
+    }
+    ok('plato_angulo_en_0_360_y_periodo', fuera.length === 0, { fuera: fuera.slice(0, 5) });
+  }
+  {
+    const malos = [NaN, -1, -0.0001, Infinity, -Infinity, undefined, null, '3'].map((p) => anguloPlato(p));
+    ok('plato_angulo_invalidos_cero', malos.every((g) => g === 0) && Object.is(anguloPlato(-0), 0) && anguloPlato(1, NaN) === 0, { malos });
+  }
+  {
+    const a1 = anguloPlato(1.234);
+    const t0 = performance.now(); while (performance.now() - t0 < 5) { /* pasa el tiempo */ }
+    const a2 = anguloPlato(1.234);
+    ok('plato_angulo_misma_pos_mismo_angulo', a1 === a2 && dist(a1, 246.8) < 1e-9, { a1, a2 });
+  }
+  ok('plato_progreso_extremos', fraccionProgreso(0, 200) === 0 && fraccionProgreso(200, 200) === 1 && fraccionProgreso(100, 200) === 0.5,
+    { cero: fraccionProgreso(0, 200), fin: fraccionProgreso(200, 200), mitad: fraccionProgreso(100, 200) });
+  ok('plato_progreso_recorta', fraccionProgreso(250, 200) === 1 && fraccionProgreso(-5, 200) === 0 && fraccionProgreso(Infinity, 200) === 1 && fraccionProgreso(-Infinity, 200) === 0,
+    { mayor: fraccionProgreso(250, 200), negativa: fraccionProgreso(-5, 200) });
+  {
+    const r = [];
+    for (const dur of [0, -1, NaN, Infinity, -Infinity, undefined, null, '200']) for (const pos of [0, 5, NaN]) r.push({ dur, pos, f: fraccionProgreso(pos, dur) });
+    r.push({ dur: 200, pos: NaN, f: fraccionProgreso(NaN, 200) });
+    ok('plato_progreso_dur_invalida_cero_nunca_nan', r.every((x) => x.f === 0), { malos: r.filter((x) => x.f !== 0).map((x) => ({ ...x, f: String(x.f) })) });
+  }
+  {
+    const C = 2 * Math.PI * 118;
+    const v = { ini: offsetAnillo(0, 200, C), fin: offsetAnillo(200, 200, C), mitad: offsetAnillo(100, 200, C), mayor: offsetAnillo(250, 200, C),
+      durMala: offsetAnillo(5, 0, C), cNan: offsetAnillo(5, 200, NaN), cNeg: offsetAnillo(5, 200, -1) };
+    ok('plato_offset_anillo', v.ini === C && v.fin === 0 && Math.abs(v.mitad - C / 2) < 1e-9 && v.mayor === 0 && v.durMala === C && v.cNan === 0 && v.cNeg === 0
+      && Object.values(v).every(Number.isFinite), v);
+  }
+  {
+    const v = { limite: debeEscribirAnillo(10.5, 10), pasa: debeEscribirAnillo(10.51, 10), bajaPasa: debeEscribirAnillo(9.49, 10), igual: debeEscribirAnillo(10, 10),
+      primeraNull: debeEscribirAnillo(10, null), primeraUndef: debeEscribirAnillo(10), ultimoNan: debeEscribirAnillo(10, NaN), actualNan: debeEscribirAnillo(NaN, 10),
+      umbral1: debeEscribirAnillo(11, 10, 1), umbral1Pasa: debeEscribirAnillo(11.01, 10, 1) };
+    ok('plato_umbral_anillo_limite', !v.limite && v.pasa && v.bajaPasa && !v.igual && v.primeraNull && v.primeraUndef && v.ultimoNan && !v.actualNan && !v.umbral1 && v.umbral1Pasa, v);
+  }
+
+  // Los dos son PUROS: sin imports, sin reloj ni azar, sin navegador ni audio, y sin nombres de producto.
+  const { readFileSync } = await import('node:fs');
+  const sinCom = (p) => readFileSync(join(ROOT, p), 'utf8').split('\n').map((l) => l.replace(/\/\/.*$/, '')).join('\n');
+  const PROHIBIDOS = ['import', 'require(', 'AudioContext', 'document', 'window', 'globalThis', 'navigator', 'localStorage', 'fetch', 'react', 'performance', 'Date',
+    'Math.random', 'setTimeout', 'setInterval', 'requestAnimationFrame', '.value', 'setTargetAtTime'];
+  const PRODUCTOS = /ddj|pioneer|rekordbox|virtualdj/i;
+  for (const [caso, p] of [['transporte_puro_sin_imports_ni_reloj', 'music-client/src/djrev/transporte.js'], ['plato_puro_sin_imports_ni_reloj', 'music-client/src/djrev/plato.js']]) {
+    const codigo = sinCom(p);
+    const vistos = PROHIBIDOS.filter((x) => codigo.includes(x));
+    const producto = PRODUCTOS.test(readFileSync(join(ROOT, p), 'utf8'));
+    ok(caso, vistos.length === 0 && !producto, { vistos, producto });
+  }
+}
+
+// -- DJ-V2 rebanada 1, sub-paso 2: el MIDI lee NOTAS (PLAY y CUE de transporte) y despacha alTransporte(lado, accion). Sin
+// transporte.js ni motor de audio para esto: un navigator.requestMIDIAccess falso y un alTransporte que anota.
+{
+  const { interpretarNota, MAPA_NOTAS, claveNota } = await desde('music-client/src/djrev/motor/midi.js');
+  const tic = () => new Promise((r) => setTimeout(r, 0));
+  // Un acceso MIDI falso con las entradas `nombres` (todas conectadas) y el permiso ya dado.
+  const fakeMidi = (nombres = ['PIONEER DDJ-400 MIDI 1']) => {
+    class Puerto {
+      constructor(nombre, i) { this.id = `in-${i}`; this.name = nombre; this.state = 'connected'; this.oy = new Set(); }
+      addEventListener(t, fn) { if (t === 'midimessage') this.oy.add(fn); }
+      removeEventListener(t, fn) { if (t === 'midimessage') this.oy.delete(fn); }
+      open() { return Promise.resolve(this); }
+      enviar(bytes) { for (const fn of [...this.oy]) fn({ data: Uint8Array.from(bytes), timeStamp: 100 }); }
+    }
+    const entradas = new Map(nombres.map((x, i) => [`in-${i}`, new Puerto(x, i)]));
+    const acc = { inputs: entradas, outputs: new Map(), oy: new Set(),
+      addEventListener(t, fn) { if (t === 'statechange') this.oy.add(fn); }, removeEventListener(t, fn) { if (t === 'statechange') this.oy.delete(fn); },
+      cambio(p) { for (const fn of [...this.oy]) fn({ port: p }); } };
+    const nav = { requestMIDIAccess: () => Promise.resolve(acc), permissions: { query: async () => ({ state: 'granted' }) } };
+    return { nav, acc, puertos: [...entradas.values()] };
+  };
+  // Una conexion ya enganchada. ev = lo que llega a alTransporte; log = el motor falso; perillas = llamadas a alPerilla.
+  const armar = async ({ diag = true, nombres, mapaNotas, alTransporte } = {}) => {
+    const F = fakeMidi(nombres);
+    const ev = [], log = [], perillas = [];
+    let cambios = 0;
+    const motor = motorFalso(log);
+    const cx = crearConexionMidi({ motor, diag, nav: F.nav, ahora: () => 0, alCambiar: () => { cambios++; }, alPerilla: (l, f) => perillas.push(`${l}:${f}`),
+      ...(mapaNotas ? { mapaNotas } : {}), alTransporte: alTransporte ?? ((lado, accion) => ev.push(`${lado}:${accion}`)) });
+    await cx.conectar(); await tic();
+    return { F, cx, motor, ev, log, perillas, cambios: () => cambios, ddj: F.puertos[0] };
+  };
+
+  {
+    const p = (b) => interpretarNota(b);
+    const v = { on1: p([0x90, 11, 127]), on2: p(new Uint8Array([0x91, 12, 1])), cero: p([0x90, 12, 0]), off: p([0x81, 11, 64]), off0: p([0x8f, 60, 0]), on16: p([0x9f, 127, 100]) };
+    const nulos = [[0xb0, 11, 64], [0xa0, 11, 64], [0x7f, 11, 64], [0x90, 11], [], null, undefined, [0x90, 128, 1], [0x90, 11, 200], [0xe0, 0, 64], [0xf8, 0, 0]].map(p);
+    ok('midi_nota_interpretar_on_off_y_vel_cero', JSON.stringify(v) === JSON.stringify({ on1: { canal: 1, nota: 11, apretar: true }, on2: { canal: 2, nota: 12, apretar: true },
+      cero: { canal: 1, nota: 12, apretar: false }, off: { canal: 2, nota: 11, apretar: false }, off0: { canal: 16, nota: 60, apretar: false }, on16: { canal: 16, nota: 127, apretar: true } })
+      && nulos.every((x) => x === null) && interpretar([0x90, 11, 127]) === null, { v, nulos });
+  }
+  {
+    const ent = Object.entries(MAPA_NOTAS);
+    const esperado = { '1:n11': ['transporte_play', 'A'], '1:n12': ['transporte_cue', 'A'], '2:n11': ['transporte_play', 'B'], '2:n12': ['transporte_cue', 'B'],
+      '1:n72': ['transporte_cue_soltar', 'A'], '2:n72': ['transporte_cue_soltar', 'B'] };
+    const cruces = Object.keys(MAPA_NOTAS).filter((k) => k in MAPA_DDJ400).concat(Object.keys(MAPA_DDJ400).filter((k) => k in MAPA_NOTAS));
+    ok('midi_nota_mapa_datos_aparte_verificadas', Object.isFrozen(MAPA_NOTAS) && ent.every(([, c]) => Object.isFrozen(c)) && ent.length === 6
+      && ent.every(([k, c]) => esperado[k]?.[0] === c.funcion && esperado[k]?.[1] === c.lado && c.verificado === true)
+      && claveNota(1, 11) === '1:n11' && cruces.length === 0 && Object.keys(controlesActivos(false, MAPA_NOTAS)).length === 6
+      && Object.keys(MAPA_DDJ400).length === 15, { mapa: MAPA_NOTAS, cruces });
+  }
+  {
+    const a = await armar();
+    a.ddj.enviar([0x90, 11, 100]); a.ddj.enviar([0x90, 12, 100]); a.ddj.enviar([0x91, 11, 1]); a.ddj.enviar([0x91, 12, 127]);
+    ok('midi_nota_apretar_va_al_lado_correcto', JSON.stringify(a.ev) === JSON.stringify(['A:play', 'A:cue-apretar', 'B:play', 'B:cue-apretar']) && a.log.length === 0, { ev: a.ev, log: a.log });
+  }
+  {
+    const a = await armar();
+    a.ddj.enviar([0x90, 12, 127]); a.ddj.enviar([0x90, 12, 0]); a.ddj.enviar([0x91, 12, 64]); a.ddj.enviar([0x91, 12, 0]);
+    ok('midi_nota_on_vel_cero_suelta', JSON.stringify(a.ev) === JSON.stringify(['A:cue-apretar', 'A:cue-soltar', 'B:cue-apretar', 'B:cue-soltar']), { ev: a.ev });
+  }
+  {
+    const a = await armar();
+    a.ddj.enviar([0x90, 12, 127]); a.ddj.enviar([0x80, 12, 64]); a.ddj.enviar([0x91, 12, 127]); a.ddj.enviar([0x81, 12, 0]);
+    ok('midi_nota_off_suelta', JSON.stringify(a.ev) === JSON.stringify(['A:cue-apretar', 'A:cue-soltar', 'B:cue-apretar', 'B:cue-soltar']), { ev: a.ev });
+  }
+  {
+    const a = await armar();
+    a.ddj.enviar([0x90, 11, 127]); a.ddj.enviar([0x80, 11, 0]); a.ddj.enviar([0x90, 11, 64]); a.ddj.enviar([0x90, 11, 0]);
+    ok('midi_nota_11_canal_1_no_mueve_medios_a', a.log.length === 0 && JSON.stringify(a.ev) === JSON.stringify(['A:play', 'A:play']), { log: a.log, ev: a.ev });
+  }
+  {
+    const a = await armar();
+    a.ddj.enviar([0xb0, 11, 100]); a.ddj.enviar([0xb0, 43, 5]); a.ddj.enviar([0xb0, 12, 127]); a.ddj.enviar([0xb1, 11, 64]);
+    const medios = a.log.filter((x) => x[0] === 'fijarEq' && x[2] === 'medios');
+    ok('midi_cc_11_canal_1_no_dispara_transporte', a.ev.length === 0 && medios.length === 3 && medios[0][1] === 'A' && medios[2][1] === 'B', { ev: a.ev, log: a.log });
+  }
+  {
+    const a = await armar();
+    let lanzo = null;
+    try { for (const b of [[0x90, 60, 127], [0x90, 13, 127], [0x92, 11, 127], [0x92, 12, 127], [0x96, 11, 127], [0x9f, 12, 127], [0x80, 60, 0], [0x82, 12, 0]]) a.ddj.enviar(b); } catch (e) { lanzo = String(e); }
+    ok('midi_nota_no_mapeada_o_canal_ajeno_se_ignora', !lanzo && a.ev.length === 0 && a.log.length === 0, { lanzo, ev: a.ev, log: a.log });
+  }
+  {
+    const a = await armar();
+    a.ddj.enviar([0x90, 12, 127]);
+    const antes = [...a.ev];
+    a.ddj.state = 'disconnected'; a.F.acc.cambio(a.ddj);
+    const trasDesc = [...a.ev];
+    a.F.acc.cambio(a.ddj);
+    ok('midi_nota_desconectar_suelta_el_cue', JSON.stringify(antes) === JSON.stringify(['A:cue-apretar']) && JSON.stringify(trasDesc) === JSON.stringify(['A:cue-apretar', 'A:cue-soltar'])
+      && a.ev.length === 2 && a.cx.estado().estado === 'desconectado', { ev: a.ev, estado: a.cx.estado() });
+  }
+  {
+    const a = await armar({ nombres: ['DDJ-400 puerto 1', 'DDJ-400 puerto 2'] });
+    a.F.puertos[0].enviar([0x91, 12, 127]);
+    a.F.puertos[0].state = 'disconnected'; a.F.acc.cambio(a.F.puertos[0]);
+    const tras = [...a.ev];
+    a.F.acc.cambio(a.F.puertos[0]);
+    ok('midi_nota_cambiar_de_puerto_suelta_el_cue', JSON.stringify(tras) === JSON.stringify(['B:cue-apretar', 'B:cue-soltar']) && a.ev.length === 2
+      && a.cx.estado().estado === 'conectado' && a.cx.estado().nombre === 'DDJ-400 puerto 2' && a.F.puertos[1].oy.size === 1, { ev: a.ev, estado: a.cx.estado() });
+  }
+  {
+    const a = await armar();
+    a.ddj.enviar([0x90, 12, 127]); a.ddj.enviar([0x91, 12, 127]);
+    a.cx.cerrar();
+    const tras = [...a.ev];
+    a.cx.cerrar();
+    const b = await armar();   // cerrar el MOTOR tambien suelta (motor.alCerrar -> cerrar)
+    b.ddj.enviar([0x91, 12, 127]);
+    b.motor._cierre?.();
+    ok('midi_nota_cerrar_suelta_el_cue_una_vez', JSON.stringify(tras) === JSON.stringify(['A:cue-apretar', 'B:cue-apretar', 'A:cue-soltar', 'B:cue-soltar']) && a.ev.length === 4
+      && JSON.stringify(b.ev) === JSON.stringify(['B:cue-apretar', 'B:cue-soltar']), { a: a.ev, b: b.ev });
+  }
+  {
+    const a = await armar();
+    a.ddj.enviar([0x90, 12, 0]); a.ddj.enviar([0x80, 12, 0]);   // soltar sin haber apretado
+    a.ddj.state = 'disconnected'; a.F.acc.cambio(a.ddj);
+    a.cx.cerrar();
+    ok('midi_nota_sin_cue_apretado_no_emite', a.ev.length === 0, { ev: a.ev });
+  }
+  {
+    const a = await armar();
+    a.ddj.enviar([0x90, 11, 127]); a.ddj.enviar([0x90, 12, 127]); a.ddj.enviar([0x90, 11, 127]); a.ddj.enviar([0x90, 11, 0]); a.ddj.enviar([0x80, 12, 0]); a.ddj.enviar([0x90, 11, 127]);
+    ok('midi_nota_play_no_depende_del_cue', JSON.stringify(a.ev) === JSON.stringify(['A:play', 'A:cue-apretar', 'A:play', 'A:cue-soltar', 'A:play']), { ev: a.ev });
+  }
+  {
+    const a = await armar();
+    a.ddj.enviar([0x90, 12, 127]); a.ddj.enviar([0x90, 12, 127]); a.ddj.enviar([0x90, 12, 127]); a.ddj.enviar([0x90, 12, 0]); a.ddj.enviar([0x90, 12, 0]);
+    // DJ-TREN-2: la ventana sin foco suelta el CUE en la consola; sin olvidarCues(), el apretar siguiente se perdia porque el
+    // soltar de la DDJ no llego. Olvidar no despacha nada, y un soltar tardio tampoco.
+    const b = await armar();
+    b.ddj.enviar([0x90, 12, 127]); b.cx.olvidarCues(); b.ddj.enviar([0x90, 12, 127]); b.cx.olvidarCues(); b.ddj.enviar([0x90, 12, 0]);
+    ok('midi_nota_tras_olvidar_el_siguiente_apretar_vale', JSON.stringify(b.ev) === JSON.stringify(['A:cue-apretar', 'A:cue-apretar']), { ev: b.ev });
+    ok('midi_nota_cue_solo_en_la_transicion', JSON.stringify(a.ev) === JSON.stringify(['A:cue-apretar', 'A:cue-soltar']), { ev: a.ev });
+  }
+  {
+    const a = await armar();
+    const c0 = a.cambios();
+    const s0 = [a.cx.sinSincronizar('A', 'trim'), a.cx.sinSincronizar('B', 'medios')];
+    a.ddj.enviar([0x90, 11, 127]); a.ddj.enviar([0x90, 12, 127]); a.ddj.enviar([0x80, 12, 0]); a.ddj.enviar([0x91, 12, 127]); a.ddj.enviar([0x81, 12, 0]);
+    const s1 = [a.cx.sinSincronizar('A', 'trim'), a.cx.sinSincronizar('B', 'medios')];
+    const c1 = a.cambios();
+    a.ddj.enviar([0xb0, 4, 64]);   // Trim A por CC: ese si se sincroniza
+    const s2 = a.cx.sinSincronizar('A', 'trim');
+    const c2 = a.cambios();
+    a.ddj.enviar([0x90, 12, 127]); a.ddj.enviar([0x90, 12, 0]); a.ddj.enviar([0x90, 11, 127]);
+    const s3 = [a.cx.sinSincronizar('A', 'trim'), a.cx.sinSincronizar('B', 'medios')];
+    const botones = ['transporte_play', 'transporte_cue'].flatMap((f) => ['A', 'B'].map((l) => a.cx.sinSincronizar(l, f)));
+    ok('midi_nota_no_toca_sin_sincronizar', s0.every(Boolean) && s1.every(Boolean) && s2 === false && s3[0] === false && s3[1] === true && botones.every((x) => x === false)
+      && JSON.stringify(a.perillas) === JSON.stringify(['A:trim']) && c1 === c0 && a.cambios() === c2, { s0, s1, s2, s3, botones, perillas: a.perillas, cambios: [c0, c1, c2, a.cambios()] });
+  }
+  {
+    // Una nota SIN verificar solo se escucha con diag; las del mapa real (verificadas) suenan sin el.
+    const crudas = Object.fromEntries(Object.entries(MAPA_NOTAS).map(([k, c]) => [k, { ...c, verificado: false }]));
+    const a = await armar({ diag: false, mapaNotas: crudas });
+    a.ddj.enviar([0x90, 11, 127]); a.ddj.enviar([0x90, 12, 127]); a.ddj.enviar([0x80, 12, 0]);
+    const b = await armar({ diag: false });
+    b.ddj.enviar([0x91, 11, 127]);
+    ok('midi_nota_sin_verificar_solo_con_diag', a.ev.length === 0 && JSON.stringify(b.ev) === JSON.stringify(['B:play']), { a: a.ev, b: b.ev });
+  }
+  // DJ-TREN-1: con SHIFT la DDJ manda 0x48 (CUE) y 0x47 (PLAY). Apretarlas (y soltarlas sin CUE apretado) no hace nada.
+  {
+    const a = await armar({ diag: false });
+    for (const st of [0x90, 0x91]) for (const n of [0x47, 0x48]) { a.ddj.enviar([st, n, 127]); a.ddj.enviar([st, n, 0]); a.ddj.enviar([st, n, 127]); a.ddj.enviar([st - 0x10, n, 0]); }
+    ok('midi_nota_shift_apretar_no_hace_nada', a.ev.length === 0 && a.log.length === 0, { ev: a.ev });
+  }
+  // CUE apretado y despues SHIFT: el soltar puede llegar como 0x0C o como 0x48. Suelta con el primero que llegue, una vez y en
+  // su lado; el que llegue despues, o el 0x47, no hace nada.
+  {
+    const casos = [];
+    for (const [i, lado] of ['A', 'B'].entries()) for (const fin of [[0x90 + i, 0x48, 0], [0x80 + i, 0x48, 64], [0x90 + i, 0x0c, 0]]) {
+      const a = await armar({ diag: false });
+      a.ddj.enviar([0x90 + i, 0x0c, 127]); a.ddj.enviar([0x90 + i, 0x47, 0]); a.ddj.enviar([0x91 - i, 0x48, 0]);
+      const antes = a.ev.length;
+      a.ddj.enviar(fin);
+      const tras = a.ev.join();
+      a.ddj.enviar([0x90 + i, 0x48, 0]); a.ddj.enviar([0x90 + i, 0x0c, 0]);
+      casos.push({ lado, fin, antes, bien: antes === 1 && tras === `${lado}:cue-apretar,${lado}:cue-soltar` && a.ev.length === 2 });
+    }
+    ok('midi_nota_shift_soltar_suelta_el_cue', casos.length === 6 && casos.every((c) => c.bien), casos);
+  }
+  {
+    let lanzo = null, llamadas = 0;
+    const a = await armar({ alTransporte: () => { llamadas++; throw new Error('transporte roto'); } });
+    try { a.ddj.enviar([0x90, 11, 127]); a.ddj.enviar([0x90, 12, 127]); a.ddj.enviar([0xb0, 19, 64]); a.cx.cerrar(); } catch (e) { lanzo = String(e); }
+    ok('midi_nota_alTransporte_que_lanza_no_rompe', !lanzo && llamadas === 3 && a.log.some((x) => x[0] === 'fijarVolumen'), { lanzo, llamadas, log: a.log });
+  }
+  {
+    const { readFileSync } = await import('node:fs');
+    const codigo = readFileSync(join(ROOT, 'music-client/src/djrev/motor/midi.js'), 'utf8').split('\n').map((l) => l.replace(/\/\/.*$/, '')).join('\n');
+    const imports = [...codigo.matchAll(/\bimport\b/g)].length;
+    ok('midi_no_importa_nada_ni_el_transporte', imports === 0 && !codigo.includes('transporte.js') && !codigo.includes('crearTransporte'), { imports });
+  }
+}
+
+// -- DJ-V2 rebanada 1, 3a-3c-1: djrev/colores.js (el color de cada deck: PALETA de 12, POR_DEFECTO, elegirColor con
+// intercambio, leer/serializar lo recordado y el fondo de la letra). PURO y sin cablear todavia (ConsolaDj lo usa en
+// 3a-3c-2). Cada caso envuelve sus llamadas: una funcion que lanza es una FALLA del caso, nunca corta la suite.
+{
+  const { PALETA, POR_DEFECTO, CLAVE_COLORES, PREDETERMINADO, elegirColor, leerColores, serializarColores, fondoLetra, nombreMuestra } = await desde('music-client/src/djrev/colores.js');
+  const probar = (fn) => { try { return { v: fn() }; } catch (e) { return { lanzo: String(e?.message ?? e) }; } };
+  const HEX = /^#[0-9a-f]{6}$/;
+  const AB = (A, B) => ({ A, B });
+  // La paleta: 12 colores, hex de 7 caracteres en minusculas, sin repetir, cada uno con un nombre propio no vacio.
+  {
+    const hex = PALETA.map((c) => c.hex), nom = PALETA.map((c) => c.nombre);
+    ok('colores_paleta_12_unicos_con_nombre', PALETA.length === 12 && hex.every((h) => HEX.test(h)) && new Set(hex).size === 12
+      && nom.every((n) => typeof n === 'string' && n.trim() !== '') && new Set(nom).size === 12, { hex, nom });
+  }
+  // Congelados: nadie puede cambiar la paleta ni los de fabrica en tiempo de ejecucion.
+  ok('colores_paleta_y_por_defecto_congelados', Object.isFrozen(PALETA) && PALETA.every((c) => Object.isFrozen(c)) && Object.isFrozen(POR_DEFECTO),
+    { paleta: Object.isFrozen(PALETA), elementos: PALETA.filter((c) => !Object.isFrozen(c)).length, porDefecto: Object.isFrozen(POR_DEFECTO) });
+  // Los de fabrica (D24) estan en la paleta, son distintos y son exactamente A verde y B azul; la clave logica es 'colores'.
+  ok('colores_por_defecto_en_paleta_y_distintos', POR_DEFECTO.A === '#22c55e' && POR_DEFECTO.B === '#60a5fa' && POR_DEFECTO.A !== POR_DEFECTO.B
+    && PALETA.some((c) => c.hex === POR_DEFECTO.A) && PALETA.some((c) => c.hex === POR_DEFECTO.B) && CLAVE_COLORES === 'colores', { POR_DEFECTO, CLAVE_COLORES });
+  // Elegir un color libre: cambia solo ese lado y devuelve un objeto NUEVO.
+  {
+    const a = AB('#22c55e', '#60a5fa');
+    const r = probar(() => [elegirColor(a, 'A', '#ff6347'), elegirColor(a, 'B', '#94a3b8')]);
+    const [x, y] = r.v ?? [];
+    ok('colores_elegir_sin_choque', !r.lanzo && x !== a && x.A === '#ff6347' && x.B === '#60a5fa' && y !== a && y.A === '#22c55e' && y.B === '#94a3b8', { r });
+  }
+  // Elegir el color que tiene el OTRO lado: se intercambian (el otro recibe el color anterior de este).
+  {
+    const a = AB('#22c55e', '#60a5fa');
+    const r = probar(() => [elegirColor(a, 'A', '#60a5fa'), elegirColor(a, 'B', '#22c55e')]);
+    const [x, y] = r.v ?? [];
+    ok('colores_elegir_intercambia', !r.lanzo && x !== a && x.A === '#60a5fa' && x.B === '#22c55e' && y !== a && y.A === '#60a5fa' && y.B === '#22c55e', { r });
+  }
+  // Elegir el color que ese lado ya tiene: el MISMO objeto (React no re-renderiza ni se escribe el almacen).
+  {
+    const a = AB('#ff6347', '#60a5fa');
+    const r = probar(() => [elegirColor(a, 'A', '#ff6347'), elegirColor(a, 'A', '#FF6347'), elegirColor(a, 'B', '#60a5fa')]);
+    ok('colores_elegir_el_mismo_devuelve_el_mismo_objeto', !r.lanzo && r.v.every((x) => x === a), { r: r.lanzo ?? r.v.map((x) => x === a) });
+  }
+  // 'predeterminado' (D30): solo su lado vuelve al de fabrica; si el otro lado lo tenia, se intercambian.
+  {
+    const libre = AB('#ff6347', '#94a3b8'), choque = AB('#ff6347', '#22c55e'), yaEs = AB('#22c55e', '#94a3b8');
+    const r = probar(() => [elegirColor(libre, 'A', 'predeterminado'), elegirColor(libre, 'B', 'predeterminado'), elegirColor(choque, 'A', 'predeterminado'), elegirColor(yaEs, 'A', 'predeterminado')]);
+    const [p1, p2, p3, p4] = r.v ?? [];
+    ok('colores_predeterminado_sin_choque_y_con_intercambio', !r.lanzo && p1.A === '#22c55e' && p1.B === '#94a3b8' && p2.A === '#ff6347' && p2.B === '#60a5fa'
+      && p3.A === '#22c55e' && p3.B === '#ff6347' && p4 === yaEs, { r });
+  }
+  // Lo que no vale (un hex fuera de la paleta, otro formato, un lado inexistente, un valor que no es texto): el MISMO objeto.
+  {
+    const a = AB('#22c55e', '#60a5fa');
+    const malos = [['A', '#ef4444'], ['A', 'ff6347'], ['A', '#f63'], ['A', 'rojo'], ['A', null], ['A', 12], ['C', '#ff6347'], ['a', '#ff6347'], [undefined, '#ff6347']];
+    const r = probar(() => malos.map(([l, v]) => elegirColor(a, l, v) === a));
+    ok('colores_elegir_invalidos_devuelve_el_mismo_objeto', !r.lanzo && r.v.every(Boolean), { r: r.lanzo ?? malos.filter((_, i) => !r.v[i]) });
+  }
+  // No muta su entrada: ni al elegir libre, ni al intercambiar, ni con 'predeterminado'.
+  {
+    const a = AB('#22c55e', '#60a5fa'), antes = JSON.stringify(a);
+    const r = probar(() => { elegirColor(a, 'A', '#ff6347'); elegirColor(a, 'A', '#60a5fa'); elegirColor(a, 'B', 'predeterminado'); elegirColor(a, 'B', '#22c55e'); return JSON.stringify(a); });
+    ok('colores_elegir_no_muta_la_entrada', !r.lanzo && r.v === antes, { antes, despues: r.v, lanzo: r.lanzo });
+  }
+  // leerColores: lo que no se puede leer es «nada guardado» (los de fabrica, en un objeto nuevo); un lado invalido toma
+  // su color de fabrica; A igual a B vuelve a los dos de fabrica. Nunca lanza. Y uno valido se lee tal cual.
+  {
+    const fab = JSON.stringify(POR_DEFECTO);
+    const corruptos = [
+      ['null', null, fab], ['vacio', '', fab], ['json_roto', '{"v":1,"A":', fab], ['v_distinta', '{"v":2,"A":"#ff6347","B":"#94a3b8"}', fab],
+      ['tipo_raro_numero', '5', fab], ['tipo_raro_lista', '[1,2]', fab], ['tipo_raro_null', 'null', fab], ['no_es_texto', 42, fab],
+      ['A_invalido', '{"v":1,"A":"#ef4444","B":"#94a3b8"}', JSON.stringify(AB('#22c55e', '#94a3b8'))],
+      ['B_no_es_texto', '{"v":1,"A":"#ff6347","B":7}', JSON.stringify(AB('#ff6347', '#60a5fa'))],
+      ['A_igual_a_B', '{"v":1,"A":"#ff6347","B":"#ff6347"}', fab],
+      ['invalido_choca_con_el_otro', '{"v":1,"A":"#zzzzzz","B":"#22c55e"}', fab],
+      ['valido', '{"v":1,"A":"#ff6347","B":"#94a3b8"}', JSON.stringify(AB('#ff6347', '#94a3b8'))],
+    ];
+    const res = corruptos.map(([n, t, esp]) => { const r = probar(() => leerColores(t)); return { n, ok: !r.lanzo && JSON.stringify(r.v) === esp && r.v !== POR_DEFECTO, got: r.lanzo ?? JSON.stringify(r.v) }; });
+    ok('colores_leer_corruptos_a_por_defecto', res.every((x) => x.ok), { malos: res.filter((x) => !x.ok) });
+  }
+  // Mayusculas: un hex guardado en mayusculas se acepta y se normaliza a minusculas.
+  {
+    const r = probar(() => leerColores('{"v":1,"A":"#FF6347","B":"#94A3B8"}'));
+    ok('colores_leer_mayusculas_normaliza', !r.lanzo && r.v.A === '#ff6347' && r.v.B === '#94a3b8', { r });
+  }
+  // serializar: la forma EXACTA (llaves v, A, B en ese orden) y se lee de vuelta igual.
+  {
+    const c = AB('#ff6347', '#94a3b8');
+    const r = probar(() => { const s = serializarColores(c); return { s, vuelta: leerColores(s) }; });
+    ok('colores_serializar_forma_exacta_e_ida_y_vuelta', !r.lanzo && r.v.s === '{"v":1,"A":"#ff6347","B":"#94a3b8"}' && JSON.stringify(r.v.vuelta) === JSON.stringify(c), { r });
+  }
+  // fondoLetra: el color al 14 % en canales decimales; un hex mal formado da ''.
+  {
+    const r = probar(() => [fondoLetra('#22c55e'), fondoLetra('#60A5FA'), fondoLetra('#22c55'), fondoLetra('22c55e0'), fondoLetra('#gggggg'), fondoLetra(null)]);
+    ok('colores_fondo_letra', !r.lanzo && r.v[0] === 'rgba(34, 197, 94, .14)' && r.v[1] === 'rgba(96, 165, 250, .14)' && r.v.slice(2).every((x) => x === ''), { r });
+  }
+  // 3a-3c-3: nombreMuestra, el nombre accesible de cada muestra del menu. Libre: el nombre de la paleta; el del otro deck:
+  // el aviso de intercambio; el propio: solo el nombre (elegirlo no cambia nada); mayusculas normalizan.
+  {
+    const r = probar(() => {
+      const c = AB('#22c55e', '#60a5fa');
+      return [nombreMuestra(c, 'A', '#ff6347'), nombreMuestra(c, 'A', '#60a5fa'), nombreMuestra(c, 'A', '#22c55e'),
+        nombreMuestra(c, 'B', '#22C55E'), nombreMuestra(c, 'B', '#f9a8d4')];
+    });
+    ok('colores_nombre_muestra_libre_otro_y_propio', !r.lanzo && r.v[0] === 'Rojo tomate' && r.v[1] === 'Azul, lo usa el deck B: se intercambian'
+      && r.v[2] === 'Verde' && r.v[3] === 'Verde, lo usa el deck A: se intercambian' && r.v[4] === 'Rosa claro', { r });
+  }
+  // «Predeterminado»: con y sin intercambio, y lo que no vale da '' (lado, valor fuera de la paleta, colores nulo).
+  {
+    const r = probar(() => [nombreMuestra(AB('#ff6347', '#60a5fa'), 'A', PREDETERMINADO), nombreMuestra(AB('#60a5fa', '#ff6347'), 'B', PREDETERMINADO),
+      nombreMuestra(AB('#22c55e', '#60a5fa'), 'A', PREDETERMINADO), nombreMuestra(AB('#ff6347', '#22c55e'), 'A', PREDETERMINADO),
+      nombreMuestra(AB('#22c55e', '#60a5fa'), 'C', '#ff6347'), nombreMuestra(AB('#22c55e', '#60a5fa'), 'A', '#123456'), nombreMuestra(null, 'A', '#ff6347')]);
+    ok('colores_nombre_muestra_predeterminado_e_invalidos', !r.lanzo && r.v[0] === 'Predeterminado' && r.v[1] === 'Predeterminado, lo usa el deck A: se intercambian'
+      && r.v[2] === 'Predeterminado' && r.v[3] === 'Predeterminado, lo usa el deck B: se intercambian' && r.v.slice(4).every((x) => x === ''), { r });
+  }
+  // CONTRASTE WCAG (formula dentro del test): cada color como anillo >= 3:1 contra el deck (#1a1a1a) y contra el aro vacio
+  // (#2c2c2c), y como letra >= 4.5:1 sobre su propio fondo al 14 % compuesto sobre el deck.
+  {
+    const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+    const lin = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+    const lum = (c) => 0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2]);
+    const razon = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+    const DECK = rgb('#1a1a1a'), ARO = rgb('#2c2c2c'), PAD = rgb('#2a2a2a');
+    const r = PALETA.map(({ hex }) => { const c = rgb(hex), fondo = c.map((v, i) => v * 0.14 + DECK[i] * 0.86);
+      return { hex, deck: +razon(c, DECK).toFixed(2), aro: +razon(c, ARO).toFixed(2), pad: +razon(c, PAD).toFixed(2), letra: +razon(c, fondo).toFixed(2) }; });
+    const malos = r.filter((x) => x.deck < 4.5 || x.pad < 4.5 || x.aro < 3 || x.letra < 4.5);
+    ok('colores_contraste_wcag_paleta', malos.length === 0 && r.length === 12, { malos, peor: { aro: Math.min(...r.map((x) => x.aro)), letra: Math.min(...r.map((x) => x.letra)) } });
+  }
+  // Los nombres de la paleta no nombran ningun producto ni fabricante.
+  ok('colores_nombres_sin_productos', PALETA.every((c) => !/ddj|pioneer|rekordbox|virtual\s*dj|cdj|serato|traktor|denon|numark/i.test(c.nombre)), { nombres: PALETA.map((c) => c.nombre) });
+  // PURO como plato.js y transporte.js: sin imports, sin reloj ni azar, sin navegador, almacen ni React (lo cablea la consola).
+  {
+    const { readFileSync } = await import('node:fs');
+    const codigo = readFileSync(join(ROOT, 'music-client/src/djrev/colores.js'), 'utf8').split('\n').map((l) => l.replace(/\/\/.*$/, '')).join('\n');
+    const PROHIBIDOS = ['import', 'require(', 'document', 'window', 'globalThis', 'navigator', 'localStorage', 'sessionStorage', 'fetch', 'react', 'performance', 'Date', 'Math.random', 'setTimeout'];
+    const vistos = PROHIBIDOS.filter((x) => codigo.includes(x));
+    ok('colores_puro_sin_imports_ni_reloj', vistos.length === 0, { vistos });
+  }
+}
+
+// -- DJ-TREN-1, bloque 3: el giro del plato. jog.js (que hace un giro), empuje.js (la cuenta), el motor (empujar, con un
+// AudioContext falso cuyo playbackRate anota lo programado y se SIMULA aparte) y midi.js (los CC relativos y el toque).
+{
+  const { crearJog, difGrados, EMPUJE_MAX, VENTANA_MS } = await desde('music-client/src/djrev/jog.js');
+  const { enEmpuje, finEmpuje, programarEmpuje, EMPUJE_BLOQUES } = await desde('music-client/src/djrev/motor/empuje.js');
+  const { TAU } = await desde('music-client/src/djrev/motor/motor.js');
+  const { SENTIDO_JOG, PASOS_POR_VUELTA, MAPA_JOG, gradosJog } = await desde('music-client/src/djrev/motor/midi.js');
+  const casi = (a, b, tol = 1e-9) => Number.isFinite(a) && Math.abs(a - b) <= tol;
+  const deckJog = (o = {}) => {
+    const d = { pos: 10, duracion: 100, sonando: false, cargado: true, seeks: [], empujes: [], ...o };
+    d.api = { estado: () => ({ cargado: d.cargado, sonando: d.sonando, duracion: d.duracion }), posicion: () => d.pos,
+      buscar: (s) => { d.seeks.push(s); d.pos = s; }, empujar: (v) => { d.empujes.push(v); return true; } };
+    return d;
+  };
+
+  {
+    const c = [[0, 90, 90], [90, 0, -90], [170, -170, 20], [-170, 170, -20], [0, 180, 180], [10, 10, 0], [350, 10, 20]];
+    ok('jog_dif_grados_camino_corto', c.every(([a, b, e]) => casi(difGrados(a, b), e)), { c: c.map(([a, b]) => difGrados(a, b)) });
+  }
+  {
+    const d = deckJog(), j = crearJog(d.api);
+    const r = [j.girar(360, 0), j.girar(-90, 1)], p1 = d.pos;
+    j.girar(-36000, 2); const p2 = d.pos, tope0 = j.girar(-10, 3);
+    j.girar(360000, 4); const p3 = d.pos, topeF = j.girar(10, 5);
+    ok('jog_en_pausa_busca_una_vuelta_1_8_s', r.every(Boolean) && casi(p1, 10 + 1.8 - 0.45) && p2 === 0 && tope0 === false && p3 === 100 && topeF === false && d.empujes.length === 0,
+      { p1, p2, p3, r, tope0, topeF });
+  }
+  {
+    const d = deckJog({ sonando: true }), j = crearJog(d.api);
+    j.girar(6, 0); j.girar(-6, 1000); j.girar(200, 2000); j.girar(-200, 3000);
+    const [suave, atras, tope, topeAtras] = d.empujes;
+    // La misma vuelta repartida en 10 mensajes dentro de la ventana empuja igual que en uno; fuera de la ventana ya no cuenta.
+    const e = deckJog({ sonando: true }), k = crearJog(e.api);
+    for (let i = 0; i < 10; i++) k.girar(0.6, i);
+    const junta = e.empujes.at(-1);
+    k.girar(0.6, 9 + VENTANA_MS);
+    ok('jog_sonando_empuja_segun_la_velocidad_y_no_busca', suave > 0 && casi(atras, -suave) && tope === EMPUJE_MAX && topeAtras === -EMPUJE_MAX && EMPUJE_MAX <= 0.2
+      && casi(junta, suave) && casi(e.empujes.at(-1), suave / 10) && d.seeks.length === 0 && e.seeks.length === 0, { empujes: d.empujes, junta, sola: e.empujes.at(-1) });
+  }
+  {
+    const d = deckJog({ cargado: false }), j = crearJog(d.api);
+    const r = [j.girar(90, 0), crearJog(null).girar(90, 0), crearJog(deckJog().api).girar(NaN, 0), crearJog(deckJog().api).girar(0, 0)];
+    ok('jog_sin_pista_o_giro_invalido_nada', r.every((x) => x === false) && d.seeks.length === 0 && d.empujes.length === 0, { r });
+  }
+
+  // Un playbackRate falso: guarda lo programado como un AudioParam (cancelScheduledValues quita desde t) y `integrar` avanza
+  // paso a paso con la definicion de setTargetAtTime, sin usar empuje.js. → { avance, tasa } entre t1 y t2.
+  const paramFalso = () => {
+    const p = { ev: [] };
+    p.cancelScheduledValues = (t) => { p.ev = p.ev.filter((e) => e.t < t); };
+    p.setTargetAtTime = (v, t, tau) => { p.ev.push({ v, t, tau }); p.ev.sort((a, b) => a.t - b.t); };
+    p.integrar = (desde0, t1, t2) => {
+      const h = 2e-5;
+      let v = p.value ?? 1, avance = 0;
+      for (let t = desde0; t < t2 - h / 2; t += h) {
+        const e = p.ev.filter((x) => x.t <= t + h / 2).at(-1);
+        const antes = v;
+        if (e) v += (e.v - v) * (1 - Math.exp(-h / e.tau));
+        if (t >= t1 - h / 2) avance += ((antes + v) / 2) * h;
+      }
+      return { avance, tasa: v };
+    };
+    return p;
+  };
+  class NodoJog { constructor(c) { this.context = c; } connect(d) { return d; } disconnect() {} }
+  const prmJog = (v) => ({ value: v, setTargetAtTime() {}, setValueAtTime() {}, cancelScheduledValues() {} });
+  class ACJog {
+    constructor(op) { this.sampleRate = 44100; this.state = 'running'; this.currentTime = op?.sinkId ? 50 : 5; this.sinkId = ''; this.destination = new NodoJog(this); this.fuentes = []; ACJog.lista.push(this); }
+    createGain() { const n = new NodoJog(this); n.gain = prmJog(1); return n; }
+    createChannelSplitter() { return new NodoJog(this); }
+    createAnalyser() { const n = new NodoJog(this); n.getFloatTimeDomainData = (b) => b.fill(0); return n; }
+    createBiquadFilter() { const n = new NodoJog(this); Object.assign(n, { type: 'lowpass', frequency: prmJog(350), Q: prmJog(1), gain: prmJog(0), detune: prmJog(0) }); return n; }
+    createBufferSource() { const n = new NodoJog(this); n.playbackRate = paramFalso(); n.start = (cuando, offset) => { n.inicio = { cuando, offset }; }; n.stop = (t) => { n.parada = t ?? 'ya'; }; this.fuentes.push(n); return n; }
+    setSinkId(id) { this.sinkId = id; return Promise.resolve(); }
+    addEventListener() {} removeEventListener() {}
+    resume() { return Promise.resolve(); }
+    close() { this.state = 'closed'; return Promise.resolve(); }
+  }
+  const conMotor = async (fn) => {
+    const AC0 = globalThis.AudioContext;
+    globalThis.AudioContext = ACJog; ACJog.lista = [];
+    let m = null;
+    try {
+      m = crearMotor(); m.asegurarContexto();
+      m.decks.A.cargarBuffer({ duration: 100, length: 4410000, numberOfChannels: 2, sampleRate: 44100 });
+      return await fn(m, m.decks.A, ACJog.lista[0]);
+    } catch (e) { return { lanzo: String(e?.stack ?? e) }; } finally { m?.cerrar(); globalThis.AudioContext = AC0; }
+  };
+
+  {
+    const r = await conMotor(async (m, dk, c) => {
+      const enPausa = dk.empujar(0.1), nan = (dk.play(), dk.empujar(NaN)), f = c.fuentes[0];
+      const log = [];
+      const mirar = (t) => { c.currentTime = t; log.push({ t, pos: dk.posicion(), sim: f.playbackRate.integrar(5, 5, t).avance }); };
+      for (const [t, v] of [[6, 0.1], [6.004, 0.08], [6.05, -0.05], [6.3, 0.1], [6.31, 0.1]]) { mirar(t); dk.empujar(v); }
+      for (const t of [6.33, 6.4, 6.45, 6.6, 7, 9]) mirar(t);
+      return { enPausa, nan, fuentes: c.fuentes.length, log, tasa: f.playbackRate.integrar(5, 5, 7).tasa, corrido: dk.posicion() - 4 };
+    });
+    // En la guarda (10 ms) la posicion supone la tasa del arranque: a lo sumo 10 ms al 10 %. Fuera de ella, la integral exacta.
+    ok('empuje_posicion_es_la_integral_y_vuelve_a_1', !r.lanzo && r.enPausa === false && r.nan === false && r.fuentes === 1 && casi(r.tasa, 1, 1e-6) && r.corrido > 0.01
+      && r.log.every((x) => casi(x.pos, x.sim, x.t >= 6.33 ? 1e-4 : 1.1e-3)), r);
+  }
+  {
+    const r = await conMotor(async (m, dk, c) => {
+      dk.play(); c.currentTime = 6; dk.empujar(0.1); c.currentTime = 6.05; dk.seek(40);
+      const enSeek = dk.posicion(); c.currentTime = 6.5; const trasSeek = dk.posicion();
+      dk.empujar(-0.1); c.currentTime = 6.55; const antes = dk.posicion(); dk.pausa(); c.currentTime = 8;
+      const pausa = dk.posicion();
+      // La pista termina a mitad de un empujon: el proximo play arranca de 0 y cuenta normal.
+      dk.seek(99); dk.play(); c.currentTime = 9; dk.empujar(0.1); c.currentTime = 9.05; c.fuentes.at(-1).onended();
+      const alFinal = dk.posicion(); dk.play(); c.currentTime = 10.05;
+      return { enSeek, trasSeek, antes, pausa, alFinal, otra: dk.posicion(), fuentes: c.fuentes.length };
+    });
+    ok('empuje_seek_y_pausa_lo_cortan', !r.lanzo && r.enSeek === 40 && casi(r.trasSeek, 40.45) && casi(r.pausa, r.antes) && r.antes < 40.5 && r.alFinal === 100 && casi(r.otra, 1) && r.fuentes === 4, r);
+  }
+  {
+    const r = await conMotor(async (m, dk, c) => {
+      await m.fijarSalidaCue('salida-1', 'Audifonos', { abrir: true });
+      m.fijarCue('A', true); dk.play();
+      const cc = ACJog.lista[1], K = 45;
+      const f1 = cc.fuentes.at(-1);
+      const ir = (t) => { c.currentTime = t; cc.currentTime = t + K; };
+      ir(6); dk.empujar(0.1); ir(6.03); dk.empujar(0.06);
+      const evM = c.fuentes[0].playbackRate.ev.map((e) => [e.v, +(e.t).toFixed(6)]), evC = f1.playbackRate.ev.map((e) => [e.v, +(e.t - K).toFixed(6)]);
+      // Cada contexto alinea a SU rejilla de bloques: la hora puede diferir hasta un bloque; las duraciones, no.
+      const paso = (ev) => ev.slice(1).map((e, i) => e[1] - ev[i][1]);
+      ir(6.06); m.fijarDesfaseCue(0);   // resincronizar A MITAD de un empujon: la fuente nueva nace donde el master va a quedar
+      const f2 = cc.fuentes.at(-1);
+      ir(8);
+      return { iguales: evM.length === evC.length && evM.every((e, i) => e[0] === evC[i][0] && casi(e[1], evC[i][1], 0.003)) && casi(paso(evM).at(-1), paso(evC).at(-1), 2e-6), n: evM.length, otra: f2 !== f1, cue: f2.inicio.offset + (cc.currentTime - f2.inicio.cuando), master: dk.posicion() };
+    });
+    // Encender los audifonos A MITAD de un empujon y seguir girando: la fuente que nacio ahi queda corrida, y se rehace una vez
+    // cuando el plato para (400 ms de reloj real).
+    const q = await conMotor(async (m, dk, c) => {
+      await m.fijarSalidaCue('salida-1', 'Audifonos', { abrir: true });
+      const cc = ACJog.lista[1], K = 45, ir = (t) => { c.currentTime = t; cc.currentTime = t + K; };
+      dk.play(); ir(6); dk.empujar(0.1); ir(6.02); m.fijarCue('A', true);
+      for (const t of [6.04, 6.06, 6.08]) { ir(t); dk.empujar(0.1); }
+      const antes = cc.fuentes.length, f0 = cc.fuentes.at(-1);
+      ir(7); await new Promise((r2) => setTimeout(r2, 460));
+      const f = cc.fuentes.at(-1), g = c.fuentes.at(-1);
+      return { antes, despues: cc.fuentes.length, sinHueco: f0.parada === f.inicio.cuando, cue: f.inicio.offset + (7 + K - f.inicio.cuando), master: g.inicio.offset + (7 - g.inicio.cuando) };
+    });
+    ok('empuje_cue_encendido_girando_se_realinea', !q.lanzo && q.antes === 1 && q.despues === 2 && q.sinHueco && casi(q.cue, q.master, 1e-6), q);
+    // El relevo: tras el ultimo giro, otra fuente en una muestra ENTERA, en el instante exacto en que la vieja se para, y en la
+    // posicion que la cuenta da (a media muestra). Pausar antes de que arranque para las dos.
+    const v = await conMotor(async (m, dk, c) => {
+      dk.play(); c.currentTime = 6; dk.empujar(0.0731); c.currentTime = 6.5;
+      const corrido = dk.posicion() - 1.5;
+      await new Promise((r2) => setTimeout(r2, 460));
+      const [a, b] = c.fuentes, m1 = b.inicio.offset * 44100;
+      const o = { n: c.fuentes.length, corrido, entera: Math.abs(m1 - Math.round(m1)), juntas: a.parada === b.inicio.cuando, salto: (b.inicio.offset - (b.inicio.cuando - 5 + corrido)) * 44100, pos: dk.posicion() - 1.5 - corrido };
+      dk.pausa(); return { ...o, paradas: [a.parada, b.parada] };
+    });
+    ok('empuje_relevo_en_una_muestra_entera_sin_hueco', !v.lanzo && v.n === 2 && v.entera < 1e-3 && v.juntas && Math.abs(v.salto) <= 0.51 && casi(v.pos, 0, 2e-5) && v.paradas.every((x) => x === 'ya'), v);
+    ok('empuje_el_cue_recibe_la_misma_rampa_y_sigue_en_fase', !r.lanzo && r.iguales && r.n === 3 && r.otra && casi(r.cue, r.master, 1e-6) && r.master > 3.005, r);
+  }
+  {
+    const q = 128 / 44100, horas = [0.3, 0.3007, 100 * q, 100 * q - 1e-12, 12345.678].map((d) => ({ d, ...programarEmpuje(paramFalso(), d, 1.1, TAU, 44100) }));
+    const emp = { ...horas[1], p0: 20, r0: 1, v: 1.1 };
+    const fin = finEmpuje(emp, TAU), a = enEmpuje(emp, fin, TAU);
+    ok('empuje_dura_poco_y_no_puede_quedar_pegado', emp.dur <= 0.2 && fin - emp.t0 < 0.3 && casi(a.tasa, 1, 1e-5) && casi(a.pos - 20 - (fin - emp.t0), 0.1 * EMPUJE_BLOQUES * q, 1e-6), { a, fin });
+    // A mitad de un bloque de 128 muestras y por bloques enteros: es lo que hace exacta la cuenta (medido en Chromium).
+    ok('empuje_alineado_a_mitad_de_bloque', horas.every((h) => casi((h.t0 / q) % 1, 0.5, 1e-6) && h.t0 > h.d && h.t0 - h.d < 2 * q && casi(h.dur / q, EMPUJE_BLOQUES, 1e-9)), { horas });
+  }
+
+  // midi.js: el jog es RELATIVO (dos mensajes iguales son dos giros) y no pasa por el combinador ni por el motor.
+  const conMidi = async () => {
+    const oy = new Set();
+    const puerto = { name: 'DDJ-400', state: 'connected', addEventListener: (t, fn) => { if (t === 'midimessage') oy.add(fn); }, removeEventListener: (t, fn) => { oy.delete(fn); }, open: () => Promise.resolve() };
+    const acc = { inputs: new Map([['1', puerto]]), addEventListener: (t, fn) => { acc.cambio = fn; }, removeEventListener() {} };
+    const giros = [], toques = [], log = [];
+    const cx = crearConexionMidi({ motor: motorFalso(log), nav: { requestMIDIAccess: () => Promise.resolve(acc) }, ahora: () => 0,
+      alJog: (l, g, t) => giros.push([l, g, t]), alToque: (l, si) => toques.push(`${l}:${si}`) });
+    await cx.conectar();
+    return { giros, toques, log, cx, puerto, acc, enviar: (...b) => { for (const fn of [...oy]) fn({ data: Uint8Array.from(b), timeStamp: 7 }); } };
+  };
+  {
+    const a = await conMidi();
+    a.enviar(0xb0, 0x22, 65); a.enviar(0xb0, 0x22, 65); a.enviar(0xb0, 0x21, 63); a.enviar(0xb1, 0x22, 70); a.enviar(0xb1, 0x21, 64); a.enviar(0xb2, 0x22, 70);
+    const u = (360 / PASOS_POR_VUELTA) * SENTIDO_JOG;
+    ok('midi_jog_relativo_por_lado_sin_duplicados', JSON.stringify(a.giros) === JSON.stringify([['A', u, 7], ['A', u, 7], ['A', -u, 7], ['B', 6 * u, 7]]) && a.log.length === 0
+      && Object.keys(MAPA_JOG).every((k) => !(k in MAPA_DDJ400)), { giros: a.giros, log: a.log });
+    ok('midi_jog_mayor_que_64_es_adelante', [1, -1].includes(SENTIDO_JOG) && gradosJog(65) > 0 && gradosJog(63) < 0 && gradosJog(64) === 0 && gradosJog(65) === -gradosJog(63), { sentido: SENTIDO_JOG });
+  }
+  {
+    const a = await conMidi();
+    a.enviar(0x90, 0x36, 127); a.enviar(0x90, 0x36, 127); a.enviar(0x90, 0x36, 0); a.enviar(0x91, 0x36, 127);
+    a.puerto.state = 'disconnected'; a.acc.cambio({});
+    ok('midi_jog_toque_y_se_suelta_al_desconectar', a.toques.join() === 'A:true,A:false,B:true,B:false', { toques: a.toques });
+  }
+  // DJ-TREN-2, bloque 2: los pads (hotcues.js), con un almacen y un deck falsos y con el motor de verdad.
+  {
+    const { crearPads, leerPads, clavePads, tocarPad, N_PADS, MARGEN_PAD_S } = await desde('music-client/src/djrev/hotcues.js');
+    const alm = (m = new Map()) => ({ m, leer: (k) => m.get(k) ?? null, escribir: (k, v) => { m.set(k, v); return true; }, borrar: (k) => m.delete(k) });
+    {
+      const a = alm(), p = crearPads(a);
+      const r = [p.guardar('1', 0, 12.5), p.guardar('1', 7, 0), p.guardar('2', 0, 3), p.borrar('1', 3), p.guardar('1', 8, 1), p.guardar('', 0, 1), p.guardar('1', 1, NaN), p.guardar('1', 1, -1)];
+      const otra = crearPads(alm(new Map(a.m)));
+      const vuelta = [otra.de('1'), otra.de('2')];
+      p.borrar('2', 0);
+      ok('pads_guardados_por_pista_y_vueltos_a_leer', r.join() === 'true,true,true,false,false,false,false,false' && JSON.stringify(vuelta) === JSON.stringify([[12.5, null, null, null, null, null, null, 0], [3, null, null, null, null, null, null, null]])
+        && !a.m.has(clavePads('2')) && a.m.has(clavePads('1')), { r, vuelta, claves: [...a.m.keys()] });
+      const mal = [null, '', 'x', '{}', '[]', '{"v":2,"p":[1]}', '{"v":1,"p":{"0":1}}', '{"v":1,"p":["1",-1,null,1e999,true]}'].map(leerPads);
+      const sinDisco = crearPads({ leer: () => null, escribir: () => false, borrar: () => false });
+      sinDisco.guardar('1', 2, 9);
+      ok('pads_guardado_ilegible_o_sin_disco_no_rompe', mal.every((x) => x.length === N_PADS && x.every((v) => v === null)) && sinDisco.de('1')[2] === 9 && sinDisco.de(undefined).every((v) => v === null), { mal });
+    }
+    {
+      const r = await conMotor(async (m, dk, c) => {
+        const pads = crearPads(alm()), log = [];
+        const pad = (i, borrar) => tocarPad({ pads, deck: dk, clave: '1', i, borrar, cortar: () => log.push('cortar') });
+        dk.seek(30.00001); const g = pad(0), pausa = [dk.estado().sonando, dk.posicion(), pads.de('1')[0]];
+        dk.seek(70); const s = pad(0), salto = [dk.estado().sonando, dk.posicion()], f = c.fuentes.at(-1).inicio.offset * 44100;
+        c.currentTime += 1; const suena = pad(1), sigue = pads.de('1')[1]; pad(0); const otra = dk.posicion();
+        const b = [pad(0, true), pad(0, true)], trasBorrar = [dk.posicion(), dk.estado().sonando, pads.de('1')[0]];
+        dk.pausa(); dk.seek(100); pad(2);
+        const vacio = tocarPad({ pads, deck: { estado: () => ({ cargado: false }) }, clave: '1', i: 1 });
+        return { g, pausa, s, salto, entera: Math.abs(f - Math.round(f)), suena, sigue, otra, b, trasBorrar, tope: pads.de('1')[2], vacio, log: log.length };
+      });
+      ok('pads_vacio_guarda_lleno_salta_y_suena_shift_borra', !r.lanzo && r.g && r.pausa[0] === false && r.pausa[2] === 30.00001 && r.s && r.salto[0] === true && casi(r.salto[1], 30.00001, 2e-5) && r.entera < 1e-3
+        && casi(r.sigue, 31, 2e-5) && casi(r.otra, 30, 1e-4) && r.b.join() === 'true,false' && r.trasBorrar[1] === true && r.trasBorrar[2] === null && r.tope === 100 - MARGEN_PAD_S && r.vacio === false && r.log === 2, r);
+    }
+    {
+      const r = await conMotor(async (m, dk, c) => {
+        await m.fijarSalidaCue('salida-1', 'Audifonos', { abrir: true }); m.fijarCue('A', true);
+        const cc = ACJog.lista[1], K = 45, pads = crearPads(alm()), ir = (t) => { c.currentTime = t; cc.currentTime = t + K; };
+        ir(6); dk.play(); pads.guardar('1', 4, 62); ir(8);
+        const antes = cc.fuentes.length;
+        tocarPad({ pads, deck: dk, clave: '1', i: 4 }); ir(9);
+        const f = cc.fuentes.at(-1);
+        return { nuevas: cc.fuentes.length - antes, cue: f.inicio.offset + (cc.currentTime - f.inicio.cuando), master: dk.posicion() };
+      });
+      ok('pads_los_audifonos_siguen_el_salto', !r.lanzo && r.nuevas === 1 && casi(r.master, 63, 2e-5) && casi(r.cue, r.master, 2e-5), r);
+    }
+    {
+      const oy = new Set(), puerto = { name: 'DDJ-400', state: 'connected', addEventListener: (t, fn) => { if (t === 'midimessage') oy.add(fn); }, removeEventListener() {}, open: () => Promise.resolve() };
+      const acc = { inputs: new Map([['1', puerto]]), addEventListener() {}, removeEventListener() {} }, visto = [], otros = [];
+      const cx = crearConexionMidi({ motor: motorFalso(otros), nav: { requestMIDIAccess: () => Promise.resolve(acc) }, ahora: () => 0, alPad: (l, i, b) => visto.push(`${l}${i}${b ? '-' : ''}`), alTransporte: (...x) => otros.push(x), alToque: (...x) => otros.push(x) });
+      await cx.conectar();
+      for (const b of [[0x97, 0, 127], [0x97, 0, 0], [0x87, 0, 0], [0x97, 7, 1], [0x99, 3, 127], [0x98, 2, 127], [0x9a, 5, 127], [0x97, 8, 127], [0x96, 0, 127], [0x9b, 0, 127]]) for (const fn of oy) fn({ data: Uint8Array.from(b), timeStamp: 1 });
+      ok('midi_pads_por_lado_y_con_shift_borran', visto.join() === 'A0,A7,B3,A2-,B5-' && otros.length === 0, { visto, otros });
+    }
+  }
+  // DJ-TREN-2, bloque 3: el tempo. La cuenta (tempo.js), la posicion a cualquier velocidad y los audifonos en fase con ella.
+  {
+    const { tasaTempo, textoTempo, siguienteRango, RANGOS_TEMPO } = await desde('music-client/src/djrev/motor/tempo.js');
+    const extremos = RANGOS_TEMPO.map((r) => [tasaTempo(0, r), tasaTempo(1, r)]), centro = [0.5, 0.4951, 0.5049, 8192 / 16383].map((x) => tasaTempo(x, 16));
+    const sube = Array.from({ length: 101 }, (_, i) => tasaTempo(i / 100, 10));
+    ok('tempo_rangos_centro_exacto_y_mas_es_mas_rapido', JSON.stringify(extremos) === JSON.stringify([[0.94, 1.06], [0.9, 1.1], [0.84, 1.16]]) && centro.every((x) => x === 1) && sube.every((x, i) => i === 0 || x >= sube[i - 1])
+      && RANGOS_TEMPO.map(siguienteRango).join() === '10,16,6' && [1, 1.0213, 0.84, 1.00001].map(textoTempo).join('|') === '0,0 %|+2,1 %|\u221216,0 %|0,0 %', { extremos, centro });
+  }
+  {
+    const r = await conMotor(async (m, dk, c) => {
+      const mal = [m.fijarTempo('C', 1), m.fijarTempo('A', NaN), m.fijarRangoTempo('A', 8), m.tempo('A').tasa === 1];
+      m.fijarTempo('A', 1); const enPausa = c.fuentes.length;
+      dk.play(); const f = c.fuentes[0], inicial = f.playbackRate.value; c.currentTime = 15;
+      const pos10 = dk.posicion(), log = [];
+      const sim = (t) => f.playbackRate.integrar(5, 5, t).avance;
+      const en = (t) => { c.currentTime = t; log.push({ t, pos: dk.posicion(), sim: sim(t) }); };
+      m.fijarTempo('A', 0); en(15.03); en(15.2); m.fijarTempo('A', 0.8); en(15.203); m.fijarTempo('A', 0.9); en(15.3); dk.empujar(0.1); en(15.35); en(15.9);
+      const vuelve = f.playbackRate.integrar(5, 5, 15.9).tasa, tempo = m.tempo('A');
+      m.fijarRangoTempo('A', 16); en(16.5); const tasa16 = m.tempo('A').tasa;
+      dk.empujar(0.1); c.currentTime = 16.56; m.fijarTempo('A', 0.6); en(16.61); const suma = f.playbackRate.integrar(5, 5, 16.61).tasa - m.tempo('A').tasa; en(17);
+      m.fijarTempo('A', 0.9);
+      dk.seek(20); const f2 = c.fuentes.at(-1); c.currentTime = 18; const trasSeek = dk.posicion();
+      dk.cargarBuffer({ duration: 100, length: 4410000, numberOfChannels: 2, sampleRate: 44100 });
+      return { suma, mal, enPausa, inicial, pos10, log, vuelve, tempo, tasa16, nace: f2.playbackRate.value, trasSeek, otra: m.tempo('A').tasa, b: m.tempo('B').tasa };
+    });
+    ok('tempo_la_posicion_es_exacta_a_cualquier_velocidad', !r.lanzo && r.mal.join() === 'false,false,false,true' && r.enPausa === 0 && r.inicial === 1.1 && casi(r.pos10, 11, 1e-9)
+      && r.log.every((x) => casi(x.pos, x.sim, 1.2e-3)) && [1, 3, 5, 6].every((i) => casi(r.log[i].pos, r.log[i].sim, 1e-4)) && casi(r.vuelve, r.tempo.tasa, 1e-6) && casi(r.suma, 0.1, 5e-3) && r.nace === r.tasa16 && casi(r.trasSeek, 20 + r.tasa16, 3e-5)
+      && r.otra === r.tasa16 && r.b === 1, r);
+  }
+  {
+    // Los audifonos: nacen a la velocidad del deck, reciben la misma rampa (tambien un empujon encima) y una fuente creada a mitad
+    // del cambio, con desfase, queda donde el master va a quedar. Se mide la posicion REAL de cada fuente integrando su tasa.
+    const r = await conMotor(async (m, dk, c) => {
+      await m.fijarSalidaCue('salida-1', 'Audifonos', { abrir: true }); m.fijarCue('A', true); m.fijarTempo('A', 0.9);
+      const cc = ACJog.lista[1], K = 45, ir = (t) => { c.currentTime = t; cc.currentTime = t + K; };
+      const real = (f, hasta) => f.inicio.offset + f.playbackRate.integrar(f.inicio.cuando, f.inicio.cuando, hasta).avance;
+      const dif = () => { const f = cc.fuentes.at(-1); return real(f, cc.currentTime) - dk.posicion(); };
+      const out = [];
+      dk.play(); ir(8); out.push(dif());
+      m.fijarTempo('A', 0.1); ir(8.4); out.push(dif());
+      dk.empujar(-0.08); ir(9); out.push(dif());
+      m.fijarTempo('A', 0.7); ir(9.003); m.fijarDesfaseCue(100); ir(9.6); const t1 = m.tempo('A').tasa; out.push(dif() + 0.1 * t1);
+      m.fijarDesfaseCue(250); ir(10); m.fijarTempo('A', 0); ir(10.8); out.push(dif() + 0.25 * m.tempo('A').tasa); m.fijarDesfaseCue(100); m.fijarTempo('A', 0.7); ir(11.2);
+      await new Promise((r2) => setTimeout(r2, 460)); ir(12); out.push(dif() + 0.1 * t1);
+      return { out, fuentes: cc.fuentes.length, tasa: cc.fuentes.at(-1).playbackRate.value, t1 };
+    });
+    // Hasta el relevo, cada contexto alinea su rampa a su rejilla: a lo sumo un bloque (2,9 ms) por el cambio de velocidad.
+    ok('tempo_los_audifonos_van_a_la_misma_velocidad_y_en_fase', !r.lanzo && casi(r.out[0], 0, 5e-5) && r.out.slice(1, 5).every((x) => Math.abs(x) < 6e-4) && casi(r.out[5], 0, 5e-5) && r.tasa === r.t1, r);
+  }
+  {
+    const a = await conMidi();
+    const s = SENTIDO_TEMPO > 0 ? (x) => x : (x) => 1 - x;
+    a.enviar(0xb0, 0, 127); a.enviar(0xb0, 0x20, 127); a.enviar(0xb1, 0, 64); a.enviar(0xb1, 0x20, 0); a.enviar(0xb2, 0, 9);
+    ok('midi_tempo_de_14_bits_por_lado', Math.abs(SENTIDO_TEMPO) === 1 && JSON.stringify(a.log) === JSON.stringify([['fijarTempo', 'A', s(1)], ['fijarTempo', 'B', s(64 / 127)], ['fijarTempo', 'B', s(8192 / 16383)]]) && a.giros.length === 0, { log: a.log });
+  }
+  {
+    // MASTER LEVEL, HEADPHONES MIXING y HEADPHONES LEVEL de la DDJ (CC 8, 12 y 13 del canal 7): los resuelve el aparato y no se mapean.
+    const { MAPA_DDJ400: MD } = await desde('music-client/src/djrev/motor/midi.js');
+    ok('midi_master_y_audifonos_del_aparato_sin_mapa', [8, 12, 13].every((n) => !(`7:${n}` in MD)));
+  }
+  {
+    const { dbDe, bajarNivel, fraccion, satura, SUELO_DB } = await desde('music-client/src/djrev/motor/medidor.js');
+    ok('medidor_cuenta', dbDe(1) === 0 && casi(dbDe(0.5), -6.0206, 1e-4) && dbDe(0) === SUELO_DB && dbDe(1e-9) === SUELO_DB && fraccion(SUELO_DB) === 0 && fraccion(0) === 1 && fraccion(6) === 1 && casi(fraccion(-12), 0.75, 1e-9)
+      && bajarNivel(-40, 1, 16) === 0 && casi(bajarNivel(0, 0, 100), -2, 1e-9) && casi(bajarNivel(0, 0.5, 1000), -6.0206, 1e-4) && bajarNivel(-47, 0, 1000) === SUELO_DB && bajarNivel(-10, 0, -50) === -10
+      && satura([0, 32767 / 32768]) && satura([1.2, 0]) && !satura([0.999, 0.9]), { medio: dbDe(0.5) });
+  }
+  // ── DJ-TREN-3: los botones y BROWSE de la DDJ.
+  {
+    const { MAPA_BOTONES, pasosBrowse, CLAVE_BROWSE, SENTIDO_BROWSE } = await desde('music-client/src/djrev/motor/midi.js');
+    ok('midi_botones_datos', JSON.stringify(Object.fromEntries(Object.entries(MAPA_BOTONES).map(([k, b]) => [k, `${b.accion} ${b.lado}`]))) === JSON.stringify({ '1:n16': 'bucle-in A', '1:n17': 'bucle-out A', '1:n77': 'bucle-reloop A', '2:n16': 'bucle-in B', '2:n17': 'bucle-out B', '2:n77': 'bucle-reloop B', '7:n70': 'cargar A', '7:n71': 'cargar B', '1:n84': 'audifonos A', '2:n84': 'audifonos B' })
+      && Object.values(MAPA_BOTONES).every((b) => b.medido === false));
+    ok('midi_browse_complemento_a_dos', CLAVE_BROWSE === '7:64' && SENTIDO_BROWSE === 1 && [1, 5, 30, 63, 127, 98, 65, 64].map(pasosBrowse).join() === '1,5,30,63,-1,-30,-63,-64' && Object.is(pasosBrowse(0), 0));
+    const oy = new Set(), ddj = { name: 'DDJ-400', state: 'connected', addEventListener: (t, f) => oy.add(f), removeEventListener: (t, f) => oy.delete(f), open: () => Promise.resolve() };
+    const visto = [], otros = [], acc = { inputs: new Map([['1', ddj]]), addEventListener() {}, removeEventListener() {} };
+    const cx = crearConexionMidi({ motor: motorFalso(otros), nav: { requestMIDIAccess: () => Promise.resolve(acc) }, ahora: () => 0, alBoton: (a, l) => { visto.push(`${a} ${l}`); if (visto.length === 1) throw new Error('x'); }, alBrowse: (n) => visto.push(n), alPad: (...x) => otros.push(x), alTransporte: (...x) => otros.push(x), alToque: (...x) => otros.push(x), alJog: (...x) => otros.push(x) });
+    await cx.conectar();
+    const manda = (...b) => { for (const f of oy) f({ data: new Uint8Array(b), timeStamp: 0 }); };
+    manda(0x90, 16, 127); manda(0x90, 16, 0); manda(0x81, 17, 0); manda(0x91, 77, 127); manda(0x96, 70, 127); manda(0x96, 70, 0); manda(0x96, 71, 127); manda(0x90, 84, 127); manda(0x91, 84, 127);
+    manda(0xb6, 64, 1); manda(0xb6, 64, 1); manda(0xb6, 64, 126); manda(0xb6, 64, 0); manda(0xb6, 100, 1); manda(0xb0, 64, 1); manda(0x97, 70, 127); manda(0x90, 80, 127); manda(0x90, 104, 127);
+    cx.cerrar();
+    ok('midi_botones_y_browse_se_despachan_una_vez', visto.join() === 'bucle-in A,bucle-reloop B,cargar A,cargar B,audifonos A,audifonos B,1,1,-2' && otros.length === 0, { visto, otros });
+  }
+  // ── DJ-TREN-3, bloque 2: los bucles. La posicion REAL de una fuente = su arranque mas la integral de su velocidad, dando la vuelta
+  // en loopStart y loopEnd como el navegador (que, si se arranca mas alla de la salida, empieza EN la salida: no da vueltas de mas).
+  const { envolver, envolverMuestra, gira, BUCLE_MIN_S } = await desde('music-client/src/djrev/motor/bucle.js');
+  const vuelta = (f, x) => (f.loop && x >= f.loopEnd ? f.loopStart + ((x - f.loopStart) % (f.loopEnd - f.loopStart)) : x);
+  const realDe = (f, hasta) => { const i = f.inicio.cuando || f.desdeT || 0; return vuelta(f, (f.loop ? Math.min(f.inicio.offset, f.loopEnd) : f.inicio.offset) + f.playbackRate.integrar(i, i, hasta).avance); };
+  {
+    const b = { a: 2, b: 5, activo: true };
+    ok('bucle_cuenta', gira(b) && !gira({ ...b, activo: false }) && !gira({ a: 2, b: null, activo: true }) && !gira(null) && envolver(1, b) === 1 && envolver(4.5, b) === 4.5 && envolver(5, b) === 2 && envolver(12.5, b) === 3.5 && envolver(9, { ...b, activo: false }) === 9
+      && envolverMuestra(5 - 1e-7, b, 44100) === 2 && Number.isInteger(Math.round(envolverMuestra(7.123456, b, 44100) * 44100 * 1e6) / 1e6) && envolver(3, null) === 3);
+  }
+  {
+    const r = await conMotor(async (m, dk, c) => {
+      const o = {}, log = [], ir = (t) => { c.currentTime = t; }, activa = () => c.fuentes.at(-1);
+      const mirar = (t) => { ir(t); log.push([t, dk.posicion(), realDe(activa(), t)]); };
+      o.vacias = [dk.marcarSalida(), dk.alternarBucle(), dk.bucle()];
+      dk.play(); activa().desdeT = 5;
+      ir(8); o.in = [dk.marcarEntrada(), dk.bucle()]; ir(8.02); o.corto = dk.marcarSalida(); mirar(8.5);
+      ir(10); const vieja = activa(); o.out = dk.marcarSalida(); o.b1 = dk.bucle(); const f = activa();
+      o.relevo = [vieja !== f, vieja.parada === f.inicio.cuando, vieja.loop, f.loop, f.loopStart, f.loopEnd, f.inicio.offset - (f.inicio.cuando - 10)];
+      for (const t of [10.1, 11.9, 12.5, 30.3]) mirar(t);
+      m.fijarTempo('A', 1); mirar(30.6); mirar(33); dk.empujar(-0.1); mirar(33.5);
+      await new Promise((r2) => setTimeout(r2, 460)); mirar(33.6); mirar(40); o.sigue = activa().loop;
+      const previa = dk.posicion(); o.sale = dk.alternarBucle(); const pos = dk.posicion(); o.continua = pos - previa; o.b2 = dk.bucle(); mirar(40.1); mirar(45); o.linea = [activa().loop, dk.posicion() - pos];
+      o.vuelve = dk.alternarBucle(); activa().desdeT = 45; o.enA = dk.posicion(); mirar(45.5); mirar(47);
+      dk.seek(4); activa().desdeT = 47; o.adentro = gira(dk.bucle()); mirar(48.5);
+      dk.seek(60); activa().desdeT = 48.5; o.afuera = dk.bucle(); mirar(50);
+      o.reentra = dk.alternarBucle(); activa().desdeT = 50; mirar(50.7);
+      ir(51); dk.pausa(); const p0 = dk.posicion(); dk.play(); activa().desdeT = 51; mirar(54); o.pausa = [p0, gira(dk.bucle())];
+      ir(54.5); o.acorta = dk.marcarSalida(); o.b3 = dk.bucle(); mirar(54.7); mirar(56);
+      ir(56.5); o.inNuevo = dk.marcarEntrada(); o.b4 = dk.bucle(); mirar(56.7); mirar(60);
+      dk.cargarBuffer({ duration: 100, length: 4410000, numberOfChannels: 2, sampleRate: 44100 }); o.otra = dk.bucle();
+      // En pausa: OUT cierra y vuelve a IN; RELOOP no lo hace sonar.
+      dk.seek(20); dk.marcarEntrada(); dk.seek(24); o.p1 = [dk.marcarSalida(), dk.posicion(), dk.estado().sonando]; dk.seek(30); o.p2 = [gira(dk.bucle()), dk.alternarBucle(), dk.posicion(), dk.estado().sonando];
+      dk.descargar(); o.descargado = dk.bucle();
+      return { o, log };
+    });
+    const o = r.o ?? {}, s = JSON.stringify, B1 = { a: 3, b: 5, activo: true };
+    ok('bucle_in_out_reloop_reglas', !r.lanzo && s(o.vacias) === '[false,false,null]' && s(o.in) === s([true, { a: 3, b: null, activo: false }]) && o.corto === false && BUCLE_MIN_S === 0.05 && o.out && s(o.b1) === s(B1) && o.sale && s(o.b2) === s({ ...B1, activo: false })
+      && o.vuelve && casi(o.enA, 3, 1e-9) && o.adentro && s(o.afuera) === s({ ...B1, activo: false }) && o.reentra && o.pausa[1] && o.acorta && o.b3.a === 3 && o.b3.b < 5 && o.b3.b > 3 && o.b3.activo && o.inNuevo && o.b4.b === null && !o.b4.activo && o.otra === null
+      && s(o.p1) === '[true,20,false]' && s(o.p2) === '[false,true,20,false]' && o.descargado === null, o);
+    ok('bucle_entra_y_sale_con_un_relevo_en_muestra_entera', !r.lanzo && o.relevo[0] && o.relevo[1] && o.relevo[2] === undefined && o.relevo[3] === true && o.relevo[4] === 3 && o.relevo[5] === 5 && casi(o.relevo[6], 3, 3e-5) && o.sigue === true && o.linea[0] === undefined && casi(o.linea[1], 5 * 1.1, 1e-3) && casi(o.continua, 0, 3e-5), o);
+    ok('bucle_la_posicion_es_la_que_suena', !r.lanzo && r.log.length === 22 && r.log.every(([, p, f]) => casi(p, f, 1e-3)) && r.log.filter(([t]) => (t >= 10 && t < 30.5) || t >= 33.6).every(([, p, f]) => casi(p, f, 5e-5)), r.log ?? r);
+  }
+  {
+    // Un punto que no cae en una muestra entera: volver a el no apaga el bucle, y OUT en pausa siempre vuelve a IN. El jog en pausa
+    // da la vuelta para los dos lados y el bucle sigue.
+    const { crearJog: cj } = await desde('music-client/src/djrev/jog.js');
+    const r = await conMotor(async (m, dk) => {
+      const mal = [], s = 1 / 44100;
+      for (const k of [0.1, 0.4, 0.49, 0.51, 0.6, 0.9]) {
+        const a = 20 + k * s, b = 24 + k * s;
+        dk.seek(a); dk.marcarEntrada(); dk.seek(b); dk.marcarSalida();
+        if (dk.posicion() !== dk.bucle().a) mal.push(['out', k, dk.posicion()]);
+        dk.seek(a); if (!gira(dk.bucle())) mal.push(['volver', k]);
+      }
+      const j = cj(dk, { rpm: 100 / 3 }), g = [];   // 100 grados = 0,5 s
+      dk.seek(20); dk.marcarEntrada(); dk.seek(24); dk.marcarSalida();
+      j.girar(-100, 0); g.push(dk.posicion()); j.girar(200, 0); g.push(dk.posicion()); j.girar(-1000, 0); g.push(dk.posicion()); g.push(gira(dk.bucle()));
+      dk.alternarBucle(); j.girar(-600, 0); g.push(dk.posicion());
+      return { mal, g };
+    });
+    ok('bucle_redondeo_y_jog_en_pausa_dan_la_vuelta', !r.lanzo && r.mal.length === 0 && casi(r.g[0], 23.5, 3e-5) && casi(r.g[1], 20.5, 3e-5) && casi(r.g[2], 23.5, 3e-5) && r.g[3] === true && casi(r.g[4], 20.5, 3e-5), r);
+  }
+  {
+    // Los audifonos adentro del bucle: con y sin desfase, con tempo, empujon, al salir y al volver. Se compara con lo que el master
+    // toco hace `desfase`, contado con la vuelta.
+    const r = await conMotor(async (m, dk, c) => {
+      await m.fijarSalidaCue('salida-1', 'Audifonos', { abrir: true }); m.fijarCue('A', true);
+      const cc = ACJog.lista[1], K = 45, ir = (t) => { c.currentTime = t; cc.currentTime = t + K; }, out = {};
+      const atras = (p, d) => { const b = dk.bucle(); const q = p - d; return b?.activo && q < b.a ? q + (b.b - b.a) : q; };
+      const dif = (d = 0) => realDe(cc.fuentes.at(-1), cc.currentTime) - atras(dk.posicion(), d);
+      dk.play(); ir(8); dk.marcarEntrada(); ir(10); dk.marcarSalida(); const fc = cc.fuentes.at(-1);
+      out.lazo = [fc.loop, fc.loopStart, fc.loopEnd];
+      ir(10.5); out.entra = dif(); ir(13.7); out.vuelta = dif();
+      m.fijarDesfaseCue(150); ir(16.4); out.desfase = dif(0.15); ir(20.05); out.desfase2 = dif(0.15);
+      m.fijarTempo('A', 0.9); ir(21); dk.empujar(0.1); await new Promise((r2) => setTimeout(r2, 460)); ir(23.3); out.tempo = dif(0.15 * m.tempo('A').tasa); ir(29); out.tempo2 = dif(0.15 * m.tempo('A').tasa);
+      dk.alternarBucle(); ir(31); out.sale = dif(0.15 * m.tempo('A').tasa); out.suelto = cc.fuentes.at(-1).loop === undefined;
+      dk.alternarBucle(); ir(34); out.vuelve = dif(0.15 * m.tempo('A').tasa);
+      m.fijarCue('A', false); ir(35); m.fijarCue('A', true); ir(36); out.prendido = dif(0.15 * m.tempo('A').tasa);
+      return out;
+    });
+    const { lazo, suelto, ...difs } = r;
+    ok('bucle_los_audifonos_dan_la_misma_vuelta', !r.lanzo && JSON.stringify(lazo) === '[true,3,5]' && suelto && Object.keys(difs).length === 9 && Object.values(difs).every((x) => casi(x, 0, 6e-5)), r);
+  }
+  {
+    const { dibujarOnda, SEGUNDOS_VISTA, COLOR_BUCLE } = await desde('music-client/src/djrev/onda.js');
+    const pinta = (bucle, picos = null) => { const rs = []; const g = { clearRect() {}, beginPath() {}, fill() {}, rect() {}, globalAlpha: 1, fillRect(...a) { rs.push([g.fillStyle, g.globalAlpha, ...a]); } }; dibujarOnda(g, { picos, pos: 10, ancho: 800, alto: 40, color: '#123456', bucle }); return { rs, alfa: g.globalAlpha }; };
+    const px = 800 / SEGUNDOS_VISTA, on = pinta({ a: 9, b: 11, activo: true }), off = pinta({ a: 9, b: 11, activo: false }), solo = pinta({ a: 9, b: null, activo: false }), lejos = pinta({ a: 30, b: 40, activo: true }), nada = pinta(null), largo = pinta({ a: 0, b: 60, activo: true });
+    ok('onda_la_zona_del_bucle', on.rs.length === 3 && on.rs[0][0] === COLOR_BUCLE && Math.abs(on.rs[0][2] - (400 - px)) < 1e-6 && Math.abs(on.rs[0][4] - 2 * px) < 1e-6 && on.rs[0][5] === 40 && on.rs[0][1] > off.rs[0][1] && on.alfa === 1 && solo.rs.length === 1 && lejos.rs.length === 0 && nada.rs.length === 0
+      && largo.rs.length === 1 && largo.rs[0][2] === 0 && largo.rs[0][4] === 800, { on: on.rs, solo: solo.rs, largo: largo.rs });
+  }
+  {
+    const { readFileSync } = await import('node:fs');
+    const malos = ['motor/bucle.js', 'motor/medidor.js', 'jog.js', 'motor/empuje.js', 'motor/tempo.js', 'hotcues.js'].filter((f) => /\b(import|document|window|performance|Date|setTimeout|Math\.random)\b/.test(readFileSync(join(ROOT, 'music-client/src/djrev', f), 'utf8').split('\n').map((l) => l.replace(/\/\/.*$/, '')).join('\n')));
+    ok('jog_y_empuje_puros', malos.length === 0, { malos });
+  }
+}
+
+// -- DJ-TREN-1, bloque 4: la onda (onda.js). Los picos, de un AudioBuffer falso, y el dibujo, en un contexto 2D que anota.
+{
+  const { calcularPicos, dibujarOnda, PICOS_POR_S, SEGUNDOS_VISTA } = await desde('music-client/src/djrev/onda.js');
+  const buffer = (canales, sampleRate = 44100) => ({ numberOfChannels: canales.length, length: canales[0].length, sampleRate, getChannelData: (c) => canales[c] });
+  {
+    const n = 44100 * 2, L = new Float32Array(n), D = new Float32Array(n);
+    L[Math.floor(44100 * 0.5) + 3] = 0.5; D[Math.floor(44100 * 1.5) + 3] = -1; D[n - 1] = 1.7;
+    const p = await calcularPicos(buffer([L, D]));
+    const conAlgo = [...p].map((v, i) => [i, v]).filter(([, v]) => v > 0);
+    ok('onda_picos_maximo_absoluto_de_todos_los_canales', p.length === 2 * PICOS_POR_S && JSON.stringify(conAlgo) === JSON.stringify([[0.5 * PICOS_POR_S, 128], [1.5 * PICOS_POR_S, 255], [2 * PICOS_POR_S - 1, 255]]), { largo: p.length, conAlgo });
+  }
+  {
+    // Cede el hilo: con un reloj que avanza 2 ms por mirada, ninguna parte pasa de unas pocas miradas; y otra pista lo corta.
+    const b = buffer([new Float32Array(44100 * 60)]);
+    let t = 0, cedidas = 0, vivas = 0;
+    const p = await calcularPicos(b, { ahora: () => (t += 2), ceder: async () => { cedidas++; } });
+    const cortado = await calcularPicos(b, { ahora: () => (t += 2), ceder: async () => {}, vigente: () => ++vivas < 3 });
+    ok('onda_picos_por_partes_y_se_cortan', p?.length === 60 * PICOS_POR_S && cedidas >= 10 && cortado === null && vivas === 3, { cedidas, vivas, largo: p?.length });
+  }
+  {
+    const pintar = (pos, picos) => {
+      const rs = [];
+      const g = { clearRect() { rs.length = 0; }, beginPath() {}, fill() {}, rect: (x, y, w, h) => rs.push([x, y, h]), set fillStyle(c) { g.color = c; } };
+      dibujarOnda(g, { picos, pos, ancho: 800, alto: 40, color: '#123456' });
+      return { rs, color: g.color };
+    };
+    const picos = new Uint8Array(100 * PICOS_POR_S); picos[50 * PICOS_POR_S] = 255;
+    const golpe = (pos) => pintar(pos, picos).rs.filter((r) => r[2] > 30).map((r) => r[0]);
+    const enCentro = golpe(50), antes = golpe(49), px1s = 800 / SEGUNDOS_VISTA;
+    const ini = pintar(0, picos), fin = pintar(100, picos), nada = pintar(5, null);
+    ok('onda_dibujo_la_posicion_va_al_centro', enCentro.length >= 1 && enCentro.every((x) => Math.abs(x - 400) <= 1.5) && antes.length >= 1 && antes.every((x) => Math.abs(x - 400 - px1s) <= 1.5)
+      && ini.rs.length > 0 && ini.rs.every((r) => r[0] >= 398) && fin.rs.length > 0 && fin.rs.every((r) => r[0] <= 401) && nada.rs.length === 0 && ini.color === '#123456', { enCentro, antes, ini: ini.rs.length, fin: fin.rs.length });
   }
 }
 

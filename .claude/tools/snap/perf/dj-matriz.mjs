@@ -13,10 +13,12 @@
 // un ancestro), visibility 'visible' y caja de ancho y alto > 0:
 //   · sin_solapes: en CADA elemento de .dj-page (y .dj-page misma) con dos o más hijos visibles, ningún par de hermanos se
 //     intersecta en más de 0,5 px de ancho Y de alto; se reporta el par de clases, los px y el contenedor. Contenedores de
-//     filas que hay en /dj (leídos en DjPage.jsx, CueDj.jsx, ControlDj.jsx y main.css:6252–6470; todos se revisan solos,
+//     filas que hay en /dj (leídos en DjPage.jsx, CueDj.jsx, ControlDj.jsx, djrev/dj.css y el bloque del anfitrion de main.css:6843-6887; todos se revisan solos,
 //     porque se recorren TODOS): .dj-page, .section-header › .lib-heading › .lib-headtext, .dj-decks, .dj-deck y sus hijos
-//     .dj-deck-cabeza (lado, pista, chip), .dj-deck-pista (título, artista), .dj-deck-tiempos, .dj-deck-controles
-//     (Play, Al inicio, Cue, estado), .dj-deck-aviso y .dj-deck-aviso-acciones; .dj-mezcla, .dj-mezcla-cabeza, .dj-midi,
+//     .dj-deck-cabeza (lado, pista, chip), .dj-deck-pista (título, artista), .dj-plato (desde 3a-3: el SVG y .dj-deck-tiempos,
+//     las dos capas absolutas: exclusión 2), .dj-deck-tiempos, .dj-deck-controles
+//     (CUE, Play, estado; desde 3a-2 sin «Al inicio»), .dj-deck-aviso y .dj-deck-aviso-acciones; .dj-mezcla, .dj-mezcla-cabeza, .dj-midi,
+//     .dj-canal (la tira y el boton de audifonos; su nota o su motivo van en .dj-canal-notas),
 //     .dj-mezcla-controles, .dj-control / .dj-cue-control, .dj-control-cabeza, .dj-control-extremos; .dj-cue,
 //     .dj-cue-cabeza, .dj-cue-fila, .dj-cue-canales (leyenda flotante y las dos etiquetas), .dj-cue-ajustes,
 //     .dj-cue-desfase-caja, .dj-cue-pasos, .dj-cue-aviso; .dj-biblioteca, .dj-lista (filas y espaciadoras), .dj-fila,
@@ -26,30 +28,36 @@
 //       2. los hijos con position absolute o fixed: son capas que se apoyan encima a propósito (no participan del flujo).
 //       3. los pulgares de los range: viven en el shadow DOM del <input> y no son hijos de nadie (no se recorren).
 //       4. lo no visible (arriba): no puede tapar a nadie.
+//       6. (2026-12-19, 3a-3) los descendientes de un <svg aria-hidden="true">, el propio svg incluido como contenedor: es un
+//          dibujo decorativo y sus trazos se superponen a propósito (el plato de un deck son 7: aro, anillo, disco, tres
+//          ranuras y la marca). SÓLO con aria-hidden="true": un svg sin esa marca se revisa como cualquier contenedor. El
+//          svg frente a sus hermanos HTML se sigue revisando (en el plato ya lo excluye la 2, por ser absoluto). (El 5 es
+//          la exclusión de sin_texto_cortado, abajo.)
 //   · sin_texto_cortado: cada elemento visible de .dj-page con overflow ≠ visible cuyo contenido no entra
 //     (scrollWidth > clientWidth + 1 o scrollHeight > clientHeight + 1). FALLA si su text-overflow no es ellipsis
 //     (texto perdido sin aviso); con ellipsis sólo se REGISTRA (conElipsis: clase, texto y px; en V1 se aceptan los
 //     nombres largos con puntos suspensivos). EXCLUSIÓN 5: el eje con overflow auto o scroll (la lista de la biblioteca):
 //     ese contenido se alcanza scrolleando, no se pierde.
-//   · objetivos_24px: todo control visible y HABILITADO (button, select, input que no sea range, a, [role=button]) mide
+//   · objetivos_24px: todo control visible y HABILITADO (button, select, input que no sea range, a, [role=button] y, desde
+//     1a T4b, [role=slider]: las perillas de la tira de canal) mide
 //     al menos 24×24 px (WCAG 2.2, 2.5.8). Red: los medidos (por selector) CUADRAN con los contados aparte (recorriendo
 //     todos los elementos por tagName/role) y hay alguno. Los range se miden por su CAJA y sólo van al registro
 //     (rangos < 44 y sus cajas). Registro: cuántos controles miden menos de 44×44 (menos44).
 //   · sin_colapsados: todo control (range incluido, habilitado o no) visible por CSS con caja de menos de 1 px de ancho
 //     o de alto FALLA.
-//   · decks_a_la_vista (sólo ventanas SIN cola y de 768 px de alto o más): la PROMESA literal de main.css:6278–6280,
+//   · decks_a_la_vista (sólo ventanas SIN cola y de 768 px de alto o más): la PROMESA literal de djrev/dj.css:18-20,
 //     «La lista de la biblioteca scrollea en su PROPIA caja (.dj-lista-scroll, el scroller de useWindowedRows): los
 //     decks quedan siempre a la vista.» → con el scroll de .main-content arriba, los dos .dj-deck enteros dentro de lo
-//     visible de .main-content. main.css:6435–6437 (el 807) no promete nada visible: es la medida de cs12 (dj-func), que
+//     visible de .main-content. djrev/dj.css, .dj-lista-scroll (el 1143 desde DJ-TREN-1; 1082 desde 3a-3; 859 desde 3a-1, 815 antes y 807 antes de 1a T4b) no promete nada visible: es la medida de cs12 (dj-func), que
 //     no se duplica; acá sólo se REGISTRAN el scroll vertical de .main-content (scrollV) y la X fuera de la lista
-//     (la fórmula de medirAlto, dj-func.mjs:1072–1083).
+//     (la fórmula de medirAlto, dj-func.mjs:1454-1465).
 //   Antes de medir cada celda, el scroll de .main-content se pone arriba (el clic de Playwright al armar el estado lo
 //   puede mover; no cambia nada en horizontal).
 //   Red anti pase en falso, DENTRO de cada métrica: .dj-page existe, se midió al menos un elemento y la medida se
 //   estabilizó. Espera estable: tras cada setViewportSize, dos frames y dos medidas IGUALES seguidas (no un sleep).
 //
 // VENTANAS (con ratón): 900×800, 1024×768, 1280×800, 1366×768, 1440×900 y 1920×1080 con la cola cerrada; con la COLA
-// ABIERTA (showQueue: Layout.jsx:266 y :292, la 3.ª columna del grid de main.css:5809, ancho --queue-w de main.css:29)
+// ABIERTA (showQueue: Layout.jsx:266 y :292, la 3.ª columna del grid de main.css:6400, ancho --queue-w de main.css:29)
 // cuentan 1280×800, 1366×768, 1440×900 y 1920×1080; 900×800 y 1024×768 con la cola se miden pero van al REGISTRO (el
 // contenido queda por debajo de lo usable: es una decisión de producto, no un fallo de la matriz).
 //
@@ -62,13 +70,13 @@
 //   5. cierra la cola con su «Cerrar cola» (.queue-close: la consola no se desmonta) y recorre las 6 ventanas;
 //   6. vuelve a afirmar el estado al final (si algo lo cambió durante el recorrido, el caso _alcanzado falla).
 //   E1  sin salida: nada guardado, permiso de micrófono sin dar → cue 'sin-salida', lista 'inactivo', «Ver salidas de
-//       audio», los dos motivos «Para usar Cue…» (como cs0 de dj-func).
+//       audio», los dos motivos «Para usar los audífonos…» (como cs0 de dj-func).
 //   E2  salida lista con decks vacíos: «Ver salidas de audio» (getUserMedia falso → nombres) y «Usar» con
 //       «Headphones (Elgato Wave:XLR)» (wave-0001) y 1-2 → 'lista'; los dos decks 'vacio'.
 //   E3  E2 + A = la pista del título largo y B = la del artista largo (buscador + botón A/B, en pausa) y Cue en A.
 //   E4  la salida que falta: guardada wave-0001 y desenchufada (__fdCfg { permiso: 'granted', quitados: ['wave-0001'] },
 //       como cr13 de dj-func) → el aviso ámbar «La salida de audífonos guardada … no está conectada» y los motivos
-//       «Cue no disponible: conecta …» en los dos decks.
+//       «Audífonos no disponibles: conecta …» en los dos decks.
 //   E5  E4 con una salida guardada de 120 caracteres que no existe (id 'largo-0001'): el nombre en el aviso y en los dos
 //       motivos del botón Cue.
 //   E7a biblioteca llena: E1 con la lista de la biblioteca bajada hasta el fondo (la fila 40, la del artista largo).
@@ -101,7 +109,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BASE } from '../session.mjs';
 import { preparar, instalarFalsos } from './dj-falsos.mjs';
-import { PISTAS, servirBiblioteca, TITULO_LARGO, ARTISTA_LARGO, BUSQUEDA, BUSQUEDA_N, NADA } from './dj-biblioteca-fija.mjs';
+import { PISTAS, servirBiblioteca, TITULO_LARGO, ARTISTA_LARGO, BUSQUEDA, BUSQUEDA_N, NADA } from './dj-biblioteca-fija.mjs'; import { crearEstilos, FLAGS_CAPTURA, congelarRegistro, restaurarRegistro } from './dj-matriz-identidad.mjs'; import { medirTextos } from './dj-textos.mjs';
 
 const SIN_COLA = [[900, 800], [1024, 768], [1280, 800], [1366, 768], [1440, 900], [1920, 1080]];
 const CON_COLA = [[1280, 800], [1366, 768], [1440, 900], [1920, 1080]];
@@ -141,16 +149,16 @@ const REG = { celdas: {}, cola_registro: {}, tablet: {} };   // lo que sólo se 
 // con DJ_MATRIZ_CAPTURAS_TODAS=1, los 11 estados × las 12 ventanas; DJ_MATRIZ_CAPTURAS_ESTADOS y
 // DJ_MATRIZ_CAPTURAS_VENTANAS (listas separadas por comas) reemplazan el subconjunto. La tablet (abajo) captura siempre
 // sus tres estados. Junto a las PNG, medidas.json: por captura, la caja de .dj-cue-fila y de cada hijo, y del select
-// (caja, scrollWidth/clientWidth, el texto elegido y su ancho con la fuente del select) — para el experimento D2.
+// (caja, scrollWidth/clientWidth, el texto elegido y su ancho con la fuente del select) — para el experimento D2. 0a C2: en este modo, raster determinista y registro congelado; con DJ_MATRIZ_CAPTURAS_SENAL=1 las pistas suenan a algo (las ondas no salen planas) y van a mitad; con DJ_MATRIZ_ESTILOS=1 ademas estilos.json (dj-matriz-identidad.mjs).
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(HERE, '..', '..', '..', '..');
-const CAPT = process.env.DJ_MATRIZ_CAPTURAS === '1';
+const CAPT = process.env.DJ_MATRIZ_CAPTURAS === '1', SENAL = CAPT && process.env.DJ_MATRIZ_CAPTURAS_SENAL === '1';
 const deComas = (v) => (v ? v.split(',').map((x) => x.trim()).filter(Boolean) : null);
 const TODAS = process.env.DJ_MATRIZ_CAPTURAS_TODAS === '1';
 const CAPT_ESTADOS = deComas(process.env.DJ_MATRIZ_CAPTURAS_ESTADOS) ?? (TODAS ? null : ['e1', 'e3', 'e5', 'e7a', 'e8', 'e10']);
 const CAPT_VENTANAS = deComas(process.env.DJ_MATRIZ_CAPTURAS_VENTANAS) ?? (TODAS ? null : ['900x800', '1366x768', '1920x1080', 'cola_1366x768', 'cola_900x800']);
 let CAPT_DIR = null;
-const capturas = [], medidasCaptura = {};
+const capturas = [], medidasCaptura = {}; const estilos = crearEstilos(CAPT);   // null sin DJ_MATRIZ_ESTILOS=1
 if (CAPT) {
   const d = new Date(), dos = (n) => String(n).padStart(2, '0');
   const sello = `${d.getFullYear()}-${dos(d.getMonth() + 1)}-${dos(d.getDate())}-${dos(d.getHours())}${dos(d.getMinutes())}${dos(d.getSeconds())}`;
@@ -169,15 +177,15 @@ const WAVE = 'Headphones (Elgato Wave:XLR)';
 const LARGO = 'Salida de audífonos con un nombre larguísimo de ciento veinte caracteres para ver cómo se parte el aviso y el motivo, sí';
 const TXT = {
   inactivo: 'Para mostrar los nombres de las salidas de audio, el navegador pide permiso de micrófono. No se graba nada: el micrófono se cierra al instante.',
-  misma: 'Esa salida es la misma del master: el cue sonaría por los mismos altavoces.',
-  motivoSin: 'Para usar Cue, elige una salida de audífonos abajo, en «Audífonos (cue)».',
-  motivoErr: 'Cue no disponible: la salida de audífonos falló. Quítala o elige otra.',
-  motivoAus: (n) => `Cue no disponible: conecta «${n}» o elige otra salida.`,
+  misma: 'Esa salida es la misma del master: la preescucha sonaría por los mismos altavoces.',
+  motivoSin: 'Para usar los audífonos, elige una salida abajo, en «Audífonos».',
+  motivoErr: 'Audífonos no disponibles: la salida falló. Quítala o elige otra.',
+  motivoAus: (n) => `Audífonos no disponibles: conecta «${n}» o elige otra salida.`,
   ausente: (n) => `La salida de audífonos guardada «${n}» no está conectada. Conéctala o elige otra.`,
-  noEncontro2: 'No se encontró la salida «Headphones (2)». Cue apagado; el master sigue igual.',
-  listoWave: (cue = '') => `Listo: «${WAVE}» · canales 1-2${cue}.`,   // con un Cue encendido: « · cue A» (cue.js, textoEstadoCue)
-  listoDdj34: 'Listo: «Línea (2- DDJ-400)» · canales 3-4 · cue A y B.',
-  notaPausa: 'Cue activo: dale play para preescuchar. En esta versión el cue no suena en pausa: baja el volumen del deck o el crossfader para que no salga por el master.',
+  noEncontro2: 'No se encontró la salida «Headphones (2)». Audífonos apagados; el master sigue igual.',
+  listoWave: (cue = '') => `Listo: «${WAVE}» · canales 1-2${cue}.`,   // con un Cue encendido: « · audífonos A» (cue.js, textoEstadoCue)
+  listoDdj34: 'Listo: «Línea (2- DDJ-400)» · canales 3-4 · audífonos A y B.',
+  notaPausa: 'Audífonos activos: dale play para preescuchar. En esta versión la preescucha no suena en pausa: baja el volumen del deck o el crossfader para que no salga por el master.',
   nada: 'Nada coincide con la búsqueda.',
 };
 const G = (actual) => JSON.stringify({ v: 1, actual, salidas: [] });
@@ -209,12 +217,15 @@ const medir = () => {
   const todos = [pg, ...pg.querySelectorAll('*')];
   // Exclusión 1 de los solapes: dentro de un control no se buscan solapes (ver la cabecera). Dentro de medir: corre en la página.
   const EXCL_CONTENEDOR = 'button, select, option, a, [role="button"], input';
+  // Exclusión 6 (2026-12-19, 3a-3): el interior de un svg decorativo (aria-hidden="true"), ver la cabecera.
+  const EXCL_DIBUJO = 'svg[aria-hidden="true"]';
 
   // (A) SOLAPES entre hermanos visibles de cada contenedor (ver la cabecera: contenedores y exclusiones).
   const solapes = [];
   let contenedores = 0;
   for (const c of todos) {
     if (c.matches(EXCL_CONTENEDOR)) continue;   // exclusión 1: el contenido de un control (texto e íconos de un botón…)
+    if (c.closest(EXCL_DIBUJO)) continue;       // exclusión 6: los trazos de un dibujo decorativo (el svg y lo de adentro)
     const hijos = [...c.children].filter((h) => vis(h) && !['absolute', 'fixed'].includes(getComputedStyle(h).position));   // exclusión 2
     if (hijos.length < 2) continue;
     contenedores++;
@@ -242,10 +253,10 @@ const medir = () => {
 
   // (C) OBJETIVOS: los controles visibles y habilitados (no range) por un selector, y CONTADOS APARTE recorriendo todos
   // los elementos por tagName/role (la red: si uno de los dos caminos se salta controles, no cuadran).
-  const SEL_CTRL = 'button, select, input:not([type="range"]), a, [role="button"]';
+  const SEL_CTRL = 'button, select, input:not([type="range"]), a, [role="button"], [role="slider"]';
   const habil = (e) => vis(e) && !e.matches(':disabled');
   const medidosCtrl = [...pg.querySelectorAll(SEL_CTRL)].filter(habil);
-  const esCtrl = (e) => ['BUTTON', 'SELECT', 'A'].includes(e.tagName) || (e.tagName === 'INPUT' && e.type !== 'range') || e.getAttribute('role') === 'button';
+  const esCtrl = (e) => ['BUTTON', 'SELECT', 'A'].includes(e.tagName) || (e.tagName === 'INPUT' && e.type !== 'range') || ['button', 'slider'].includes(e.getAttribute('role'));
   const contados = todos.filter((e) => esCtrl(e) && habil(e)).length;
   const caja = (e) => { const q = e.getBoundingClientRect(); return [px(q.width), px(q.height)]; };
   const chicos = medidosCtrl.filter((e) => { const [w, h] = caja(e); return w < 24 || h < 24; })
@@ -273,7 +284,7 @@ const medir = () => {
     contenedores, solapes,
     cortados, conElipsis,
     ctrl: { medidos: medidosCtrl.length, contados, chicos, menos44, lista44, rangos: rangos.length, rangosMenos44, altoRango, cajasRango, etiquetasCanales }, colapsados,
-    alto: { scrollTop: sc.scrollTop, scrollV: sc.scrollHeight - sc.clientHeight, visible: sc.clientHeight, X: lista === null ? null : Math.round(innerHeight - sc.clientHeight + (sc.scrollHeight - lista)), decks },
+    alto: { scrollTop: sc.scrollTop, scrollV: sc.scrollHeight - sc.clientHeight, visible: sc.clientHeight, X: lista === null ? null : Math.round(innerHeight - sc.clientHeight + (sc.scrollHeight - lista)), decks, platos: [...pg.querySelectorAll('.dj-plato')].map((e) => Math.round(e.getBoundingClientRect().width)) },
   };
 };
 
@@ -289,7 +300,7 @@ async function medirEstable(p) {
   return { m: prev, intentos: 30, inestable: true };
 }
 
-const { browser, abrir } = await preparar();
+const { browser, abrir } = await preparar(CAPT ? { argsExtra: FLAGS_CAPTURA } : undefined);   // flags SOLO en modo capturas (0a C2)
 const { ctx, p: p0, errores } = await abrir(BASE, '/', { w: 1280, h: 800, esperar: '.player-bar' });
 let p = p0;   // la página ACTIVA: la de escritorio, o la de un contexto de tablet mientras se mide (h5e)
 
@@ -299,9 +310,10 @@ const foto = () => p.evaluate(() => {
   const q = (x) => s?.querySelector(x)?.textContent ?? null;
   const decks = Object.fromEntries(['A', 'B'].map((l) => {
     const d = document.querySelector(`.dj-deck[data-lado="${l}"]`);
+    const c = document.querySelector(`.dj-decks .dj-canal-nota-${l.toLowerCase()}`);   // la nota o el motivo, bajo las columnas
     return [l, d ? { estado: d.dataset.estado, cue: d.dataset.cue, titulo: d.querySelector('.dj-deck-titulo')?.textContent ?? null,
-      artista: d.querySelector('.dj-deck-artista')?.textContent ?? null, motivo: d.querySelector('.dj-deck-cue-motivo')?.textContent ?? null,
-      nota: d.querySelector('.dj-deck-cue-nota')?.textContent ?? null } : null];
+      artista: d.querySelector('.dj-deck-artista')?.textContent ?? null, motivo: c?.matches('.dj-deck-cue-motivo') ? c.textContent : null,
+      nota: c?.matches('.dj-deck-cue-nota') ? c.textContent : null } : null];
   }));
   const ls = document.querySelector('.dj-lista-scroll');
   const filas = [...document.querySelectorAll('.dj-fila')];
@@ -349,7 +361,7 @@ const cargarEn = async (lado, pista) => {
   await p.locator('.dj-buscar').fill('');
   await esperarFoto((f) => f.lib.query === '' && f.lib.primera === String(PISTAS[0].id));
 };
-const cueEn = async (lado) => { await p.locator(sel(lado, '.dj-cue-btn')).click(); await esperarFoto((f) => f.decks[lado]?.cue === '1', 3000); };
+const cueEn = async (lado) => { await p.locator(`.dj-mezcla .dj-audifonos[data-lado="${lado}"]`).click(); await esperarFoto((f) => f.decks[lado]?.cue === '1', 3000); };
 
 // Cada estado: cómo se arma (después de visita()) y qué tiene que verse para aceptarlo. `visita` = sus storages.
 const ambos = (f, k, v) => ['A', 'B'].every((l) => f.decks[l]?.[k] === v);
@@ -361,7 +373,7 @@ const ESTADOS = [
   { e: 'e2', armar: async () => { await verSalidas(); await usar('wave-0001', '1-2'); await esperarFoto(listaWave); },
     es: (f) => listaWave(f) && ambos(f, 'estado', 'vacio') && ambos(f, 'cue', '0') && libArriba(f) },
   { e: 'e3', armar: async () => { await verSalidas(); await usar('wave-0001', '1-2'); await esperarFoto(listaWave); await cargarEn('A', P_LARGO); await cargarEn('B', P_ARTISTA); await cueEn('A'); },
-    es: (f) => listaWave(f, ' · cue A') && ambos(f, 'estado', 'pausa') && f.decks.A.titulo === TITULO_LARGO && f.decks.B.artista === ARTISTA_LARGO
+    es: (f) => listaWave(f, ' · audífonos A') && ambos(f, 'estado', 'pausa') && f.decks.A.titulo === TITULO_LARGO && f.decks.B.artista === ARTISTA_LARGO
       && f.decks.A.cue === '1' && f.decks.B.cue === '0' && f.decks.A.nota === TXT.notaPausa && f.decks.B.nota === null && libArriba(f) },
   { e: 'e4', visita: { cue: G({ id: 'wave-0001', nombre: WAVE, canales: '1-2' }), fd: { permiso: 'granted', quitados: ['wave-0001'] } },
     armar: async () => { await esperarFoto((f) => !!f.cue?.avisoUi); },
@@ -404,13 +416,33 @@ const medirFilaCue = () => {
   }
   return { fila: f ? { caja: caja(f), scrollWidth: f.scrollWidth, clientWidth: f.clientWidth, hijos: [...f.children].map((h) => ({ clase: nombre(h), caja: caja(h), scrollWidth: h.scrollWidth, clientWidth: h.clientWidth })) } : null, select };
 };
+// Una señal inventada (golpes que decaen sobre un fondo) escrita en cada AudioBuffer al decodificar, y los decks a 40 y 71 s.
+async function ponerSenal(p) {
+  for (const [lado, pos] of [['A', '40'], ['B', '71']]) {
+    const r = p.locator(`.dj-deck[data-lado="${lado}"] .dj-deck-seek`);
+    if (await r.isEnabled().catch(() => false)) await r.fill(pos);
+  }
+  await sleep(300);
+}
+if (SENAL) await p0.addInitScript(() => {
+  const P = BaseAudioContext.prototype, v = P.decodeAudioData; let n = 0;
+  P.decodeAudioData = async function (...a) {
+    const b = await v.apply(this, a), d = b.getChannelData(0), fs = b.sampleRate, golpe = [0.47, 0.54][n++ % 2];
+    for (let i = 0; i < d.length; i++) {
+      const t = i / fs, f = (t % golpe) / golpe, g = (t % (golpe * 2)) / golpe - 1;
+      d[i] = (0.75 * Math.exp(-7 * f) + (g > 0 ? 0.35 * Math.exp(-12 * g) : 0) + 0.12 + 0.08 * Math.sin(t)) * Math.sin(i * 0.9 + n) * (0.8 + 0.2 * Math.sin(t / 3));
+    }
+    return b;
+  };
+});
 async function capturar(nombreArchivo, estado, ventana) {
   if (!CAPT) return;
   if (!(ventana.startsWith('tablet_') || ((!CAPT_ESTADOS || CAPT_ESTADOS.includes(estado)) && (!CAPT_VENTANAS || CAPT_VENTANAS.includes(ventana))))) return;
   medidasCaptura[nombreArchivo] = await p.evaluate(medirFilaCue);
-  await p.mouse.move(0, 0);
+  if (SENAL) await ponerSenal(p);
+  await p.mouse.move(0, 0); await congelarRegistro(p);
   await p.evaluate(() => new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res))));
-  await p.screenshot({ path: join(CAPT_DIR, nombreArchivo), animations: 'disabled', caret: 'hide', scale: 'css' });
+  await p.screenshot({ path: join(CAPT_DIR, nombreArchivo), animations: 'disabled', caret: 'hide', scale: 'css' }); if (estilos) await estilos.guardar(p, nombreArchivo); await restaurarRegistro(p);
   capturas.push(nombreArchivo);
 }
 
@@ -426,7 +458,7 @@ async function celda(e, w, h, cola, cuenta) {
   const red = { medidos: m?.medidos ?? null, intentos, inestable: !!inestable };
   // h5c: lo que sólo se registra en cada celda (también en las de la cola a 900 y 1024).
   const reg5c = m?.pagina ? { contenedores: m.contenedores, conElipsis: m.conElipsis, menos44: `${m.ctrl.menos44}/${m.ctrl.medidos}`, rangos: `${m.ctrl.rangosMenos44}/${m.ctrl.rangos}`, cajasRango: m.ctrl.cajasRango, etiquetasCanales: m.ctrl.etiquetasCanales,
-    scrollV: m.alto.scrollV, X: m.alto.X, decks: m.alto.decks.map((d) => `${d.top}–${d.bottom}`).join(' ') } : null;
+    scrollV: m.alto.scrollV, X: m.alto.X, decks: m.alto.decks.map((d) => `${d.top}–${d.bottom}`).join(' '), platos: m.alto.platos.join(' ') } : null;
   if (!cuenta) {
     REG.cola_registro[e][v] = { ...red, area: m?.area ?? null, main: m?.main ?? null, nFuera: m?.nFuera ?? null, fuera: m?.fuera?.slice(0, 4) ?? null,
       solapes: m?.solapes?.slice(0, 4) ?? null, cortados: m?.cortados?.slice(0, 4) ?? null, chicos: m?.ctrl?.chicos.slice(0, 4) ?? null, colapsados: m?.colapsados ?? null, ...reg5c };
@@ -443,7 +475,9 @@ async function celda(e, w, h, cola, cuenta) {
   ok(`${e}_${v}_objetivos_24px`, medido && m.ctrl.medidos > 0 && m.ctrl.medidos === m.ctrl.contados && m.ctrl.chicos.length === 0,
     { ...red, medidosCtrl: m?.ctrl?.medidos ?? null, contados: m?.ctrl?.contados ?? null, chicos: m?.ctrl?.chicos?.slice(0, 8) ?? null, nChicos: m?.ctrl?.chicos?.length ?? null, evid: m && m.ctrl && m.ctrl.medidos > 0 && m.ctrl.medidos === m.ctrl.contados ? m.ctrl.chicos : null });
   ok(`${e}_${v}_sin_colapsados`, medido && m.colapsados.length === 0, { ...red, colapsados: m?.colapsados ?? null, evid: m?.colapsados ?? null });
-  // (D) La promesa de main.css:6278–6280 («los decks quedan siempre a la vista»): sólo sin cola y con 768 px de alto o más.
+  // DJ-TREN-2: ningun texto gris, chico ni con poco contraste (dj-textos.mjs), a 1280 y 1440 sin la cola.
+  if (!cola && (w === 1280 || w === 1440)) { const tx = await p.evaluate(medirTextos); ok(`${e}_${v}_texto_con_color`, !!tx && tx.n > 20 && tx.malos.length === 0, { ...red, n: tx?.n ?? null, malos: tx?.malos ?? null, evid: tx?.malos ?? null }); }
+  // (D) La promesa de djrev/dj.css:18-20 («los decks quedan siempre a la vista»): sólo sin cola y con 768 px de alto o más.
   if (!cola && h >= 768) ok(`${e}_${v}_decks_a_la_vista`, medido && m.alto.scrollTop === 0 && m.alto.decks.length === 2 && m.alto.decks.every((d) => d.dentro),
     { ...red, scrollTop: m?.alto?.scrollTop ?? null, visible: m?.alto?.visible ?? null, decks: m?.alto?.decks ?? null });
 }
@@ -464,8 +498,8 @@ function resumenTablet(m) {
     scrollV: m.alto.scrollV, X: m.alto.X, area: m.area,
   };
 }
-const METRICAS = ['sin_scroll_horizontal', 'nada_fuera_del_area', 'sin_solapes', 'sin_texto_cortado', 'objetivos_24px', 'sin_colapsados', 'decks_a_la_vista'];
-const LETRA = { sin_scroll_horizontal: 'S', nada_fuera_del_area: 'F', sin_solapes: 'P', sin_texto_cortado: 'T', objetivos_24px: 'O', sin_colapsados: 'C', decks_a_la_vista: 'D' };
+const METRICAS = ['sin_scroll_horizontal', 'nada_fuera_del_area', 'sin_solapes', 'sin_texto_cortado', 'objetivos_24px', 'sin_colapsados', 'texto_con_color', 'decks_a_la_vista'];
+const LETRA = { sin_scroll_horizontal: 'S', nada_fuera_del_area: 'F', sin_solapes: 'P', sin_texto_cortado: 'T', objetivos_24px: 'O', sin_colapsados: 'C', texto_con_color: 'G', decks_a_la_vista: 'D' };
 
 try {
   await servirBiblioteca(ctx);
@@ -573,7 +607,7 @@ if (noPasa.length) console.log('\nlo que no pasa:\n' + noPasa.map((k) => `  ${ES
 console.log('\nregistro (fuera del conteo):', JSON.stringify(REG));
 console.log(`\ndj-matriz: ${Object.keys(R).length - fallan.length}/${Object.keys(R).length}`);
 if (CAPT) {
-  writeFileSync(join(CAPT_DIR, 'medidas.json'), JSON.stringify(medidasCaptura, null, 1));
+  writeFileSync(join(CAPT_DIR, 'medidas.json'), JSON.stringify(medidasCaptura, null, 1)); if (estilos) estilos.escribir(CAPT_DIR, writeFileSync, join);
   console.log(`capturas: ${capturas.length} en ${CAPT_DIR}`);
 }
 if (process.env.DJ_MATRIZ_SALIDA) writeFileSync(process.env.DJ_MATRIZ_SALIDA, JSON.stringify({ fallan, estado: ESTADO, R, REG, ...(CAPT ? { capturas: { carpeta: CAPT_DIR, archivos: capturas } } : {}) }, null, 1));

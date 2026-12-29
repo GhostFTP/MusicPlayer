@@ -3,13 +3,14 @@ import { crearListaSalidas } from './motor/salidas.js';
 import {
   nombresVisibles, decidirEleccion, textoListaSalidas, textoEstadoCue, textoAviso,
   VOLUMEN_CUE_INICIAL, DESFASE_MAX_MS, recortarDesfase, textoDesfase, crearDiferido, pistaMezcladora,
-  CLAVE_CUE, crearAlmacen, leerCueGuardado, serializarCue, cueVacio, recordarActual, olvidarActual, recordarDesfase, migrarId,
+  CLAVE_CUE, leerCueGuardado, serializarCue, cueVacio, recordarActual, olvidarActual, recordarDesfase, migrarId,
   decidirRestauracion, decidirVuelta, desfaseAlUsar,
 } from './motor/cue.js';
 import ControlDj, { num } from './ControlDj.jsx';
 
-// MODO DJ · «Audífonos (cue)» (sub-paso e3a): elegir la salida de audífonos y sus canales. Sub-paso e3b: el
-// volumen y el desfase del cue (los botones «Cue» están en cada deck, DjPage.jsx). Sub-paso e4a: recuerda la salida,
+// MODO DJ · «Audífonos» (sub-paso e3a; hasta 3a-1b, «Audífonos (cue)»): elegir la salida de audífonos y sus canales.
+// Sub-paso e3b: el volumen y el desfase del cue (los botones «Audífonos A/B» están bajo la tira de cada canal, en la
+// Mezcla de ConsolaDj.jsx). Sub-paso e4a: recuerda la salida,
 // sus canales y el desfase de cada salida entre recargas (localStorage, ver RECORDAR abajo y el esquema en cue.js).
 //  · El estado del cue es del MOTOR: se lee motor.cue() en cada render (la consola se re-renderiza con los
 //    avisos del motor) y la UI no guarda copia. Lo único local: la salida y los canales marcados en los
@@ -31,11 +32,12 @@ import ControlDj, { num } from './ControlDj.jsx';
 //    LA QUE FALTÓ VUELVE (decidirVuelta, con elegirGuardada; e4a reemplaza a buscarVuelta): sólo si el motor sigue
 //    sin otra salida (o en el 'error' de ésa, que se limpia con fijarSalidaCue(null)); el aviso viejo se quita solo.
 //      · MISMO id → se rearma sola: fijarSalidaCue SIN abrir (el contexto lo abre el próximo Cue o «Cargar») y con
-//        los cues apagados, «Volvió "X". Cue listo (apagado).» Con '1-2' y la salida del master → la confirmación.
+//        los cues apagados, «Volvió "X". Audífonos listos (apagados).» Con '1-2' y la salida del master → la confirmación.
 //      · sólo el nombre crudo (único) → preseleccionada y «"X" volvió: pulsa "Usar"…», como en e3b.
 //      · ambigua → nada.
 //    Un error de otro tipo con la salida siempre en la lista no se toca.
-//  · RECORDAR (e4a). Clave CLAVE_CUE, por cue.js (crearAlmacen: ningún acceso a localStorage lanza; sin storage la
+//  · RECORDAR (e4a). Clave CLAVE_CUE, en el almacén del proveedor (0c2: prop `almacen`, ya envuelto por ConsolaDj con
+//    almacenSeguro: nada lanza; en SonoraRev es localStorage 'djCue', la clave de siempre; sin storage la
 //    página es la de e3b). Se ESCRIBE: la salida (id, nombre CRUDO, canales) sólo cuando «Usar» termina con ok;
 //    el desfase de la salida en uso al aplicarse; el id nuevo tras restaurar por nombre. «Quitar» (cualquiera de los
 //    dos botones en e4a; desde e4b, sólo el de la fila) olvida la salida y conserva los desfases. Nunca el cue encendido
@@ -72,29 +74,33 @@ const CANALES = ['1-2', '3-4'];
 const CON_BOTON = new Set(['inactivo', 'denegado', 'sin-microfono', 'error']);
 const TEXTO_AYUDA = 'Canales 1-2: audífonos o una tarjeta de sonido aparte. Canales 3-4: la salida de audífonos de una mezcladora DJ, como la DDJ-400.';
 const TEXTO_OJO = 'Ojo: en una tarjeta de sonido de varios canales (por ejemplo una Sound Blaster), los canales 3-4 son el centro y el subwoofer, no unos audífonos.';
-const TEXTO_DESFASE = '+ = los audífonos suenan más tarde que el master. Cada cambio corta el cue un instante.';
+const TEXTO_DESFASE = '+ = los audífonos suenan más tarde que el master. Cada cambio corta la preescucha un instante.';
 export const DEBOUNCE_DESFASE_MS = 150;
 const CUE_VACIO = Object.freeze({ salida: null, nombre: '', canales: '1-2', estado: 'sin-salida', aviso: null,
   activo: Object.freeze({ A: false, B: false }), volumen: VOLUMEN_CUE_INICIAL, desfaseMs: 0 });
 
-// e4a: lo guardado. window.localStorage se lee DENTRO del almacén (puede lanzar). Cada escritura relee lo guardado y
-// cambia sólo lo suyo; si lo que había no se podía leer (otra versión, roto), una acción del usuario lo reemplaza.
-const ALMACEN = crearAlmacen(() => window.localStorage);
-const leerGuardado = () => leerCueGuardado(ALMACEN.leer(CLAVE_CUE));
-const guardar = (cambio) => { ALMACEN.escribir(CLAVE_CUE, serializarCue(cambio(leerGuardado() ?? cueVacio()))); };
+// e4a: lo guardado, en el almacén que llega por prop (0c2: el del proveedor, envuelto: nunca lanza). Cada escritura
+// relee lo guardado y cambia sólo lo suyo; si lo que había no se podía leer (otra versión, roto), una acción del
+// usuario lo reemplaza.
+const leerGuardadoDe = (almacen) => leerCueGuardado(almacen.leer(CLAVE_CUE));
+const guardarEn = (almacen, cambio) => { almacen.escribir(CLAVE_CUE, serializarCue(cambio(leerGuardadoDe(almacen) ?? cueVacio()))); };
 
-export default function CueDj({ motor, refrescar, alFaltar }) {
+export default function CueDj({ motor, refrescar, alFaltar, almacen }) {
   const motorRef = useRef(motor);
   motorRef.current = motor;
   const refrescarRef = useRef(refrescar);
   refrescarRef.current = refrescar;
+  const almacenRef = useRef(almacen);   // 0c2: se lee al usarlo (como antes el módulo), nunca se captura viejo
+  almacenRef.current = almacen;
+  const leerGuardado = () => leerGuardadoDe(almacenRef.current);
+  const guardar = (cambio) => guardarEn(almacenRef.current, cambio);
   const listaRef = useRef(null);
   const [lista, setLista] = useState({ estado: 'inactivo', salidas: [], error: null });
   const [elegido, setElegido] = useState('');
   const [canales, setCanales] = useState('1-2');
   const [confirmar, setConfirmar] = useState(null);   // { id, nombre, canales, cruda } esperando «Usarla igual»
   const [avisoUi, setAvisoUi] = useState(null);       // la elegida desapareció (devicechange) o la guardada no está (e4a)
-  const [volvio, setVolvio] = useState(null);         // e3b: la que faltaba volvió («pulsa "Usar"» o «Cue listo»)
+  const [volvio, setVolvio] = useState(null);         // e3b: la que faltaba volvió («pulsa "Usar"» o «Audífonos listos»)
   // e3b/e4a: { id, nombre CRUDO, canales, tipo: 'ui' | 'motor' | 'guardada' } de la que faltó (o la guardada ausente).
   const faltaRef = useRef(null);
   const [falta, setFalta] = useState(null);           // e4b: el nombre VISIBLE de la que falta (espejo de faltaRef)
@@ -322,11 +328,11 @@ export default function CueDj({ motor, refrescar, alFaltar }) {
 
   const activos = `${c.activo?.A ? 'A' : ''}${c.activo?.B ? 'B' : ''}`;
   return (
-    <section className="dj-cue" aria-label="Audífonos (cue)" data-estado={c.estado} data-lista={lista.estado}
+    <section className="dj-cue" aria-label="Audífonos" data-estado={c.estado} data-lista={lista.estado}
       data-salida={c.salida ?? ''} data-canales={c.canales} data-contexto={conContexto ? '1' : '0'}
       data-activo={activos} data-volumen={c.volumen} data-desfase={c.desfaseMs}>
       <div className="dj-cue-cabeza">
-        <h2 className="dj-cue-titulo">Audífonos (cue)</h2>
+        <h2 className="dj-cue-titulo">Audífonos</h2>
         {textoEstado && <span className="dj-cue-estado" role="status">{textoEstado}</span>}
       </div>
 

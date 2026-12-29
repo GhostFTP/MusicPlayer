@@ -1,0 +1,313 @@
+// dj-render.mjs — RENDER OFFLINE de la tira de canal del Modo DJ (DJ-V2 1a T2, la prueba (ii)): la cadena REAL
+// (music-client/src/djrev/motor/cadena.js, armarCanal, empaquetada con el esbuild del cliente) en un OfflineAudioContext
+// de Chromium headless, a 44 100 y a 48 000 Hz. Sin servidor ni puertos: la página es about:blank y el código entra con
+// addScriptTag. Entradas generadas acá (senos y un ruido con semilla fija).
+//   · centro: el lowpass del CFX en BYPASS EXACTO (la salida del canal = la suma del aislador pasada por un highpass de
+//     referencia en HP_REPOSO con Q_CFX, ≤ 1e-6 muestra por muestra) y el canal plano EN MAGNITUD respecto de la entrada:
+//     ±0,05 dB de 40 Hz a 15 kHz y ≤ 0,1 dB a 20 Hz (el highpass en reposo a 2 Hz colorea +0,07 dB ahí). No es idéntico
+//     muestra a muestra a la entrada: con las bandas en 1 el aislador LR4 es un allpass (fase), decidido en 1a-DIAG.
+//   · kill: cada banda en 0 con senos en sus frecuencias: graves ≤ −45 dB a 60 Hz y ≤ −30 a 100; medios ≤ −30 a 700 y
+//     1 kHz; agudos ≤ −30 a 6 kHz y ≤ −50 a 10 kHz (1a-DIAG: −49,6 / −32,1 / −33,3 / −31,1 / −32,5 / −54,5). Sin rebote:
+//     con el kill ninguna muestra pasa de la entrada.
+//   · cruce del centro, ida y vuelta: la perilla del CFX sale de la zona muerta por un lado, vuelve al centro, sale por el
+//     otro y vuelve (izquierda → centro → derecha → centro, y derecha → centro → izquierda → centro), con setTargetAtTime
+//     (TAU), como el motor; cada posición dura 1 s y el nivel se mide en su último medio segundo (régimen: el highpass a
+//     2 Hz tarda en asentarse a 20 Hz). A 20, 40, 60 Hz, 1 kHz y 15 kHz: clic ≤ CLIC_MAX 1,25 (el mayor salto entre muestras
+//     sobre el de un seno limpio) y salto de nivel ≤ 0,1 dB entre tramos consecutivos (el barrido del highpass arranca en su
+//     reposo: la curva es continua y el salto esperado es ~0).
+//   · determinismo (criterio de 1a T2): el mismo render tres veces, ≤ 1e-6 muestra por muestra HASTA LA SUMA DEL
+//     AISLADOR. Más allá no: Chromium suma las tres bandas en orden variable (3e-8 entre renders) y el highpass en reposo
+//     a 2 Hz convierte esa diferencia en su propio ruido de redondeo, infrasónico (hasta ~5e-4, 99,8 % bajo 20 Hz). Las
+//     cifras de esta suite se comparan entre corridas completas aparte: mismo veredicto, índices de clic ±0,05, saltos
+//     de nivel ±0,005 dB, el resto ±1e-3.
+//   · cruzado (1a T3): el cue arma la MISMA cadena en SU contexto, con su tasa, que puede no ser la del master. La cadena a
+//     44 100 contra la cadena a 48 000, con todo al centro y con trim y EQ movidos: magnitud ±0,05 dB hasta 5 kHz, el kill
+//     de graves y medios dentro de su tope a las dos tasas y retardo de grupo (fase de dos senos a f ± 2 Hz) a 60 y 100 Hz
+//     con ≤ 20 µs de diferencia. A la MISMA tasa, dos contextos (master y cue) dan lo mismo hasta la suma (≤ 1e-6). Con el
+//     CFX movido a la izquierda la curva del lowpass está anclada al Nyquist de cada contexto: ahí master y cue difieren a
+//     propósito si las tasas difieren (informativo: lpIzq).
+// Uso: node dj-render.mjs   (exit 0 sólo si todo pasa; última línea «dj-render: ok/total»)
+import { createRequire } from 'node:module';
+import { pathToFileURL, fileURLToPath } from 'node:url';
+import { join, dirname } from 'node:path';
+
+// Tope del índice de clic. Al volver de la izquierda al centro el lowpass llega a Nyquist exacto y Chromium entra en
+// su bypass especial: deja un mini-escalón cuyo tamaño varía entre renders (peor caso medido 1,188 en 30 renders a
+// 44 100, 20 Hz; a 48 000, ~1,033). 1,25 le da margen sin tapar las fallas reales, que miden 2,5x, 67x, 141x y 392x.
+const CLIC_MAX = 1.25;
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..');
+const esbuild = await import(pathToFileURL(join(ROOT, 'music-client', 'node_modules', 'esbuild', 'lib', 'main.js')).href);
+const { chromium } = createRequire(join(ROOT, '.claude', 'tools', 'snap', 'package.json'))('playwright');
+
+const R = {};
+const ok = (k, v, extra) => { R[k] = extra === undefined ? !!v : { ...extra, ok: !!v }; };
+const TASAS = [44100, 48000];
+const CRUCE = [20, 40, 60, 1000, 15000];
+
+const paquete = await esbuild.build({
+  entryPoints: [join(ROOT, 'music-client', 'src', 'djrev', 'motor', 'cadena.js')], bundle: true, write: false, format: 'iife', globalName: 'DjCadena', logLevel: 'silent',
+});
+
+// DJ-TREN-2, bloque 3: el tempo. (1) La posicion REAL de una fuente a la que se le cambia la velocidad con programarEmpuje, contra la
+// cuenta de enEmpuje: la pista es una rampa, asi que la salida ES la posicion. (2) Cuanto agudo se pierde con tempo: el
+// navegador interpola entre muestras en cuanto la velocidad no es 1. Se fija lo medido (igual con 2 % que con 16 %).
+async function medirTempo(p) {
+  const emp = await esbuild.build({ entryPoints: [join(ROOT, 'music-client', 'src', 'djrev', 'motor', 'empuje.js')], bundle: true, write: false, format: 'iife', globalName: 'DjEmpuje', logLevel: 'silent' });
+  await p.addScriptTag({ content: emp.outputFiles[0].text });
+  return p.evaluate(async () => {
+    const { programarEmpuje, enEmpuje } = window.DjEmpuje, TAU = 0.01, fs = 44100, N = fs * 4;
+    const render = async (datos, n, prep) => {
+      const c = new OfflineAudioContext(1, n, fs), f = c.createBufferSource(), b = c.createBuffer(1, N, fs);
+      b.copyToChannel(datos, 0); f.buffer = b; f.connect(c.destination); prep(f);
+      return (await c.startRendering()).getChannelData(0);
+    };
+    const rampa = Float32Array.from({ length: N }, (_, i) => i / N), pos = {}, agudos = {};
+    for (const [r0, base, desde] of [[1, 1.02, 0.7777], [1, 1.1, 0.3013], [1, 1.16, 0.41], [1, 0.84, 0.5], [1.1, 0.9, 0.6]]) {
+      let e;
+      const o = await render(rampa, fs * 3, (f) => { f.playbackRate.value = r0; f.start(0, 0); e = { ...programarEmpuje(f.playbackRate, desde, base, TAU, fs, base, 0), r0, v: base, base }; e.p0 = e.t0 * r0; });
+      pos[`${r0}-${base}`] = [e.t0 + 0.02, 1.5, 2.5].map((t) => { const i = Math.round(t * fs); return Math.round((o[i] * N - enEmpuje(e, i / fs, TAU).pos * fs) * 100) / 100; });
+    }
+    for (const r of [1, 1.02, 1.06, 1.1, 1.16, 0.9]) {
+      agudos[r] = {};
+      for (const f0 of [1000, 5000, 10000, 16000]) {
+        const o = await render(Float32Array.from({ length: N }, (_, i) => 0.5 * Math.sin((2 * Math.PI * f0 * i) / fs)), fs, (f) => { f.playbackRate.value = r; f.start(0, 0); });
+        const w = (2 * Math.PI * f0 * r) / fs; let re = 0, im = 0, tot = 0;
+        for (let i = 4410; i < fs - 4410; i++) { const h = 0.5 - 0.5 * Math.cos((2 * Math.PI * (i - 4410)) / (fs - 8820)); re += o[i] * Math.cos(w * i) * h; im += o[i] * Math.sin(w * i) * h; tot += h; }
+        agudos[r][f0] = Math.round(20 * Math.log10((4 * Math.hypot(re, im)) / tot) * 100) / 100;
+      }
+    }
+    return { pos, agudos };
+  });
+}
+// DJ-TREN-3, bloque 1: los medidores no cambian el sonido. El mismo render (un seno y otro distinto en cada lado) con y sin
+// armarMedidor en el camino: identico muestra por muestra; y lo que lee cada lado es el pico del suyo, tambien con mono.
+async function medirMedidor(p) {
+  const med = await esbuild.build({ entryPoints: [join(ROOT, 'music-client', 'src', 'djrev', 'motor', 'medidor.js')], bundle: true, write: false, format: 'iife', globalName: 'DjMedidor', logLevel: 'silent' });
+  await p.addScriptTag({ content: med.outputFiles[0].text });
+  return p.evaluate(async () => {
+    const fs = 44100, N = fs;
+    const render = async (canales, con) => {
+      const c = new OfflineAudioContext(2, N, fs), f = c.createBufferSource(), b = c.createBuffer(canales, N, fs), g = c.createGain();
+      for (let k = 0; k < canales; k++) b.copyToChannel(Float32Array.from({ length: N }, (_, i) => (k ? 0.2 : 0.7) * Math.sin((2 * Math.PI * (k ? 3000 : 440) * i) / fs)), k);
+      f.buffer = b; f.connect(g); g.connect(c.destination); f.start();
+      const leer = con ? window.DjMedidor.armarMedidor(c, g) : null;
+      const o = await c.startRendering();
+      return { o: [o.getChannelData(0), o.getChannelData(1)], picos: leer ? [...leer()] : null };
+    };
+    const out = {};
+    for (const n of [1, 2]) { const a = await render(n, false), z = await render(n, true); let d = 0; for (const k of [0, 1]) for (let i = 0; i < N; i++) d = Math.max(d, Math.abs(a.o[k][i] - z.o[k][i])); out[n] = { dif: d, picos: z.picos }; }
+    return out;
+  });
+}
+// DJ-TREN-3, bloque 2: el bucle con el MOTOR REAL en un OfflineAudioContext que se detiene en cada paso. La pista es una rampa y se
+// graba lo que da cada fuente, antes de la mezcla: el valor de cada muestra ES la posicion que suena, y se compara con la que dice
+// el deck en ese instante. (Fuera de los 30 ms de cada relevo.) Los relevos por empujon esperan 400 ms de reloj de verdad.
+async function medirBucle(p) {
+  const mot = await esbuild.build({ entryPoints: [join(ROOT, 'music-client', 'src', 'djrev', 'motor', 'motor.js')], bundle: true, write: false, format: 'iife', globalName: 'DjMotor', logLevel: 'silent' });
+  await p.addScriptTag({ content: mot.outputFiles[0].text });
+  return p.evaluate(async () => {
+    const fs = 44100, DUR = 14, N = fs * 20, AC = window.AudioContext;
+    const c = new OfflineAudioContext(1, fs * DUR, fs);
+    Object.defineProperty(c, 'state', { get: () => 'running' }); c.close = () => Promise.resolve();
+    const nueva = c.createBufferSource.bind(c);
+    c.createBufferSource = () => { const f = nueva(); f.connect(c.destination); f.connect = () => {}; return f; };
+    const sal = c.createGain.bind(c); let g = 0; c.createGain = () => { const n = sal(); if (++g === 2) n.connect = (d) => d; return n; };   // el 2.º es el master: no se conecta
+    window.AudioContext = function () { return c; };
+    const m = window.DjMotor.crearMotor(); m.asegurarContexto(); window.AudioContext = AC;
+    const b = c.createBuffer(1, N, fs); b.copyToChannel(Float32Array.from({ length: N }, (_, i) => i / N), 0);
+    const dk = m.decks.A; dk.cargarBuffer(b);
+    const dichas = [], estados = [], esperar = () => new Promise((r) => setTimeout(r, 450));
+    const pasos = [[0.2, () => dk.play()], [1.2, () => dk.marcarEntrada()], [1.7, () => dk.marcarSalida()], [3.1], [4, () => m.fijarTempo('A', 0.9)], [4.4, esperar], [5.5], [6, () => dk.empujar(0.1)], [6.4, esperar], [7.3],
+      [7.6, () => dk.marcarSalida()], [8.3], [9, () => dk.alternarBucle()], [10], [10.5, () => dk.alternarBucle()], [11.4], [12, () => dk.seek(15)], [13]];
+    for (const [t, f] of pasos) c.suspend(t).then(async () => { dichas.push([c.currentTime, dk.posicion()]); if (f) await f(); estados.push(dk.bucle()); c.resume(); });
+    const o = (await c.startRendering()).getChannelData(0);
+    m.cerrar();
+    // La muestra ANTERIOR a ese instante (la siguiente ya puede ser de otra fuente: un salto es inmediato), mas una.
+    const difs = dichas.slice(1).map(([t, pos]) => [Math.round(t * 100) / 100, Math.round((o[Math.round(t * fs) - 1] * N + 1 - pos * fs) * 100) / 100]);
+    const b1 = estados[2]; let fuera = 0, vueltas = 0;
+    for (let i = Math.round(1.8 * fs); i < Math.round(3.9 * fs); i++) { const x = o[i] * N; if (x < b1.a * fs - 0.5 || x >= b1.b * fs + 0.5) fuera++; if (x < o[i - 1] * N - 100) vueltas++; }
+    let adelante = 0;   // entrar, acortar y salir nunca saltan hacia adelante (el relevo tras un cambio de tempo corrige menos de un bloque)
+    for (let i = Math.round(1.3 * fs); i < Math.round(9.9 * fs); i++) if ((o[i] - o[i - 1]) * N > 128) adelante++;
+    return { difs, fuera, vueltas, adelante, largo: Math.round((b1.b - b1.a) * fs), fin: estados.at(-1) };
+  });
+}
+const b = await chromium.launch();
+let res = null, tempo = null, medidor = null, bucle = null;
+try {
+  const p = await b.newPage();
+  tempo = await medirTempo(p);
+  medidor = await medirMedidor(p);
+  bucle = await medirBucle(p);
+  await p.addScriptTag({ content: paquete.outputFiles[0].text });
+  res = await p.evaluate(async ({ TASAS, CRUCE }) => {
+    const { armarCanal, objetivosCanal, CANAL_INICIAL, Q_CFX } = window.DjCadena;
+    const TAU = 0.01;
+    const sen = (f, fs, n) => Float32Array.from({ length: n }, (_, i) => 0.5 * Math.sin(2 * Math.PI * f * i / fs));
+    const ruido = (n) => { let x = 7; return Float32Array.from({ length: n }, () => { x = (x * 1103515245 + 12345) >>> 0; return (x / 2 ** 32 - 0.5) * 0.5; }); };
+    // Renderiza `entrada` por un canal armado con `pos`. Canal 0 = salida del canal; canal 1 = la suma del aislador por
+    // un highpass de REFERENCIA con el objetivo del centro (lo que el canal debe dar si el lowpass está en bypass exacto).
+    async function render(fs, entrada, pos, antes) {
+      const c = new OfflineAudioContext(3, entrada.length, fs);
+      const bf = c.createBuffer(1, entrada.length, fs); bf.copyToChannel(entrada, 0);
+      const s = c.createBufferSource(); s.buffer = bf;
+      const k = armarCanal(c, pos);
+      const ref = c.createBiquadFilter(); ref.type = 'highpass'; ref.Q.value = Q_CFX; ref.frequency.value = objetivosCanal(CANAL_INICIAL, fs).hp;
+      const m = c.createChannelMerger(3);
+      s.connect(k.entrada); k.salida.connect(m, 0, 0); k.suma.connect(ref); ref.connect(m, 0, 1); k.suma.connect(m, 0, 2); m.connect(c.destination);
+      if (antes) antes(k);
+      s.start();
+      const out = await c.startRendering();
+      return { y: out.getChannelData(0), ref: out.getChannelData(1), suma: out.getChannelData(2), tasa: c.sampleRate };
+    }
+    const nivel = (y, fs, a, z) => { let e = 0; const i0 = Math.round(a * fs), i1 = Math.round(z * fs); for (let i = i0; i < i1; i++) e += y[i] * y[i]; return 10 * Math.log10(e / (i1 - i0)); };
+    const maxDif = (a, z) => { let m = 0; for (let i = 0; i < a.length; i++) m = Math.max(m, Math.abs(a[i] - z[i])); return m; };
+    const salida = {};
+    for (const fs of TASAS) {
+      const r = {};
+      const N = fs;   // 1 s
+      // Centro: lowpass en bypass exacto y canal plano en magnitud.
+      const rn = await render(fs, ruido(N), CANAL_INICIAL);
+      r.tasa = rn.tasa;
+      r.lpExacto = maxDif(rn.y, rn.ref);
+      r.planoDb = {};
+      for (const f of [20, 40, 100, 250, 1000, 2500, 8000, 15000]) {
+        const x = sen(f, fs, N);
+        r.planoDb[f] = nivel((await render(fs, x, CANAL_INICIAL)).y, fs, 0.5, 1) - nivel(x, fs, 0.5, 1);
+      }
+      // Kill por banda.
+      const KILL = { graves: [60, 100], medios: [700, 1000], agudos: [6000, 10000] };
+      r.kill = {}; r.rebote = {};
+      for (const [banda, fr] of Object.entries(KILL)) {
+        r.kill[banda] = {};
+        for (const f of fr) {
+          const x = sen(f, fs, N);
+          const rk = await render(fs, x, { ...CANAL_INICIAL, [banda]: 0 });
+          r.kill[banda][f] = nivel(rk.y, fs, 0.5, 1) - nivel(x, fs, 0.5, 1);
+          let mx = 0; for (let i = 0; i < N; i++) mx = Math.max(mx, Math.abs(rk.y[i]));
+          r.rebote[`${banda}@${f}`] = mx;   // la entrada tiene pico 0,5
+        }
+      }
+      // Cruce del centro, ida y vuelta: justo fuera de la zona muerta (0,02 + 0,001) por cada lado.
+      const izq = 0.5 - 0.021, der = 0.5 + 0.021;
+      const TRAMOS = [[0.5, 1], [1.5, 2], [2.5, 3], [3.5, 4]];
+      r.cruce = {};
+      for (const [nombre, a, z] of [['izq_der', izq, der], ['der_izq', der, izq]]) {
+        r.cruce[nombre] = {};
+        const plan = [[1, 0.5], [2, z], [3, 0.5]];
+        for (const f of CRUCE) {
+          const n = Math.round(4 * fs);
+          const x = sen(f, fs, n);
+          const rc = await render(fs, x, { ...CANAL_INICIAL, cfx: a }, (k) => {
+            for (const [t, v] of plan) {
+              const o = objetivosCanal({ ...CANAL_INICIAL, cfx: v }, fs);
+              k.lp.frequency.setTargetAtTime(o.lp, t, TAU); k.hp.frequency.setTargetAtTime(o.hp, t, TAU);
+            }
+          });
+          let salto = 0; for (let i = Math.round(0.1 * fs); i < n; i++) salto = Math.max(salto, Math.abs(rc.y[i] - rc.y[i - 1]));
+          const limpio = 2 * 0.5 * Math.sin(Math.PI * f / fs);
+          const niveles = TRAMOS.map(([t0, t1]) => nivel(rc.y, fs, t0, t1) - nivel(x, fs, t0, t1));
+          r.cruce[nombre][f] = { clic: salto / limpio, pasoDb: Math.max(...niveles.slice(1).map((v, i) => Math.abs(v - niveles[i]))), niveles };
+        }
+      }
+      // Determinismo: el mismo render tres veces.
+      const pos = { ...CANAL_INICIAL, medios: 0.2, cfx: 0.3 };
+      const d = [await render(fs, ruido(N), pos), await render(fs, ruido(N), pos), await render(fs, ruido(N), pos)];
+      r.determinismo = Math.max(maxDif(d[0].suma, d[1].suma), maxDif(d[0].suma, d[2].suma));
+      r.salidaEntreRenders = Math.max(maxDif(d[0].y, d[1].y), maxDif(d[0].y, d[2].y));   // informativo: el ruido del HP
+      salida[fs] = r;
+    }
+    // Cruzado (1a T3): la cadena del master y la del cue con tasas distintas.
+    const POS_X = { centro: CANAL_INICIAL, eq: { ...CANAL_INICIAL, trim: 0.3, graves: 0.25, medios: 0.75, agudos: 0.4 },
+      killGraves: { ...CANAL_INICIAL, graves: 0 }, killMedios: { ...CANAL_INICIAL, medios: 0 } };
+    const FX = [20, 60, 100, 250, 700, 1000, 2500, 5000];
+    const mag = {};
+    for (const fs of TASAS) {
+      mag[fs] = {};
+      for (const [nombre, pos] of Object.entries(POS_X)) {
+        mag[fs][nombre] = {};
+        for (const f of FX) { const x = sen(f, fs, fs); mag[fs][nombre][f] = nivel((await render(fs, x, pos)).y, fs, 0.5, 1) - nivel(x, fs, 0.5, 1); }
+      }
+    }
+    // Fase de un seno respecto de la entrada (proyección en [0,5; 1] s: con f par, número entero de períodos).
+    const fase = (y, f, fs) => { let a = 0, c = 0; for (let i = Math.round(0.5 * fs); i < fs; i++) { const w = 2 * Math.PI * f * i / fs; a += y[i] * Math.sin(w); c += y[i] * Math.cos(w); } return Math.atan2(c, a); };
+    const retardo = {};
+    for (const fs of TASAS) {
+      retardo[fs] = {};
+      for (const nombre of ['centro', 'eq']) {
+        retardo[fs][nombre] = {};
+        for (const f of [60, 100]) {
+          const ph = [];
+          for (const ff of [f - 2, f + 2]) ph.push(fase((await render(fs, sen(ff, fs, fs), POS_X[nombre])).y, ff, fs));
+          let d = ph[1] - ph[0];
+          while (d > Math.PI) d -= 2 * Math.PI;
+          while (d < -Math.PI) d += 2 * Math.PI;
+          retardo[fs][nombre][f] = -d / (2 * Math.PI * 4);   // s
+        }
+      }
+    }
+    const pm = await render(44100, ruido(44100), POS_X.eq), pc = await render(44100, ruido(44100), POS_X.eq);
+    salida.cruzado = { mag, retardo, mismaTasa: maxDif(pm.suma, pc.suma), lpIzq: Object.fromEntries(TASAS.map((fs) => [fs, objetivosCanal({ ...CANAL_INICIAL, cfx: 0.25 }, fs).lp])) };
+    return salida;
+  }, { TASAS, CRUCE });
+} catch (e) {
+  ok('render_corre', false, { error: String(e?.message ?? e).split('\n')[0] });
+} finally {
+  await b.close();
+}
+
+if (res) {
+  const red = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, Math.round(v * 1e4) / 1e4]));
+  for (const fs of TASAS) {
+    const r = res[fs];
+    ok(`render_${fs}_tasa_del_contexto`, r.tasa === fs, { tasa: r.tasa });
+    ok(`render_${fs}_centro_lp_en_bypass_exacto`, r.lpExacto <= 1e-6, { maxAbs: r.lpExacto });
+    ok(`render_${fs}_centro_plano_en_magnitud`, Object.entries(r.planoDb).every(([f, v]) => Math.abs(v) <= (+f < 40 ? 0.1 : 0.05)), { planoDb: red(r.planoDb) });
+    const k = r.kill;
+    ok(`render_${fs}_kill_graves`, k.graves[60] <= -45 && k.graves[100] <= -30, { kill: red(k.graves) });
+    ok(`render_${fs}_kill_medios`, k.medios[700] <= -30 && k.medios[1000] <= -30, { kill: red(k.medios) });
+    ok(`render_${fs}_kill_agudos`, k.agudos[6000] <= -30 && k.agudos[10000] <= -50, { kill: red(k.agudos) });
+    ok(`render_${fs}_kill_sin_rebote`, Object.values(r.rebote).every((m) => m <= 0.5), { rebote: red(r.rebote) });
+    for (const nombre of ['izq_der', 'der_izq']) {
+      const c = r.cruce[nombre];
+      ok(`render_${fs}_cruce_${nombre}_sin_clic`, Object.values(c).every((x) => x.clic <= CLIC_MAX), { clic: red(Object.fromEntries(Object.entries(c).map(([f, x]) => [f, x.clic]))) });
+      ok(`render_${fs}_cruce_${nombre}_sin_salto_de_nivel`, Object.values(c).every((x) => x.pasoDb <= 0.1),
+        { pasoDb: red(Object.fromEntries(Object.entries(c).map(([f, x]) => [f, x.pasoDb]))), niveles20: c[20].niveles.map((v) => Math.round(v * 1e4) / 1e4) });
+    }
+    ok(`render_${fs}_determinista_hasta_la_suma`, r.determinismo <= 1e-6, { maxDif: r.determinismo, salidaEntreRenders: r.salidaEntreRenders });
+  }
+  const x = res.cruzado, [t1, t2] = TASAS;
+  const difMag = (nombre) => Object.fromEntries(Object.keys(x.mag[t1][nombre]).map((f) => [f, x.mag[t1][nombre][f] - x.mag[t2][nombre][f]]));
+  const dC = difMag('centro'), dE = difMag('eq');
+  ok('render_cruzado_magnitud_44100_vs_48000', [dC, dE].every((d) => Object.entries(d).every(([f, v]) => +f > 5000 || Math.abs(v) <= 0.05)), { centro: red(dC), eq: red(dE) });
+  const kG = (fs) => x.mag[fs].killGraves, kM = (fs) => x.mag[fs].killMedios;
+  ok('render_cruzado_kill_dentro_del_tope', TASAS.every((fs) => kG(fs)[60] <= -45 && kG(fs)[100] <= -30 && kM(fs)[700] <= -30 && kM(fs)[1000] <= -30),
+    { graves: Object.fromEntries(TASAS.map((fs) => [fs, red(kG(fs))])), medios: Object.fromEntries(TASAS.map((fs) => [fs, red(kM(fs))])) });
+  const us = (v) => Math.round(v * 1e8) / 100;   // s → µs, 2 decimales
+  const difRet = ['centro', 'eq'].flatMap((n) => [60, 100].map((f) => Math.abs(x.retardo[t1][n][f] - x.retardo[t2][n][f])));
+  ok('render_cruzado_retardo_de_grupo_60_100', difRet.every((d) => d <= 20e-6) && TASAS.every((fs) => x.retardo[fs].centro[60] > 1e-3 && x.retardo[fs].centro[60] < 3e-3),
+    { difUs: difRet.map(us), retardoUs: Object.fromEntries(TASAS.map((fs) => [fs, Object.fromEntries(['centro', 'eq'].map((n) => [n, { 60: us(x.retardo[fs][n][60]), 100: us(x.retardo[fs][n][100]) }]))])) });
+  ok('render_cruzado_misma_tasa_identico_hasta_la_suma', x.mismaTasa <= 1e-6, { maxDif: x.mismaTasa, lpIzq: red(x.lpIzq) });
+}
+
+if (tempo) {
+  ok('tempo_la_posicion_real_es_la_de_la_cuenta', Object.values(tempo.pos).every((xs) => xs.every((x) => Math.abs(x) <= 1)), { difMuestras: tempo.pos });
+  const { 1: normal, ...otras } = tempo.agudos;
+  ok('tempo_a_velocidad_1_no_pierde_agudos', Object.values(normal).every((x) => Math.abs(x) <= 0.01), { normal });
+  ok('tempo_agudos_perdidos_no_pasan_de_lo_medido', Object.values(otras).every((x) => x[5000] > -0.5 && x[10000] > -1.7 && x[16000] > -4.3), { otras });
+}
+
+if (medidor) {
+  const cerca = (a, v) => Math.abs(a - v) < 0.005;
+  ok('medidor_no_cambia_el_sonido', medidor[1].dif === 0 && medidor[2].dif === 0, medidor);
+  ok('medidor_pico_por_lado_y_mono_en_los_dos', medidor[1].picos.every((x) => cerca(x, 0.7)) && cerca(medidor[2].picos[0], 0.7) && cerca(medidor[2].picos[1], 0.2), medidor);
+}
+
+if (bucle) {
+  ok('bucle_lo_que_suena_es_la_posicion', bucle.difs.length === 17 && bucle.difs.every(([t, d]) => Math.abs(d) <= (t === 4.4 ? 128 : 1.5)), bucle);   // 4,4: cambiando de velocidad, a lo sumo un bloque hasta el relevo
+  ok('bucle_no_se_sale_y_la_vuelta_mide_justo', bucle.fuera === 0 && bucle.adelante === 0 && bucle.vueltas === Math.floor((3.9 - 1.7) * 44100 / bucle.largo) && bucle.fin.activo === false && bucle.fin.b !== null, bucle);
+}
+
+const fails = Object.entries(R).filter(([, v]) => (typeof v === 'object' ? !v.ok : !v));
+console.log(JSON.stringify(R, null, 1));
+console.log(`\ndj-render: ${Object.keys(R).length - fails.length}/${Object.keys(R).length}`);
+process.exit(fails.length ? 1 : 0);

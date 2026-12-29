@@ -1,0 +1,404 @@
+// MODO DJ · Web MIDI (sub-paso d): el DDJ-400 mueve la mezcla del motor. Sin React. Al importar NO toca
+// nada del navegador (lo importa dj-unit.mjs con node): navigator y performance se usan al llamar.
+//
+// QUÉ SE LEE: Control Change (0xB0–0xBF) y, más abajo, las NOTAS de PLAY y CUE. El canal se numera DESDE 1, como en el prototipo
+// ((status & 0x0f) + 1): «7:31» es el canal 7 = status 0xB6, control 31.
+//
+// 14 BITS, como el prototipo (C:\Dev\dj-prototipo, LEEME §1 y valorDe() de dj.js). Un control se
+// identifica por «canal:N», con N el número de su MSB:
+//   · cc < 32 es el MSB del control N = cc; cc 32..63 es el LSB del control N = cc − 32 (en el
+//     DDJ-400 el LSB es MSB + 32); cc ≥ 64 es un control de 7 bits (valor / 127).
+//   · El modo sale de lo que ese control ya mandó (el «modoVisto» del prototipo):
+//       MSB y LSB vistos → posición = (MSB << 7 | LSB) / 16383, de 0 a 1;
+//       «solo MSB» (nunca mandó LSB) → MSB / 127;
+//       «solo LSB» (nunca mandó MSB) → LSB / 127.
+//   · Al llegar un MSB el LSB vuelve a 0 (como pide MIDI 1.0, y como el prototipo): el MSB se aplica
+//     ya con LSB = 0 y el LSB que lo sigue completa el valor.
+// DUPLICADOS: si la posición de 14 bits es IGUAL a la última que se APLICÓ a ese control, no se llama
+// al setter (el prototipo descartaba, sólo con la casilla, el mismo mensaje con timeStamp a ≤ 1 ms; aquí
+// el criterio es el valor, siempre activo). Un mensaje repetido por el driver cae acá.
+//
+// MAPA FIJO del DDJ-400, COMO DATOS (MAPA_DDJ400, abajo; el prototipo usaba MIDI-learn). Desde DJ-V2 1a T5 cada
+// control va a SU lado: volumen, crossfader, y la tira de cada canal (trim, agudos, medios, graves y el CFX = filtro
+// del canal). Números medidos por Oscar en su aparato (hex, pares de 14 bits, LSB = MSB + 32): por deck (canal 1 = A,
+// canal 2 = B) TRIM 04/24, EQ HI 07/27, MID 0B/2B, LOW 0F/2F; canal 7: CFX deck 1 = 17/37, CFX deck 2 = 18/38.
+//   · verificado: false = el control no se probó en el aparato (número y dirección); sólo se escucharía con ?diag=1
+//     (controlesActivos); sin diag el mensaje se ignora como uno sin mapa. Desde el 2026-12-16 los 13 están en true:
+//     Oscar probó con la DDJ-400 real y ?diag=1 que las 10 perillas giran bien (derecha = sube; en el filtro, paso alto).
+//   · invertir: true = el setter recibe 1 − pos. Todos en false; el del tempo sale de SENTIDO_TEMPO.
+//   · filtro → fijarFiltroCanal(lado, pos) con pos de 0 a 1 (centro 0,5; MSB 64, LSB 0 = 8192 → 0,50003, dentro de
+//     la zona muerta del CFX). El motor ya no tiene fijarFiltro (el que llevaba los DOS canales): se quitó en 1a T6.
+// PERILLAS SIN REACT (1a T5): el setter de una perilla corre dentro de silencio() (la consola calla su render) y
+// después alPerilla(lado, funcion) pinta ESA perilla sobre el DOM. La marca «sin sincronizar» (sinSincronizar): DDJ
+// conectado, la perilla tiene un control activo y todavía no llegó ningún mensaje suyo desde que se enganchó la
+// entrada (al reenganchar, vuelve).
+//
+// RETRASO MIDI → AudioParam (sólo con ?diag=1): la MISMA definición que el prototipo (sección 5, los
+// 7,75 ms): performance.now() justo DESPUÉS de programar el AudioParam (el setter hace setTargetAtTime)
+// − MIDIMessageEvent.timeStamp, por cada mensaje que llega al setter, con la mezcla sonando (el prototipo:
+// «con el mix sonando»; acá: contexto 'running' y algún deck sonando). Es el retraso DENTRO del navegador:
+// no incluye USB, ni la rampa de setTargetAtTime (TAU), ni el búfer de salida. Últimos 5000.
+//
+// NOTAS (rebanada 1, sub-paso 2): PLAY y CUE de TRANSPORTE por deck. Se leen note on (0x90–0x9F) y note off (0x80–0x8F);
+// un note on con velocidad 0 es SOLTAR (es lo que manda la DDJ), igual que un note off. Van en
+// un mapa de datos APARTE (MAPA_NOTAS) con claves con prefijo «canal:nN» (claveNota): la nota 11 del canal 1 es
+// «1:n11» y nunca choca con el CC «1:11» (Medios A). El MIDI NO conoce al transporte: despacha alTransporte(lado, accion)
+// con accion 'play' | 'cue-apretar' | 'cue-soltar' (no-op por defecto); la consola lo lleva a transporte.js.
+// «cue» acá es el punto cue de transporte, NO el cue a audífonos del motor. Recuerda por lado si CUE está apretado: al
+// perder la entrada (desconexión), cambiar de puerto o cerrar, emite 'cue-soltar' por cada lado apretado (si no, el deck
+// se quedaría sonando en preescucha). Los botones no tienen posición: no tocan «sin sincronizar».
+//
+// JOG (DJ-TREN-1): el giro del plato llega como CC RELATIVO, no como posición: 64 = quieto y la distancia a 64 son los pasos
+// que giró desde el mensaje anterior. CC 34 (0x22) = la cara de arriba, 33 (0x21) = el borde; canal 1 = A, 2 = B. Se lee
+// ANTES que el combinador de 14 bits (que los tomaría por el LSB de los controles 1 y 2) y sin el filtro de duplicados (dos
+// giros iguales seguidos son dos giros). Tocar la cara de arriba es la nota 54 (0x36). El MIDI no sabe qué hace el giro:
+// despacha alJog(lado, grados, timeStamp) y alToque(lado, tocando); la consola los lleva a jog.js.
+
+export const NOMBRE_DDJ = 'DDJ-400';
+const ctl = (funcion, lado, verificado, invertir = false) => Object.freeze({ funcion, lado, verificado, invertir });
+// El fader de TEMPO (DJ-TREN-2): CC 0 y 32 (MSB y LSB), canal 1 = A, 2 = B, medidos. El SENTIDO no esta medido: 1 = un valor mayor es
+// mas rapido (se supone que crece al bajarlo). Si bajar el fader frena, se cambia a -1 aca y nada mas.
+export const SENTIDO_TEMPO = 1;
+export const MAPA_DDJ400 = Object.freeze({
+  '1:19': ctl('volumen', 'A', true), '2:19': ctl('volumen', 'B', true), '7:31': ctl('crossfader', null, true),
+  '1:4': ctl('trim', 'A', true), '1:7': ctl('agudos', 'A', true), '1:11': ctl('medios', 'A', true), '1:15': ctl('graves', 'A', true),
+  '2:4': ctl('trim', 'B', true), '2:7': ctl('agudos', 'B', true), '2:11': ctl('medios', 'B', true), '2:15': ctl('graves', 'B', true),
+  '7:23': ctl('filtro', 'A', true), '7:24': ctl('filtro', 'B', true),
+  '1:0': ctl('tempo', 'A', true, SENTIDO_TEMPO < 0), '2:0': ctl('tempo', 'B', true, SENTIDO_TEMPO < 0),
+});
+// Las funciones que son una perilla de la tira (el resto, volumen y crossfader, son sliders con render por cuadro).
+export const PERILLAS_MIDI = Object.freeze(['trim', 'agudos', 'medios', 'graves', 'filtro']);
+const ES_PERILLA = new Set([...PERILLAS_MIDI, 'tempo']);   // el fader de tempo tambien se pinta sin React
+// Las notas de transporte, como DATOS (rebanada 1, sub-paso 2): por deck (canal 1 = A, canal 2 = B) nota 11 = PLAY y nota
+// 12 = CUE. Encendidas para todos desde DJ-TREN-1 (antes, sólo con ?diag=1). Con SHIFT apretado la DDJ manda OTRA nota: 72
+// (0x48) por CUE y 71 (0x47) por PLAY. Apretarlas no hace nada todavía, pero no está medido qué nota llega al SOLTAR CUE con
+// SHIFT: por eso soltar la 72 también suelta el CUE (transporte_cue_soltar: sólo suelta, nunca aprieta) y no queda pegado.
+const boton = (funcion, lado, verificado) => Object.freeze({ funcion, lado, verificado });
+export const MAPA_NOTAS = Object.freeze({
+  '1:n11': boton('transporte_play', 'A', true), '1:n12': boton('transporte_cue', 'A', true), '1:n72': boton('transporte_cue_soltar', 'A', true),
+  '2:n11': boton('transporte_play', 'B', true), '2:n12': boton('transporte_cue', 'B', true), '2:n72': boton('transporte_cue_soltar', 'B', true),
+});
+export const claveNota = (canal, nota) => `${canal}:n${nota}`;
+// El jog, como DATOS. SENTIDO_JOG NO está medido en el aparato: 1 = un valor mayor que 64 es hacia adelante. Si al girar a la
+// derecha la pista retrocede, se cambia a -1 (en el código, nada más; los casos de prueba que lo fijan hay que darlos vuelta). PASOS_POR_VUELTA tampoco está medido: decide
+// cuánto busca una vuelta entera en pausa (con el número real, una vuelta del plato = una vuelta de la marca en pantalla).
+export const SENTIDO_JOG = 1;
+export const PASOS_POR_VUELTA = 720;
+export const MAPA_JOG = Object.freeze({ '1:33': 'A', '1:34': 'A', '2:33': 'B', '2:34': 'B' });
+export const MAPA_TOQUE = Object.freeze({ '1:n54': 'A', '2:n54': 'B' });
+// Los PADS (DJ-TREN-2), como DATOS: notas 0 a 7 en el canal 8 (0x97, deck A) y 10 (0x99, deck B), medidas. Con SHIFT llegan por
+// el canal 9 (0x98) y el 11 (0x9A), segun la lista oficial, SIN medir: borran. Tampoco esta medido que el orden fisico 0-7 sea
+// A-H. Solo cuenta apretar. Se despacha alPad(lado, indice, borrar); sus LEDs no se tocan.
+const pads = (lado, borrar, medido) => Object.freeze({ lado, borrar, medido });
+export const MAPA_PADS = Object.freeze({ 8: pads('A', false, true), 9: pads('A', true, false), 10: pads('B', false, true), 11: pads('B', true, false) });
+// Los demas BOTONES, como DATOS (DJ-TREN-3): canal 1 = A, 2 = B. Solo cuenta apretar; se despacha alBoton(accion, lado). medido: false =
+// el numero se vio en el aparato, pero cual es cual sale de la lista oficial. Con SHIFT mandan otras notas, que no estan aca.
+const accionBoton = (accion, lado, medido) => Object.freeze({ accion, lado, medido });
+export const MAPA_BOTONES = Object.freeze({
+  '1:n16': accionBoton('bucle-in', 'A', false), '1:n17': accionBoton('bucle-out', 'A', false), '1:n77': accionBoton('bucle-reloop', 'A', false),
+  '2:n16': accionBoton('bucle-in', 'B', false), '2:n17': accionBoton('bucle-out', 'B', false), '2:n77': accionBoton('bucle-reloop', 'B', false),
+  '7:n70': accionBoton('cargar', 'A', false), '7:n71': accionBoton('cargar', 'B', false),
+  '1:n84': accionBoton('audifonos', 'A', false), '2:n84': accionBoton('audifonos', 'B', false),
+});
+// Girar BROWSE: CC 64 del canal 7, RELATIVO en complemento a dos (medido): 1, 2... = pasos a la derecha; 127, 126... = a la izquierda.
+// SENTIDO_BROWSE 1 = a la derecha baja por la lista. Como el jog, se lee antes que el combinador y sin el filtro de duplicados.
+export const CLAVE_BROWSE = '7:64';
+export const SENTIDO_BROWSE = 1;
+export const pasosBrowse = (valor) => (valor < 64 ? valor : valor - 128) * SENTIDO_BROWSE || 0;
+export const gradosJog = (valor) => ((valor - 64) * SENTIDO_JOG * 360) / PASOS_POR_VUELTA || 0;
+
+// Los controles que se escuchan: los verificados; con diag, todos.
+export function controlesActivos(diag = false, mapa = MAPA_DDJ400) {
+  return Object.freeze(Object.fromEntries(Object.entries(mapa).filter(([, c]) => diag || c.verificado)));
+}
+
+const byte7 = (x) => Number.isInteger(x) && x >= 0 && x <= 127;
+
+// bytes (Uint8Array o array) → { canal (1..16), cc, valor } · null si no es un Control Change válido.
+export function interpretar(bytes) {
+  if (!bytes || bytes.length < 3) return null;
+  const st = bytes[0];
+  if (!(st >= 0xb0 && st <= 0xbf)) return null;
+  const cc = bytes[1], valor = bytes[2];
+  if (!byte7(cc) || !byte7(valor)) return null;
+  return { canal: (st & 0x0f) + 1, cc, valor };
+}
+
+// bytes → { canal (1..16), nota, apretar } · null si no es una nota (0x80–0x9F) válida. apretar = note on con velocidad
+// > 0; note on con velocidad 0 y note off son soltar.
+export function interpretarNota(bytes) {
+  if (!bytes || bytes.length < 3) return null;
+  const st = bytes[0];
+  if (!(st >= 0x80 && st <= 0x9f)) return null;
+  const nota = bytes[1], vel = bytes[2];
+  if (!byte7(nota) || !byte7(vel)) return null;
+  return { canal: (st & 0x0f) + 1, nota, apretar: st >= 0x90 && vel > 0 };
+}
+
+// { canal, cc, valor } → { clave, pos (0..1), modo } · null si todavía no hay valor.
+export function crearCombinador() {
+  const porControl = new Map();   // 'canal:N' → { msb, lsb, vioMsb, vioLsb }
+  return {
+    recibir({ canal, cc, valor }) {
+      if (cc >= 64) return { clave: `${canal}:${cc}`, pos: valor / 127, modo: '7 bits' };
+      const esLsb = cc >= 32;
+      const clave = `${canal}:${esLsb ? cc - 32 : cc}`;
+      let s = porControl.get(clave);
+      if (!s) { s = { msb: null, lsb: 0, vioMsb: false, vioLsb: false }; porControl.set(clave, s); }
+      if (!esLsb) {
+        s.vioMsb = true; s.msb = valor; s.lsb = 0;
+        return s.vioLsb ? { clave, pos: (valor << 7) / 16383, modo: '14 bits' } : { clave, pos: valor / 127, modo: 'solo MSB' };
+      }
+      s.vioLsb = true; s.lsb = valor;
+      if (!s.vioMsb) return { clave, pos: valor / 127, modo: 'solo LSB' };
+      return { clave, pos: ((s.msb << 7) | valor) / 16383, modo: '14 bits' };
+    },
+    reiniciar() { porControl.clear(); },
+  };
+}
+
+// true si `pos` es distinta de la última aplicada a `clave` (y la anota); false = duplicado.
+export function crearDeduplicador() {
+  const ultima = new Map();
+  return {
+    nuevo(clave, pos) {
+      if (ultima.get(clave) === pos) return false;
+      ultima.set(clave, pos);
+      return true;
+    },
+    reiniciar() { ultima.clear(); },
+  };
+}
+
+// Posición 0..1 del control → el valor que recibe el setter del motor (todos de 0 a 1; invertir da la vuelta).
+export function valorParaMotor(control, pos) {
+  return control?.invertir ? 1 - pos : pos;
+}
+
+// Llama al setter del motor que corresponde al control (una entrada de MAPA_DDJ400). Devuelve lo que devuelve el
+// setter (false si no hay control, la función no existe o el valor no sirve).
+export function aplicar(motor, control, pos) {
+  if (!control) return false;
+  const v = valorParaMotor(control, pos);
+  switch (control.funcion) {
+    case 'volumen': return motor.fijarVolumen(control.lado, v);
+    case 'crossfader': return motor.fijarCrossfader(v);
+    case 'trim': return motor.fijarTrim(control.lado, v);
+    case 'agudos': case 'medios': case 'graves': return motor.fijarEq(control.lado, control.funcion, v);
+    case 'tempo': return motor.fijarTempo(control.lado, v);
+    case 'filtro': return motor.fijarFiltroCanal(control.lado, v);
+    default: return false;
+  }
+}
+
+// Los últimos `tope` retrasos (ms) en un búfer circular. Mediana como el prototipo (promedio de los dos
+// del medio si n es par); p95 por rango más cercano (el valor en la posición ⌈0,95·n⌉ de los ordenados).
+export function crearColector(tope = 5000) {
+  const buf = new Float64Array(tope);
+  let n = 0, i = 0;
+  return {
+    agregar(ms) { buf[i] = ms; i = (i + 1) % tope; if (n < tope) n++; },
+    resumen() {
+      if (!n) return { n: 0, mediana: null, p95: null, max: null };
+      const xs = Array.from(buf.subarray(0, n)).sort((a, b) => a - b);
+      const m = n >> 1;
+      return { n, mediana: n % 2 ? xs[m] : (xs[m - 1] + xs[m]) / 2, p95: xs[Math.ceil(0.95 * n) - 1], max: xs[n - 1] };
+    },
+    reiniciar() { n = 0; i = 0; },
+  };
+}
+
+const esDdj = (p) => !!p && p.state !== 'disconnected' && String(p.name ?? '').toLowerCase().includes(NOMBRE_DDJ.toLowerCase());
+
+// LA CONEXIÓN. Estados: 'sin-soporte' · 'inactivo' (falta el clic) · 'pidiendo' · 'denegado' · 'error' ·
+// 'esperando' (hay permiso, no hay DDJ-400) · 'conectado' (con el nombre) · 'desconectado'.
+//   · conectar(): requestMIDIAccess({ sysex: false }), llamado DENTRO del clic (es el gesto que pide
+//     permiso). autoConectar(): sólo si navigator.permissions dice 'granted' (no pide nada).
+//   · Engancha UN oyente 'midimessage' a la primera entrada conectada cuyo nombre contenga «DDJ-400»
+//     (sin mayúsculas) y UN 'statechange' al acceso: si la entrada se va → 'desconectado' (se suelta);
+//     si vuelve → se engancha otra vez.
+//   · cerrar(): quita los dos oyentes. Se llama también al cerrar el motor (motor.alCerrar). Si se
+//     cierra con el permiso pedido en vuelo, al llegar no se engancha nada (doble montaje de StrictMode).
+//   · El manejador va DIRECTO al setter del motor, sin React; la medición va DESPUÉS del setter. Una perilla: setter
+//     en silencio() y alPerilla después de medir.
+export function crearConexionMidi({ motor, diag = false, alCambiar = () => {}, alPerilla = () => {}, silencio = (fn) => fn(),
+  nav = globalThis.navigator, ahora = () => performance.now(), mapa = MAPA_DDJ400, mapaNotas = MAPA_NOTAS, alTransporte = () => {},
+  alJog = () => {}, alToque = () => {}, alPad = () => {}, alBoton = () => {}, alBrowse = () => {} } = {}) {
+  const soportado = typeof nav?.requestMIDIAccess === 'function';
+  let estado = soportado ? 'inactivo' : 'sin-soporte';
+  let nombre = null;
+  let acceso = null;
+  let entrada = null;
+  let pidiendo = null;
+  let cerrado = false;
+  const combinador = crearCombinador();
+  const dedup = crearDeduplicador();
+  const colector = diag ? crearColector() : null;
+  const activos = controlesActivos(diag, mapa);
+  const perillasActivas = new Set(Object.values(activos).filter((c) => ES_PERILLA.has(c.funcion)).map((c) => `${c.lado}:${c.funcion}`));
+  const sincronizadas = new Set();   // 'lado:funcion' que ya mandaron un mensaje desde que se enganchó la entrada
+  const notasActivas = controlesActivos(diag, mapaNotas);
+  const cueApretado = { A: false, B: false };   // CUE de transporte apretado por lado (para soltarlo si se pierde la entrada)
+
+  const poner = (e, n = nombre) => {
+    if (estado === e && nombre === n) return;
+    estado = e; nombre = n;
+    alCambiar();
+  };
+  const midiendo = () => {
+    const c = motor.contexto();
+    return !!c && c.state === 'running' && (motor.decks.A.estado().sonando || motor.decks.B.estado().sonando);
+  };
+
+  // El transporte nunca frena al MIDI: un alTransporte que lanza se traga.
+  const despachar = (lado, accion) => { try { alTransporte(lado, accion); } catch { /* sigue */ } };
+  const tocando = { A: false, B: false };   // el plato tocado por lado (para soltarlo si se pierde la entrada)
+  function tocar(lado, si) {
+    if (tocando[lado] === si) return;
+    tocando[lado] = si;
+    try { alToque(lado, si); } catch { /* sigue */ }
+  }
+  function alNota(n) {
+    const plato = MAPA_TOQUE[claveNota(n.canal, n.nota)];
+    if (plato) { tocar(plato, n.apretar); return; }
+    const pad = n.nota < 8 ? MAPA_PADS[n.canal] : null;
+    if (pad) { if (n.apretar) { try { alPad(pad.lado, n.nota, pad.borrar); } catch { /* sigue */ } } return; }
+    const b = MAPA_BOTONES[claveNota(n.canal, n.nota)];
+    if (b) { if (n.apretar) { try { alBoton(b.accion, b.lado); } catch { /* sigue */ } } return; }
+    const c = notasActivas[claveNota(n.canal, n.nota)];
+    if (!c || (c.lado !== 'A' && c.lado !== 'B')) return;
+    if (c.funcion === 'transporte_play') { if (n.apretar) despachar(c.lado, 'play'); return; }
+    const aprieta = c.funcion === 'transporte_cue';
+    if (!aprieta && c.funcion !== 'transporte_cue_soltar') return;
+    if (n.apretar) {
+      if (aprieta && !cueApretado[c.lado]) { cueApretado[c.lado] = true; despachar(c.lado, 'cue-apretar'); }
+    } else if (cueApretado[c.lado]) {
+      cueApretado[c.lado] = false;
+      despachar(c.lado, 'cue-soltar');
+    }
+  }
+  // La consola solto el CUE por su cuenta (ventana sin foco): el soltar de la DDJ puede no llegar nunca. Se olvida lo apretado,
+  // sin despachar nada, y el proximo apretar vale; si el soltar llega tarde, no hace nada.
+  function olvidarCues() { cueApretado.A = false; cueApretado.B = false; }
+  // Suelta el CUE y el plato de cada lado que quedaron apretados (desconexión, cambio de puerto, cierre). Idempotente.
+  function soltarCues() {
+    for (const lado of ['A', 'B']) {
+      tocar(lado, false);
+      if (!cueApretado[lado]) continue;
+      cueApretado[lado] = false;
+      despachar(lado, 'cue-soltar');
+    }
+  }
+
+  function alMensaje(e) {
+    const nota = interpretarNota(e.data);
+    if (nota) { alNota(nota); return; }
+    const m = interpretar(e.data);
+    if (!m) return;
+    const jog = MAPA_JOG[`${m.canal}:${m.cc}`];
+    if (jog) { if (m.valor !== 64) { try { alJog(jog, gradosJog(m.valor), e.timeStamp); } catch { /* sigue */ } } return; }
+    if (`${m.canal}:${m.cc}` === CLAVE_BROWSE) { const n = pasosBrowse(m.valor); if (n) { try { alBrowse(n); } catch { /* sigue */ } } return; }
+    const r = combinador.recibir(m);
+    if (!r) return;
+    const c = activos[r.clave];
+    if (!c) return;
+    if (!dedup.nuevo(r.clave, r.pos)) return;
+    const perilla = ES_PERILLA.has(c.funcion);
+    const ok = perilla ? silencio(() => aplicar(motor, c, r.pos)) : aplicar(motor, c, r.pos);   // 1.º el setter
+    if (!ok) return;
+    if (colector && midiendo()) colector.agregar(ahora() - e.timeStamp);   // 2.º la medición
+    if (perilla) {                                                          // 3.º la perilla, sobre el DOM
+      sincronizadas.add(`${c.lado}:${c.funcion}`);
+      alPerilla(c.lado, c.funcion);
+    }
+  }
+
+  function soltarEntrada() {
+    if (!entrada) return;
+    entrada.removeEventListener('midimessage', alMensaje);
+    entrada = null;
+  }
+  function engancharEntrada(i) {
+    if (entrada === i) return;
+    soltarCues();   // cambio de puerto: lo apretado en la entrada vieja ya no va a soltarse
+    soltarEntrada();
+    entrada = i;
+    i.addEventListener('midimessage', alMensaje);
+    try { Promise.resolve(i.open?.()).catch(() => {}); } catch { /* el oyente igual la abre */ }
+    // Entrada nueva (o la misma que volvió): sin estado viejo de 14 bits ni de duplicados.
+    combinador.reiniciar();
+    dedup.reiniciar();
+    // La perilla física pudo moverse mientras no estaba enganchada: todas vuelven a «sin sincronizar».
+    if (sincronizadas.size) { sincronizadas.clear(); alCambiar(); }
+  }
+  function revisar() {
+    if (cerrado || !acceso) return;
+    let hallada = null;
+    for (const i of acceso.inputs.values()) { if (esDdj(i)) { hallada = i; break; } }
+    if (hallada) { engancharEntrada(hallada); poner('conectado', hallada.name); return; }
+    const estaba = !!entrada || estado === 'conectado' || estado === 'desconectado';
+    soltarCues();   // la entrada se fue: lo apretado ya no va a soltarse
+    soltarEntrada();
+    poner(estaba ? 'desconectado' : 'esperando', estaba ? nombre : null);
+  }
+  const alEstado = () => revisar();
+
+  function conectar() {
+    if (cerrado || !soportado) return Promise.resolve();
+    if (acceso) { revisar(); return Promise.resolve(); }
+    if (pidiendo) return pidiendo;
+    let pedido;
+    try { pedido = nav.requestMIDIAccess({ sysex: false }); }   // SÍNCRONO dentro del clic
+    catch (err) { pedido = Promise.reject(err); }
+    poner('pidiendo', null);
+    pidiendo = Promise.resolve(pedido).then((a) => {
+      pidiendo = null;
+      if (cerrado) return;
+      acceso = a;
+      acceso.addEventListener('statechange', alEstado);
+      revisar();
+    }, (err) => {
+      pidiendo = null;
+      if (cerrado) return;
+      poner(err?.name === 'NotAllowedError' || err?.name === 'SecurityError' ? 'denegado' : 'error', null);
+    });
+    return pidiendo;
+  }
+
+  async function autoConectar() {
+    if (cerrado || !soportado || typeof nav.permissions?.query !== 'function') return;
+    let st;
+    try { st = (await nav.permissions.query({ name: 'midi', sysex: false }))?.state; } catch { return; }
+    if (cerrado) return;
+    if (st === 'granted') await conectar();
+    else if (st === 'denied' && estado === 'inactivo') poner('denegado', null);
+  }
+
+  function cerrar() {
+    if (cerrado) return;
+    cerrado = true;
+    soltarCues();
+    soltarEntrada();
+    acceso?.removeEventListener('statechange', alEstado);
+    acceso = null;
+  }
+  motor.alCerrar?.(cerrar);
+
+  const conexion = {
+    conectar,
+    autoConectar,
+    cerrar,
+    olvidarCues,
+    estado: () => ({ estado, nombre }),
+    sinSincronizar: (lado, funcion) => estado === 'conectado' && perillasActivas.has(`${lado}:${funcion}`) && !sincronizadas.has(`${lado}:${funcion}`),
+  };
+  if (colector) {
+    conexion.stats = () => {
+      const c = motor.contexto();
+      return { ...colector.resumen(), sampleRate: c?.sampleRate ?? null, latencyHint: motor.opciones?.latencyHint ?? null,
+        baseLatency: c?.baseLatency ?? null, outputLatency: c?.outputLatency ?? null };
+    };
+    conexion.reiniciar = () => colector.reiniciar();
+  }
+  return conexion;
+}

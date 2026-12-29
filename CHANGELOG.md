@@ -3,6 +3,37 @@
 Novedades destacables de **SonoraRev**. El formato sigue
 [Keep a Changelog](https://keepachangelog.com/es/1.1.0/).
 
+## [1.51.0] - 2026-12-28
+
+### Nuevo
+- **El Modo DJ ahora tiene platos.** Cada deck muestra un disco que gira con la canción. Con la música sonando, al
+  girarlo la adelantas o la atrasas un poquito, para emparejarla con la otra; en pausa, sirve para buscar un punto.
+- **Ves la música venir.** Arriba de los decks se dibujan las ondas de las dos canciones: lo que está en el centro es
+  lo que suena en ese momento.
+- **Ocho botones para saltar a tus partes favoritas.** Toca un botón vacío, de la A a la H, y guarda el punto donde va
+  la canción. Tócalo otra vez y salta ahí. Se quedan guardados en ese navegador para la próxima vez. Para borrar uno,
+  mantén Shift y haz clic.
+- **Más rápido o más lento.** Cada deck tiene un control de velocidad (el tempo) para que las dos canciones vayan
+  parejas. Al cambiar la velocidad también cambia un poco el tono, como en un tocadiscos.
+- **Repite un pedacito.** Con IN marcas dónde empieza, con OUT dónde termina, y esa parte se repite sola. RELOOP sale de
+  la repetición o vuelve a entrar.
+- **Medidores de volumen.** Unas barras muestran qué tan fuerte suena cada canción y la mezcla completa. Si sale
+  «SATURA», baja un poco el volumen.
+- **Más control del sonido.** Cada deck tiene sus perillas de agudos, medios, graves y filtro, y otra para emparejar el
+  volumen de las canciones.
+- **Botón CUE.** Mantenlo apretado para escuchar desde un punto; al soltarlo, la canción regresa ahí.
+- **Elige el color de cada deck.** Toca su letra, A o B, y escoge el que te guste.
+
+### Mejorado
+- **Haces mucho más desde la controladora.** Además del volumen y el filtro, ahora sirven sus platos, el play, los
+  botones para saltar, la velocidad y la repetición. También puedes buscar una canción en la lista y cargarla sin tocar
+  el ratón. Si ese deck está sonando, te avisa y no la cambia.
+- **Los decks se acomodan mejor.** El mezclador queda en medio de los dos, y todo se reacomoda si la ventana es más chica.
+
+### Para tener en cuenta
+- Los botones para escuchar en audífonos ahora se llaman «Audífonos A» y «Audífonos B», y están en el mezclador. «CUE» es
+  otra cosa: el botón que regresa la canción a su punto.
+
 ## [1.50.0] - 2026-12-28
 
 ### Nuevo

@@ -12,16 +12,17 @@
 //   · nombresVisibles, decidirEleccion, textoListaSalidas, textoEstadoCue: el selector de audífonos de la
 //     página (sub-paso e3a, CueDj.jsx); la parte de navegador de la lista está en salidas.js.
 //   · textoCuesActivos, estadoBotonCue, textoNotaCue, textoDesfase, crearDiferido, buscarVuelta,
-//     pistaMezcladora: los botones Cue de los decks, el volumen y el desfase (sub-paso e3b). crearDiferido
+//     pistaMezcladora: los botones de audífonos («Audífonos A/B»), el volumen y el desfase (sub-paso e3b). crearDiferido
 //     usa setTimeout sólo si no se le inyectan timers.
 //   · crearAlmacen, leerCueGuardado, serializarCue, recordarActual, olvidarActual, recordarDesfase, migrarId,
 //     desfaseGuardado, decidirRestauracion, decidirVuelta: recordar el cue entre recargas (sub-paso e4a). El
 //     almacén recibe una función que DEVUELVE el storage (la página pasa () => window.localStorage): así
 //     también el acceso a window.localStorage, que puede lanzar, queda dentro del try.
-//   · estadoBotonCue con su `motivo` (el renglón visible bajo cada deck) y desfaseAlUsar (el desfase guardado de la
+//   · estadoBotonCue con su `motivo` (el renglón visible bajo el botón «Audífonos A/B») y desfaseAlUsar (el desfase guardado de la
 //     salida que se elige con «Usar»): sub-paso e4b.
 
 import { gananciaVolumen } from './mezcla.js';
+import { envolver } from './bucle.js';
 
 // Desfase manual de los audífonos, en ms: de −DESFASE_MAX_MS a +DESFASE_MAX_MS, paso 1 ms. POSITIVO =
 // los audífonos suenan MÁS TARDE que el master; negativo = más temprano. El navegador reporta la misma
@@ -75,19 +76,20 @@ export function offsetRelojes({ salidaMaster, salidaCue, tiempoMaster, tiempoCue
 // la posición 0 de la pista mientras suena (cero = currentTime − desde, justo después de start(0, desde)),
 // así que la posición en el instante T del master es T − cero. `cuandoCue` es el instante, en el reloj
 // DEL CUE, en que se quiere arrancar la fuente (currentTime del cue + una guarda: lo elige el motor).
-//   pos    = cuandoCue + K − cero    (la posición del deck en ese instante)
-//   offset = pos − d                 (d = desfaseMs/1000; d > 0 = los audífonos suenan más tarde, así
+//   pos    = (cuandoCue + K − cero) · tasa    (la posición del deck en ese instante; tasa = su velocidad, 1 + el tempo)
+//   offset = pos − d · tasa                 (d = desfaseMs/1000; d > 0 = los audífonos suenan más tarde, así
 //                                     que se reproduce una parte ANTERIOR de la pista)
 //   · offset < 0 (el deck todavía no llegó a esa parte): la fuente arranca más tarde, en
-//     cuando = cuandoCue − offset, desde 0.
+//     cuando = cuandoCue − offset / tasa, desde 0.
 //   · offset ≥ duracion (ya pasó el final), o algún dato no es un número finito → { crear: false }.
 // → { crear: false } · { crear: true, cuando, offset } (cuando en el reloj del cue; offset en s de pista).
-export function planCue({ cero, K, desfaseMs, cuandoCue, duracion } = {}) {
-  if (![cero, K, desfaseMs, cuandoCue, duracion].every(finito)) return { crear: false };
-  const pos = cuandoCue + K - cero;
-  let offset = pos - desfaseMs / 1000;
+// DJ-TREN-3: con el deck en un bucle, `cero` es el de la cuenta lineal y el offset se envuelve igual que en el master (bucle.js).
+export function planCue({ cero, K, desfaseMs, cuandoCue, duracion, tasa = 1, bucle = null } = {}) {
+  if (![cero, K, desfaseMs, cuandoCue, duracion, tasa].every(finito) || !(tasa > 0)) return { crear: false };
+  let offset = (cuandoCue + K - cero - desfaseMs / 1000) * tasa;
   let cuando = cuandoCue;
-  if (offset < 0) { cuando = cuandoCue - offset; offset = 0; }
+  if (offset < 0) { cuando = cuandoCue - offset / tasa; offset = 0; }
+  offset = envolver(offset, bucle);
   if (offset >= duracion) return { crear: false };
   return { crear: true, cuando, offset };
 }
@@ -167,19 +169,19 @@ export function textoAviso(motivo, nombre) {
   const n = texto(nombre);
   const q = `«${n}»`;
   switch (motivo) {
-    case 'no-conectada': return n ? `La salida de audífonos ${q} no está conectada. Cue apagado.` : 'La salida de audífonos no está conectada. Cue apagado.';
-    case 'desconectada': return `Se desconectó ${n ? q : 'la salida de audífonos'}. Cue apagado; el master sigue igual.`;
-    case 'NotFoundError': return `No se encontró la salida ${n ? q : 'de audífonos'}. Cue apagado; el master sigue igual.`;
-    case 'NotAllowedError': return `El navegador no dejó usar la salida ${n ? q : 'de audífonos'}. Cue apagado; el master sigue igual.`;
+    case 'no-conectada': return n ? `La salida de audífonos ${q} no está conectada. Audífonos apagados.` : 'La salida de audífonos no está conectada. Audífonos apagados.';
+    case 'desconectada': return `Se desconectó ${n ? q : 'la salida de audífonos'}. Audífonos apagados; el master sigue igual.`;
+    case 'NotFoundError': return `No se encontró la salida ${n ? q : 'de audífonos'}. Audífonos apagados; el master sigue igual.`;
+    case 'NotAllowedError': return `El navegador no dejó usar la salida ${n ? q : 'de audífonos'}. Audífonos apagados; el master sigue igual.`;
     case 'InvalidStateError': return null;
-    case 'misma-salida': return 'Esa salida es la misma del master: el cue sonaría por los mismos altavoces.';
-    case 'sin-canales-3-4': return `${n ? `La salida ${q}` : 'La salida de audífonos'} no tiene canales 3-4. Cue apagado; el master sigue igual.`;
+    case 'misma-salida': return 'Esa salida es la misma del master: la preescucha sonaría por los mismos altavoces.';
+    case 'sin-canales-3-4': return `${n ? `La salida ${q}` : 'La salida de audífonos'} no tiene canales 3-4. Audífonos apagados; el master sigue igual.`;
     case 'volvio': return `${n ? q : 'La salida de audífonos'} volvió: pulsa «Usar» para activarla.`;   // e3b: no es un fallo
     // e4a: la salida recordada (guardada en localStorage) al abrir /dj, y la que vuelve con el MISMO id.
     case 'guardada-ausente': return `La salida de audífonos guardada${n ? ` ${q}` : ''} no está conectada. Conéctala o elige otra.`;
     case 'guardada-ambigua': return n ? `Hay más de una salida llamada ${q}. Elige cuál y pulsa «Usar».` : 'Hay más de una salida con ese nombre. Elige cuál y pulsa «Usar».';
-    case 'volvio-lista': return `Volvió ${n ? q : 'la salida de audífonos'}. Cue listo (apagado).`;
-    default: return `No se pudo abrir la salida de audífonos (${texto(motivo) || 'error desconocido'}). Cue apagado; el master sigue igual.`;
+    case 'volvio-lista': return `Volvió ${n ? q : 'la salida de audífonos'}. Audífonos listos (apagados).`;
+    default: return `No se pudo abrir la salida de audífonos (${texto(motivo) || 'error desconocido'}). Audífonos apagados; el master sigue igual.`;
   }
 }
 
@@ -221,7 +223,7 @@ export function decidirEleccion(salida, canales) {
 // selector). `nombreError`: el name del error de getUserMedia, sólo para 'error'. Estado desconocido → null.
 export function textoListaSalidas(estado, nombreError) {
   switch (estado) {
-    case 'sin-soporte': return 'Este navegador no puede mandar el cue a otra salida.';
+    case 'sin-soporte': return 'Este navegador no puede mandar la preescucha a otra salida.';
     case 'inactivo': return 'Para mostrar los nombres de las salidas de audio, el navegador pide permiso de micrófono. No se graba nada: el micrófono se cierra al instante.';
     case 'pidiendo': return 'Pidiendo permiso de micrófono…';
     case 'denegado': return 'Permiso de micrófono denegado. Sin él, el navegador no muestra los nombres de las salidas. Puedes permitirlo desde el candado de la barra de direcciones.';
@@ -234,10 +236,10 @@ export function textoListaSalidas(estado, nombreError) {
 }
 
 // La línea de estado del cue (motor.cue()). `conContexto`: si el motor ya abrió el contexto de cue
-// (motor.contextoCue()); 'lista' sin contexto = elegida, se abre al cargar una pista o al activar un cue (e4b: el
+// (motor.contextoCue()); 'lista' sin contexto = elegida, se abre al cargar una pista o al encender los audífonos de un lado (e4b: el
 // texto; desde e4a también la abre el primer «Cargar»). 'error' → null: el
 // aviso del motor se muestra aparte, tal cual. Estado desconocido → null.
-// e3b: `activo` ({ A, B } de motor.cue()) suma los cues activos a la línea de 'lista' («· cue A y B»); sin
+// e3b: `activo` ({ A, B } de motor.cue()) suma los cues activos a la línea de 'lista' («· audífonos A y B»); sin
 // ninguno (o sin `activo`), el texto es el de e3a.
 export function textoEstadoCue(estado, nombre, canales, conContexto, activo) {
   const q = `«${texto(nombre) || 'la salida de audífonos'}»`;
@@ -247,34 +249,34 @@ export function textoEstadoCue(estado, nombre, canales, conContexto, activo) {
   switch (estado) {
     case 'sin-salida': return 'Sin salida de audífonos.';
     case 'abriendo': return `Abriendo ${q}…`;
-    case 'lista': return conContexto ? `Listo: ${q} · ${c}${cues}.` : `${q} · ${c}${cues}. Se abre al cargar una pista o al activar un cue.`;
+    case 'lista': return conContexto ? `Listo: ${q} · ${c}${cues}.` : `${q} · ${c}${cues}. Se abre al cargar una pista o al activar la preescucha.`;
     default: return null;
   }
 }
 
 // ── Botones Cue, volumen y desfase (sub-paso e3b) ──
 
-// Los cues activos en texto: 'cue A', 'cue B', 'cue A y B'; ninguno (o basura) → ''.
+// Los cues activos en texto: 'audífonos A', 'audífonos B', 'audífonos A y B' (hasta 3a-1b, 'cue A'…); ninguno (o basura) → ''.
 export function textoCuesActivos(activo) {
   const a = activo && typeof activo === 'object' && activo.A === true;
   const b = activo && typeof activo === 'object' && activo.B === true;
-  return a && b ? 'cue A y B' : a ? 'cue A' : b ? 'cue B' : '';
+  return a && b ? 'audífonos A y B' : a ? 'audífonos A' : b ? 'audífonos B' : '';
 }
 
-// El botón «Cue» de un deck según el estado del cue (motor.cue().estado): habilitado con 'abriendo' y 'lista'
+// El botón «Audífonos A/B» de un lado (desde la rebanada 1, 3a-1, bajo la tira de su canal en la Mezcla) según el estado del cue (motor.cue().estado): habilitado con 'abriendo' y 'lista'
 // (en 'abriendo' el motor guarda el pedido y lo aplica al quedar lista). Sin salida o en 'error' (el motor
 // reintentaría abrir la salida sin avisar: el reintento es con «Usar»), deshabilitado con su explicación.
 // Lo demás (sin motor, estado desconocido) → deshabilitado como sin salida.
-// e4b: `motivo`, el renglón VISIBLE bajo los controles del deck (unido al botón con aria-describedby); null con el
+// e4b: `motivo`, el renglón VISIBLE bajo ese botón, en el canal de la Mezcla (unido al botón con aria-describedby); null con el
 // botón habilitado. `ausente` (2.º argumento): el nombre VISIBLE de la salida que la página sabe que falta (la
 // guardada que no está al abrir /dj o la recién desconectada, que quedan esperando su vuelta); el motor no lo sabe:
 // tras una desconexión queda 'sin-salida', o en 'error' si ya había fallado. Con `ausente` (string no vacío) y el
 // botón deshabilitado, gana sobre 'error' y 'sin-salida': lo útil es decir QUÉ conectar.
-export const TITULO_CUE_SIN_SALIDA = 'Elige la salida de audífonos en «Audífonos (cue)»';
+export const TITULO_CUE_SIN_SALIDA = 'Elige la salida de audífonos en «Audífonos»';
 export const TITULO_CUE_ERROR = 'La salida falló: quítala o elige otra';
-export const MOTIVO_CUE_SIN_SALIDA = 'Para usar Cue, elige una salida de audífonos abajo, en «Audífonos (cue)».';
-export const MOTIVO_CUE_ERROR = 'Cue no disponible: la salida de audífonos falló. Quítala o elige otra.';
-export const motivoCueAusente = (nombre) => `Cue no disponible: conecta «${texto(nombre)}» o elige otra salida.`;
+export const MOTIVO_CUE_SIN_SALIDA = 'Para usar los audífonos, elige una salida abajo, en «Audífonos».';
+export const MOTIVO_CUE_ERROR = 'Audífonos no disponibles: la salida falló. Quítala o elige otra.';
+export const motivoCueAusente = (nombre) => `Audífonos no disponibles: conecta «${texto(nombre)}» o elige otra salida.`;
 export function estadoBotonCue(estado, ausente) {
   if (estado === 'abriendo' || estado === 'lista') return { habilitado: true, titulo: null, motivo: null };
   if (texto(ausente)) { const m = motivoCueAusente(ausente); return { habilitado: false, titulo: m, motivo: m }; }
@@ -282,10 +284,10 @@ export function estadoBotonCue(estado, ausente) {
   return { habilitado: false, titulo: TITULO_CUE_SIN_SALIDA, motivo: MOTIVO_CUE_SIN_SALIDA };
 }
 
-// La nota bajo los controles de un deck con su cue activo: en V1 el cue sólo suena con el deck sonando (sin
+// La nota bajo el botón «Audífonos A/B» de un lado con su cue activo: en V1 el cue sólo suena con el deck sonando (sin
 // fuente en pausa). Cue apagado o deck sonando → null.
-export const NOTA_CUE_VACIO = 'Cue activo: carga una canción y dale play para oírla en los audífonos.';
-export const NOTA_CUE_PAUSA = 'Cue activo: dale play para preescuchar. En esta versión el cue no suena en pausa: baja el volumen del deck o el crossfader para que no salga por el master.';
+export const NOTA_CUE_VACIO = 'Audífonos activos: carga una canción y dale play para oírla en los audífonos.';
+export const NOTA_CUE_PAUSA = 'Audífonos activos: dale play para preescuchar. En esta versión la preescucha no suena en pausa: baja el volumen del deck o el crossfader para que no salga por el master.';
 export function textoNotaCue({ activo, cargado, sonando } = {}) {
   if (activo !== true || sonando === true) return null;
   return cargado === true ? NOTA_CUE_PAUSA : NOTA_CUE_VACIO;
@@ -350,14 +352,14 @@ export function pistaMezcladora(nombre, canales) {
 //     seguridad auditiva siempre VOLUMEN_CUE_INICIAL) ni maxChannelCount. serializarCue escribe SÓLO los campos de
 //     arriba y leerCueGuardado sólo los lee: lo demás que haya en el JSON se ignora.
 //   · Lo que no se puede leer (sin storage, JSON roto, v distinta de 1) es «nada guardado»: se ignora sin borrarlo.
-export const CLAVE_CUE = 'djCue';
+export const CLAVE_CUE = 'cue';   // clave LÓGICA (0c2): el almacén del proveedor decide el nombre real (SonoraRev: 'djCue')
 export const VERSION_CUE = 1;
 export const TOPE_SALIDAS = 8;
 
-// El almacén: leer(clave) → string | null y escribir(clave, valor) → true | false. NUNCA lanza: ni al obtener el
-// storage (en Chromium, con las cookies del sitio bloqueadas, leer window.localStorage lanza SecurityError), ni en
-// getItem, ni en setItem (QuotaExceededError con el almacenamiento lleno: la escritura se pierde en silencio).
-export function crearAlmacen(obtener = () => globalThis.localStorage) {
+// El almacén: leer(clave) → string | null, escribir(clave, valor) y borrar(clave) (0c2) → true | false. `obtener` lo da SIEMPRE el
+// proveedor (1a T6: sin getter por defecto; sin él es un almacén vacío). NUNCA lanza: ni al obtener el storage (con las cookies
+// bloqueadas, Chromium lanza SecurityError), ni en getItem, ni en setItem (QuotaExceededError: la escritura se pierde en silencio).
+export function crearAlmacen(obtener) {
   const storage = () => {
     try {
       const s = obtener();
@@ -378,6 +380,14 @@ export function crearAlmacen(obtener = () => globalThis.localStorage) {
         const s = storage();
         if (!s) return false;
         s.setItem(clave, valor);
+        return true;
+      } catch { return false; }
+    },
+    borrar(clave) {
+      try {
+        const s = storage();
+        if (!s || typeof s.removeItem !== 'function') return false;
+        s.removeItem(clave);
         return true;
       } catch { return false; }
     },
