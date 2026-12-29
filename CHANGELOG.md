@@ -3,6 +3,32 @@
 Novedades destacables de **SonoraRev**. El formato sigue
 [Keep a Changelog](https://keepachangelog.com/es/1.1.0/).
 
+## [1.50.0] - 2026-12-28
+
+### Nuevo
+- **La app de Android se descarga desde Ajustes.** En Ajustes hay una tarjeta nueva, «App para Android», con la
+  versión, el tamaño y el botón «Descargar». Es la misma app de siempre: se instala encima y no se pierde nada.
+- **La app de Android avisa sola cuando hay una versión nueva**, con un botón para bajarla.
+
+### Técnico
+- `GET /api/app/android` contesta la versión más nueva que haya en `data/apk/`, y `GET /api/app/android/apk` la
+  descarga. Las dos piden sesión. El enlace de descarga vence a los 15 minutos y no lleva la sesión.
+- `scripts/subir-apk.mjs` baja un APK de EAS, lo sube al servidor, comprueba que llegó igual y borra la copia.
+
+## [1.49.0] - 2026-12-28
+
+### Técnico
+- **Niveles precalculados para los medidores de la app.** `npm run niveles` calcula de cada canción el volumen
+  izquierdo y derecho y doce barras, 20 veces por segundo, y los guarda en `data/niveles/`. Corre aparte del
+  servidor, de a una canción y con prioridad baja; se puede cortar y volver a correr, y una canción dañada se
+  anota y no lo detiene. No cambia la base ni la reproducción.
+- Nueva ruta `GET /api/tracks/:id/niveles`, con la misma sesión que el audio. Contesta `404` si la canción
+  todavía no tiene niveles.
+- La imagen de Docker ahora trae ffmpeg, que usa solo ese comando.
+
+### Para tener en cuenta
+- Por ahora no se ve nada distinto: la app va a mover sus medidores con estos datos en una versión próxima.
+
 ## [1.48.0] - 2026-12-10
 
 ### Nuevo

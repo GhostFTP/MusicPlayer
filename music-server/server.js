@@ -8,6 +8,8 @@ import cors from 'cors';
 import authRoutes      from './src/api/auth.js';
 import tracksRoutes    from './src/api/tracks.js';
 import locutorRoutes, { iniciarLocutor } from './src/api/locutor.js';
+import nivelesRoutes   from './src/api/niveles.js';
+import appAndroidRoutes from './src/api/app-android.js';
 import albumsRoutes    from './src/api/albums.js';
 import browseRoutes    from './src/api/browse.js';
 import playlistRoutes  from './src/api/playlists.js';
@@ -49,6 +51,8 @@ app.use('/api/auth',      authRoutes);
 app.use('/api/tracks',    tracksRoutes);
 // Después de tracks.js a propósito: /api/tracks/:id/locutor es de otro router y no pisa nada.
 app.use('/api/tracks',    locutorRoutes);
+app.use('/api/tracks',    nivelesRoutes);
+app.use('/api/app/android', appAndroidRoutes);
 app.use('/api/albums',    albumsRoutes);
 app.use('/api/browse',    browseRoutes);
 app.use('/api/playlists', playlistRoutes);

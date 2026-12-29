@@ -31,6 +31,12 @@ FROM node:22-bookworm-slim AS runtime
 ENV NODE_ENV=production
 WORKDIR /app/music-server
 
+# ffmpeg, SOLO para `npm run niveles` (src/niveles/): el servidor no lo usa. Va antes que el código
+# para que su capa quede en caché y no se baje en cada deploy. Suma ~460 MB a la imagen.
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends ffmpeg \
+  && rm -rf /var/lib/apt/lists/*
+
 # Código del server (el .dockerignore excluye node_modules, data, public, .env)
 COPY music-server/ ./
 

@@ -1,4 +1,5 @@
 import { useAuth } from '../context/AuthContext.jsx';
+import AppAndroid from './AppAndroid.jsx';
 import EstadoServidor from './EstadoServidor.jsx';
 import PapeleraPlaylists from './PapeleraPlaylists.jsx';
 
@@ -85,6 +86,9 @@ export default function Settings({ navigate }) {
           Abrir Radio
         </button>
       </section>
+
+      {/* La app de Android: solo aparece si el servidor tiene un APK para descargar. */}
+      <AppAndroid />
 
       {/* Playlists borradas (PAPELERA-P2): la papelera de la cuenta, con Restaurar y Borrar para
           siempre. Otra tarjeta, no otra pantalla; pide su lista al montarse y nada más. */}
