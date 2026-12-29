@@ -5,6 +5,7 @@ import PerillaDj from './PerillaDj.jsx';
 import { crearConexionMidi } from './motor/midi.js';
 import CueDj from './CueDj.jsx';
 import ControlDj, { num } from './ControlDj.jsx';
+import AvisoDdj, { TEXTOS_DDJ } from './AvisoDdj.jsx';
 import { estadoBotonCue, textoNotaCue } from './motor/cue.js';
 import BibliotecaDj from './BibliotecaDj.jsx';
 import { mmss, khz } from './formato.js';
@@ -145,6 +146,11 @@ function ConsolaDj({ diag, proveedor }) {
     const d = motorRef.current?.decks[lado];
     if (accion === 'in') d?.marcarEntrada(); else if (accion === 'out') d?.marcarSalida(); else if (accion === 'reloop') d?.alternarBucle();
   }, []);
+  // DJ-TREN-3, bloque 3: BROWSE, LOAD y el CUE de audifonos de la DDJ. Un mensaje MIDI no es un gesto: nunca crea un contexto de
+  // audio; si falta, se avisa. Lo que hacen se arma mas abajo (accionDdj), donde estan cargar y los audifonos.
+  const mandoRef = useRef(null);
+  const accionDdjRef = useRef(null);
+  const [avisoDdj, setAvisoDdj] = useState(null);
   useEffect(() => {
     const m = crearMotor();
     motorRef.current = m;
@@ -173,7 +179,8 @@ function ConsolaDj({ diag, proveedor }) {
       alJog: (lado, grados, t) => { enSilencio(() => jogs[lado].girar(grados, t)); },
       alToque: (lado, si) => marcarPlato(vistasRef.current[lado]?.plato, 'tocado', si),
       alPad: tocarPadDe,
-      alBoton: (accion, lado) => { if (accion.startsWith('bucle-')) tocarBucle(lado, accion.slice(6)); },
+      alBoton: (accion, lado) => { if (accion.startsWith('bucle-')) tocarBucle(lado, accion.slice(6)); else accionDdjRef.current?.(accion, lado); },
+      alBrowse: (pasos) => { mandoRef.current?.mover(pasos); },
     });
     midiRef.current = conexion;
     setMidi(conexion.estado());
@@ -222,20 +229,22 @@ function ConsolaDj({ diag, proveedor }) {
   const [ui, setUi] = useState({ A: DECK_VACIO, B: DECK_VACIO });
   const ponerUi = useCallback((lado, cambios) => setUi((u) => ({ ...u, [lado]: { ...u[lado], ...cambios } })), []);
 
-  const cargar = useCallback(async (lado, pista, { forzar = false } = {}) => {
+  // `ddj`: la pidio LOAD. Usa el contexto que ya existe (no lo crea ni abre la salida de audifonos) y, si el deck empezo a sonar
+  // mientras bajaba, no lo pisa.
+  const cargar = useCallback(async (lado, pista, { forzar = false, ddj = false } = {}) => {
     // El contexto se crea ANTES de revisar la pista, dentro del clic (el gesto que Chrome pide): así
     // antesDeBajar estima la memoria con su sampleRate REAL (decodeAudioData remuestrea a esa tasa).
     // Consecuencia: el primer clic en «A»/«B» crea el AudioContext aunque la pista se rechace (y, desde e4a,
     // abre la salida de cue restaurada aunque la pista se rechace).
     const m = motorRef.current;
-    const contexto = m?.asegurarContexto();
+    const contexto = ddj ? m?.contexto() : m?.asegurarContexto();
     if (!contexto) return;
     // Sub-paso e4a: la salida de audífonos restaurada (elegida sin contexto) se abre en este mismo clic, así un error
     // de la salida se ve al cargar y no al primer Cue en plena mezcla. Sin salida pendiente no hace nada; no espera.
-    m.abrirSalidaCue();
+    if (!ddj) m.abrirSalidaCue();
     const pre = antesDeBajar(pista, { tasa: contexto.sampleRate });
     if (!pre.ok) { ponerUi(lado, { aviso: pre.error.mensaje, confirmar: null }); return; }
-    if (pre.aviso && !forzar) { ponerUi(lado, { aviso: pre.aviso, confirmar: pista }); return; }
+    if (pre.aviso && !forzar) { ponerUi(lado, { aviso: pre.aviso, confirmar: pista }); if (ddj) setAvisoDdj({ texto: TEXTOS_DDJ.otraVez(lado) }); return; }
     controlesRef.current[lado]?.abort();
     const ctrl = new AbortController();
     controlesRef.current[lado] = ctrl;
@@ -254,6 +263,7 @@ function ConsolaDj({ diag, proveedor }) {
     controlesRef.current[lado] = null;
     // Si falla, el deck queda EXACTAMENTE como estaba (lo cargado antes sigue ahí): sólo sale el aviso.
     if (!r.ok) { ponerUi(lado, { cargando: null, aviso: r.error.mensaje }); return; }
+    if (ddj && m.decks[lado].estado().sonando) { ponerUi(lado, { cargando: null }); setAvisoDdj({ texto: TEXTOS_DDJ.sonando(lado) }); return; }
     // 3a-2: otra pista en el deck: se corta un CUE en curso y el punto cue vuelve a 0 (reiniciar, R11 de transporte.js).
     const cueLado = transportesRef.current[lado];
     cortarCue(cueLado);
@@ -371,6 +381,28 @@ function ConsolaDj({ diag, proveedor }) {
   const motor = motorRef.current;
   const cue = motor?.cue() ?? null;
   const [cueFalta, setCueFalta] = useState(null);   // e4b: el nombre visible de la salida que falta (CueDj, alFaltar)
+  accionDdjRef.current = (accion, lado) => {
+    const m = motorRef.current, avisar = (texto) => setAvisoDdj({ texto });
+    if (!m) return;
+    if (accion === 'cargar') {
+      const pista = mandoRef.current?.elegida();
+      if (m.decks[lado].estado().sonando) avisar(TEXTOS_DDJ.sonando(lado));
+      else if (!pista) avisar(TEXTOS_DDJ.sinElegida);
+      else if (!m.contexto()) avisar(TEXTOS_DDJ.sinAudio);
+      else {
+        setAvisoDdj(null);
+        mandoRef.current.revelar();
+        decksRef.current?.querySelector(`.dj-deck[data-lado="${lado}"]`)?.scrollIntoView({ block: 'nearest' });
+        // Una pista que pide confirmar («Cargar igual»): LOAD otra vez, con la misma elegida, la confirma.
+        cargar(lado, pista, { ddj: true, forzar: ui[lado].confirmar?.id === pista.id });
+      }
+    } else if (accion === 'audifonos') {
+      const e = m.cue(), b = estadoBotonCue(e.estado, cueFalta);
+      if (!b.habilitado) avisar(b.titulo);
+      else if (!e.activo[lado] && !m.contextoCue()) avisar(TEXTOS_DDJ.sinAudifonos(lado));
+      else { setAvisoDdj(null); alternarCue(lado); }
+    }
+  };
   const textosA = textosCanal(motor, cue, cueFalta, 'A'), textosB = textosCanal(motor, cue, cueFalta, 'B');
   const deck = (lado) => (
     <Deck lado={lado} deck={motor?.decks[lado] ?? null} estado={motor?.decks[lado].estado() ?? null}
@@ -383,6 +415,7 @@ function ConsolaDj({ diag, proveedor }) {
   );
   return (
     <>
+      <AvisoDdj aviso={avisoDdj} onFin={setAvisoDdj} />
       <OndasDj ondas={ondasRef.current} />
       <div className="dj-decks" ref={decksRef}>
         {deck('A')}
@@ -399,7 +432,7 @@ function ConsolaDj({ diag, proveedor }) {
         )}
       </div>
       <CueDj motor={motor} refrescar={refrescar} alFaltar={setCueFalta} almacen={almacen} />
-      <BibliotecaDj onCargar={cargar} biblioteca={proveedor.biblioteca} Insignia={Insignia} />
+      <BibliotecaDj onCargar={cargar} biblioteca={proveedor.biblioteca} Insignia={Insignia} mando={mandoRef} />
     </>
   );
 }

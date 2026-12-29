@@ -17,6 +17,10 @@
   font-size: 15px;
 }
 
+/* DJ-TREN-3, bloque 3: el aviso de la DDJ. Flota arriba de todo, sin ocupar lugar, y sigue a la vista con la pagina corrida. */
+.dj-ddj-aviso { position: sticky; top: 8px; z-index: 5; height: 0; pointer-events: none; }
+.dj-ddj-aviso > span { position: absolute; top: 0; left: 50%; transform: translateX(-50%); width: max-content; max-width: min(560px, 100%); box-sizing: border-box; padding: 10px 16px; border-radius: 10px; background: #33240a; border: 1px solid #f59e0b; color: #fcd34d; font-size: 15px; box-shadow: 0 6px 20px rgba(0, 0, 0, .5); }
+
 /* DJ-TREN-1, bloque 4: las ondas de los dos decks (canvas), apiladas arriba de todo, con la linea de la posicion al centro. */
 .dj-ondas {
   position: relative;
@@ -397,6 +401,8 @@ input.dj-deck-seek[type="range"], input.dj-control-rango[type="range"] { flex: n
   box-sizing: border-box;
 }
 .dj-fila:hover { background: var(--dj-surface-hover, #2a2a2a); }
+/* DJ-TREN-3, bloque 3: la elegida con BROWSE. */
+.dj-fila[aria-current="true"] { background: #33264f; box-shadow: inset 3px 0 0 var(--dj-accent, #a78bfa); }
 .dj-fila-texto { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .dj-fila-titulo, .dj-fila-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dj-fila-sub { color: #c4b5fd; font-size: 13px; }

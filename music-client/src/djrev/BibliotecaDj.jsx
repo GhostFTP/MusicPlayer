@@ -1,4 +1,4 @@
-import { memo, useEffect, useState } from 'react';
+import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useListFilter } from './util/useListFilter.js';
 import { useWindowedRows } from './util/useWindowedRows.js';
 import { mmss } from './formato.js';
@@ -14,7 +14,10 @@ function pedirLista(biblioteca) {
   try { return Promise.resolve(biblioteca.listar()); } catch (e) { return Promise.reject(e); }
 }
 
-const BibliotecaDj = memo(function BibliotecaDj({ onCargar, biblioteca, Insignia }) {
+// La SELECCION (DJ-TREN-3, bloque 3): la mueve BROWSE en la DDJ y la carga LOAD. Es el id de una pista; se marca sobre el DOM
+// (aria-current), sin un render por paso, y se vuelve a marcar en cada render, porque la ventana de filas monta y desmonta.
+// `mando` (un ref de la consola) recibe { mover(pasos), elegida(), revelar() }. Cambiar la busqueda la olvida: nunca se carga una que no se ve.
+const BibliotecaDj = memo(function BibliotecaDj({ onCargar, biblioteca, Insignia, mando }) {
   const [lista, setLista] = useState(null);
   const [error, setError] = useState(false);
   useEffect(() => {
@@ -27,6 +30,47 @@ const BibliotecaDj = memo(function BibliotecaDj({ onCargar, biblioteca, Insignia
 
   const { query, setQuery, filtered } = useListFilter(lista, CAMPOS_BUSQUEDA);
   const { listRef, segments, pitch } = useWindowedRows(filtered.length, { overscan: 8, scroller: '.dj-lista-scroll' });
+
+  const sel = useRef(null);
+  const datos = useRef(null);
+  datos.current = { filtered, pitch };
+  const marcar = () => {
+    for (const f of listRef.current?.querySelectorAll('.dj-fila') ?? []) {
+      if (sel.current !== null && f.dataset.id === String(sel.current)) f.setAttribute('aria-current', 'true');
+      else if (f.hasAttribute('aria-current')) f.removeAttribute('aria-current');
+    }
+  };
+  useLayoutEffect(() => { sel.current = null; }, [query]);
+  useLayoutEffect(marcar);
+  useEffect(() => {
+    if (!mando) return undefined;
+    const cual = () => (sel.current === null ? -1 : datos.current.filtered.findIndex((t) => t.id === sel.current));
+    // La fila n, a la vista dentro de la lista.
+    const revelar = (n) => {
+      const p = datos.current.pitch, caja = listRef.current?.closest('.dj-lista-scroll');
+      if (!caja || !p || n < 0) return;
+      if (n * p < caja.scrollTop) caja.scrollTop = n * p;
+      else if ((n + 1) * p > caja.scrollTop + caja.clientHeight) caja.scrollTop = (n + 1) * p - caja.clientHeight;
+    };
+    const mio = {
+      revelar: () => revelar(cual()),
+      elegida: () => datos.current.filtered[cual()] ?? null,
+      mover(pasos) {
+        const { filtered: l, pitch: p } = datos.current, caja = listRef.current?.closest('.dj-lista-scroll');
+        if (!l.length || !caja) return false;
+        const i = cual();
+        // El primer giro elige la primera fila que se ve entera; los siguientes, desde la elegida. En las puntas se queda.
+        const n = i < 0 ? (p ? Math.min(l.length - 1, Math.ceil(caja.scrollTop / p)) : 0) : Math.min(l.length - 1, Math.max(0, i + pasos));
+        sel.current = l[n].id;
+        revelar(n);
+        caja.scrollIntoView({ block: 'nearest' });   // la pagina, si la lista quedo abajo
+        marcar();
+        return true;
+      },
+    };
+    mando.current = mio;
+    return () => { if (mando.current === mio) mando.current = null; };
+  }, [mando, listRef]);
 
   const filas = [];
   for (const seg of segments) {

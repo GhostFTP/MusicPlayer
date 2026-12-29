@@ -3826,6 +3826,22 @@ const motorFalso = (log = []) => ({
       && bajarNivel(-40, 1, 16) === 0 && casi(bajarNivel(0, 0, 100), -2, 1e-9) && casi(bajarNivel(0, 0.5, 1000), -6.0206, 1e-4) && bajarNivel(-47, 0, 1000) === SUELO_DB && bajarNivel(-10, 0, -50) === -10
       && satura([0, 32767 / 32768]) && satura([1.2, 0]) && !satura([0.999, 0.9]), { medio: dbDe(0.5) });
   }
+  // ── DJ-TREN-3: los botones y BROWSE de la DDJ.
+  {
+    const { MAPA_BOTONES, pasosBrowse, CLAVE_BROWSE, SENTIDO_BROWSE } = await desde('music-client/src/djrev/motor/midi.js');
+    ok('midi_botones_datos', JSON.stringify(Object.fromEntries(Object.entries(MAPA_BOTONES).map(([k, b]) => [k, `${b.accion} ${b.lado}`]))) === JSON.stringify({ '1:n16': 'bucle-in A', '1:n17': 'bucle-out A', '1:n77': 'bucle-reloop A', '2:n16': 'bucle-in B', '2:n17': 'bucle-out B', '2:n77': 'bucle-reloop B', '7:n70': 'cargar A', '7:n71': 'cargar B', '1:n84': 'audifonos A', '2:n84': 'audifonos B' })
+      && Object.values(MAPA_BOTONES).every((b) => b.medido === false));
+    ok('midi_browse_complemento_a_dos', CLAVE_BROWSE === '7:64' && SENTIDO_BROWSE === 1 && [1, 5, 30, 63, 127, 98, 65, 64].map(pasosBrowse).join() === '1,5,30,63,-1,-30,-63,-64' && Object.is(pasosBrowse(0), 0));
+    const oy = new Set(), ddj = { name: 'DDJ-400', state: 'connected', addEventListener: (t, f) => oy.add(f), removeEventListener: (t, f) => oy.delete(f), open: () => Promise.resolve() };
+    const visto = [], otros = [], acc = { inputs: new Map([['1', ddj]]), addEventListener() {}, removeEventListener() {} };
+    const cx = crearConexionMidi({ motor: motorFalso(otros), nav: { requestMIDIAccess: () => Promise.resolve(acc) }, ahora: () => 0, alBoton: (a, l) => { visto.push(`${a} ${l}`); if (visto.length === 1) throw new Error('x'); }, alBrowse: (n) => visto.push(n), alPad: (...x) => otros.push(x), alTransporte: (...x) => otros.push(x), alToque: (...x) => otros.push(x), alJog: (...x) => otros.push(x) });
+    await cx.conectar();
+    const manda = (...b) => { for (const f of oy) f({ data: new Uint8Array(b), timeStamp: 0 }); };
+    manda(0x90, 16, 127); manda(0x90, 16, 0); manda(0x81, 17, 0); manda(0x91, 77, 127); manda(0x96, 70, 127); manda(0x96, 70, 0); manda(0x96, 71, 127); manda(0x90, 84, 127); manda(0x91, 84, 127);
+    manda(0xb6, 64, 1); manda(0xb6, 64, 1); manda(0xb6, 64, 126); manda(0xb6, 64, 0); manda(0xb6, 100, 1); manda(0xb0, 64, 1); manda(0x97, 70, 127); manda(0x90, 80, 127); manda(0x90, 104, 127);
+    cx.cerrar();
+    ok('midi_botones_y_browse_se_despachan_una_vez', visto.join() === 'bucle-in A,bucle-reloop B,cargar A,cargar B,audifonos A,audifonos B,1,1,-2' && otros.length === 0, { visto, otros });
+  }
   // ── DJ-TREN-3, bloque 2: los bucles. La posicion REAL de una fuente = su arranque mas la integral de su velocidad, dando la vuelta
   // en loopStart y loopEnd como el navegador (que, si se arranca mas alla de la salida, empieza EN la salida: no da vueltas de mas).
   const { envolver, envolverMuestra, gira, BUCLE_MIN_S } = await desde('music-client/src/djrev/motor/bucle.js');

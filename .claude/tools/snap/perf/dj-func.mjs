@@ -2435,7 +2435,7 @@ if (soloBloque('principal')) try {   // A1: DJ_SOLO, ver el final
   ok('bu3_saltar_afuera_lo_apaga_y_otra_pista_lo_borra', bu3.adentro === 'no,no,si' && bu3.barra[0] === 'no,no,no' && bu3.barra[1] && bu3.pad[0] === 'no,no,si' && bu3.pad[1] === 'no,no,no' && bu3.pad[2] && bu3.otra === 'no,-,-', bu3);
   const bu4 = {};
   await fijar('B', 40); await sleep(80); await tocarKt('B', 'play'); await esperarDeck('B', (d) => d.estado === 'sonando', 2000);
-  await ddjBu('B', 'in'); await sleep(700); await ddjBu('B', 'out'); bu4.gira = await ver('B', 1700); bu4.B = await bucle('B'); await ddjBu('B', 'reloop'); bu4.sale = await bucle('B'); bu4.A = await bucle('A'); await ddjBu('B', 'reloop');
+  await ddjBu('B', 'in'); await sleep(700); await ddjBu('B', 'out'); bu4.gira = await ver('B', 1700); bu4.B = await bucle('B'); if (process.env.DJ_FUNC_CAPTURAS) for (const [w, h] of [[1440, 900], [1280, 800]]) { await p.setViewportSize({ width: w, height: h }); await sleep(400); await p.screenshot({ path: `${process.env.DJ_FUNC_CAPTURAS}/bucle_${w}x${h}.png` }); } await ddjBu('B', 'reloop'); bu4.sale = await bucle('B'); bu4.A = await bucle('A'); await ddjBu('B', 'reloop');
   await tocarKt('B', 'play'); await esperarDeck('B', (d) => d.estado === 'pausa', 2000);
   ok('bu4_la_ddj_en_su_lado', bu4.B === 'no,no,si' && bu4.gira.vueltas >= 1 && bu4.gira.max - bu4.gira.min < 1.1 && bu4.gira.min >= 39.9 && bu4.sale === 'no,no,no' && bu4.A === 'no,-,-', bu4);
   // La zona: al medio de la onda de B, entre IN y OUT, y de A nada. Lila (#a78bfa) y a todo el alto.
@@ -3201,6 +3201,72 @@ if (soloBloque('principal')) try {   // A1: DJ_SOLO, ver el final
     && u2b.lista === 'sin-microfono' && u2b.textoLista === TXT.sinMicro && u2b.opciones.length === 0, { u2a, u2b });
   await p.evaluate(() => sessionStorage.removeItem('__fdCfg'));
 
+  // ── bd (DJ-TREN-3, bloque 3): BROWSE, LOAD y el CUE de audifonos de la DDJ. Sin un clic antes no se crea ningun contexto y se
+  // avisa (bd1); LOAD carga la elegida en su lado y nunca sobre un deck que suena, ni si empezo a sonar mientras bajaba (bd2, bd3);
+  // los audifonos (bd4); la elegida sigue a la vista y marcada con pasos grandes, en las dos puntas y con la busqueda (bd5).
+  {
+  const errBd = errores.length;
+  await p.setViewportSize({ width: 1280, height: 800 });
+  await recargarCue({ permiso: 'granted' }); await p.evaluate(() => { sessionStorage.setItem('__fmCfg', JSON.stringify({ permiso: 'granted' })); });
+  await p.goto(`${BASE}/dj`); await esperarMidi('conectado'); await p.waitForSelector('.dj-fila', { timeout: 15000 });
+  const girarBd = async (v) => { await enviarMidi([[0xb6, 64, v]]); await dosCuadros(); await dosCuadros(); };
+  const loadBd = async (l) => { const n = l === 'A' ? 70 : 71; await enviarMidi([[0x96, n, 127], [0x96, n, 0]]); await dosCuadros(); };
+  const audBd = async (l) => { await enviarMidi([[ST_KT[l], 84, 127], [ST_KT[l], 84, 0]]); await dosCuadros(); };
+  const avisoBd = () => p.evaluate(() => document.querySelector('.dj-ddj-aviso')?.textContent ?? null);
+  const selBd = () => p.evaluate(() => {
+    const fs = [...document.querySelectorAll('.dj-fila[aria-current="true"]')], f = fs[0]; if (!f) return { n: 0 };
+    const r = f.getBoundingClientRect(), c = f.closest('.dj-lista-scroll').getBoundingClientRect(), pg = document.querySelector('.main-content').getBoundingClientRect();
+    return { n: fs.length, i: Number(f.dataset.index), titulo: f.querySelector('.dj-fila-titulo').textContent, visible: r.top >= c.top - 1 && r.bottom <= c.bottom + 1 && r.top >= pg.top - 1 && r.bottom <= Math.min(pg.bottom, innerHeight) + 1 };
+  });
+  const creadosBd = () => p.evaluate(() => window.__ac.creados);
+  const bd1 = {};
+  await loadBd('A'); bd1.sinElegir = await avisoBd();
+  await girarBd(1); bd1.uno = await selBd(); await girarBd(1); await girarBd(1); await girarBd(2); bd1.cuatro = await selBd(); await girarBd(127); bd1.tres = await selBd();
+  await loadBd('A'); bd1.sinAudio = await avisoBd(); await audBd('A'); bd1.aud = await avisoBd(); bd1.corre = await p.evaluate(() => { const o = document.querySelector('.dj-ondas'), a = document.querySelector('.dj-ddj-aviso'), y = o.getBoundingClientRect().top; a.style.display = 'none'; const z = o.getBoundingClientRect().top; a.style.display = ''; return y - z; });   // con el aviso puesto, la consola no se corre
+  bd1.creados = await creadosBd(); bd1.deck = (await deck('A')).estado;
+  ok('bd1_sin_un_clic_no_crea_audio_y_avisa', /BROWSE/.test(bd1.sinElegir) && bd1.uno.n === 1 && bd1.uno.i === 0 && bd1.uno.visible && bd1.cuatro.i === 4 && bd1.tres.i === 3 && bd1.tres.visible && /pulsa A o B/.test(bd1.sinAudio)
+    && bd1.aud === TXT_E.sin && bd1.corre === 0 && bd1.creados === 0 && bd1.deck === 'vacio', bd1);
+  const bd2 = {};
+  await p.locator('.dj-cargar-b').first().click(); await esperarDeck('B', (d) => d.estado === 'pausa'); bd2.antes = await creadosBd();
+  bd2.sel = await selBd(); await loadBd('A'); await esperarDeck('A', (d) => d.estado === 'pausa' && d.titulo === bd2.sel.titulo); bd2.A = (await deck('A')).titulo; bd2.aviso = await avisoBd();
+  await girarBd(2); bd2.sel2 = await selBd(); await loadBd('B'); await esperarDeck('B', (d) => d.titulo === bd2.sel2.titulo && d.estado === 'pausa'); bd2.B = (await deck('B')).titulo; bd2.A2 = (await deck('A')).titulo; bd2.creados = await creadosBd();
+  ok('bd2_load_carga_la_elegida_en_su_lado', bd2.A === bd2.sel.titulo && bd2.B === bd2.sel2.titulo && bd2.A !== bd2.B && bd2.A2 === bd2.A && bd2.aviso === '' && bd2.creados === bd2.antes, bd2);
+  const bd3 = {};
+  await tocarKt('A', 'play'); await esperarDeck('A', (d) => d.estado === 'sonando', 2000);
+  await loadBd('A'); await sleep(400); bd3.A = [(await deck('A')).titulo, (await deck('A')).estado]; bd3.aviso = await avisoBd();
+  await tocarKt('A', 'play'); await esperarDeck('A', (d) => d.estado === 'pausa', 2000);
+  // La carga en vuelo, y PLAY antes de que llegue: la bajada se frena 700 ms.
+  const frenar = async (r) => { await sleep(700); await r.fallback(); }; await p.route('**/stream/**', frenar);
+  await loadBd('A'); await sleep(60); await tocarKt('A', 'play'); await sleep(1600); bd3.vuelo = [(await deck('A')).titulo, (await deck('A')).estado]; bd3.aviso2 = await avisoBd();
+  await p.unroute('**/stream/**', frenar); await tocarKt('A', 'play'); await esperarDeck('A', (d) => d.estado === 'pausa', 2000);
+  await loadBd('A'); await esperarDeck('A', (d) => d.titulo === bd2.sel2.titulo && d.estado === 'pausa'); bd3.despues = (await deck('A')).titulo;
+  ok('bd3_nunca_sobre_un_deck_que_suena', bd3.A[0] === bd2.A && bd3.A[1] === 'sonando' && /deck A está sonando/.test(bd3.aviso) && bd3.vuelo[0] === bd2.A && bd3.vuelo[1] === 'sonando' && /deck A está sonando/.test(bd3.aviso2) && bd3.despues === bd2.sel2.titulo, bd3);
+  const bd4 = {};
+  await clicSiHay('.dj-cue-ver'); await esperarCue((u) => u.lista === 'lista'); await usar('wave-0001', '1-2'); await esperarCue((u) => u.salida === 'wave-0001' && u.estado === 'lista');
+  const audUi = () => p.evaluate(() => ['A', 'B'].map((l) => document.querySelector(`.dj-audifonos[data-lado="${l}"]`).getAttribute('aria-pressed')).join());
+  bd4.ini = await audUi(); await audBd('A'); bd4.a = await audUi(); await audBd('B'); bd4.ab = await audUi(); await audBd('A'); bd4.b = await audUi(); await audBd('B'); bd4.fin = await audUi();
+  ok('bd4_el_cue_de_audifonos_en_su_lado', bd4.ini === 'false,false' && bd4.a === 'true,false' && bd4.ab === 'true,true' && bd4.b === 'false,true' && bd4.fin === 'false,false', bd4);
+  // Con la salida recordada y sin un clic desde que se abrio la pagina: avisa y no abre nada.
+  await p.goto(`${BASE}/dj`); await esperarMidi('conectado'); await esperarCue((u) => u.salida === 'wave-0001'); await p.waitForSelector('.dj-fila', { timeout: 15000 });
+  await audBd('B'); const bd7 = { aviso: await avisoBd(), creados: await creadosBd(), ui: await audUi() };
+  ok('bd7_salida_recordada_sin_un_clic_no_abre_nada', /pulsa «Audífonos B» en pantalla/.test(bd7.aviso) && bd7.creados === 0 && bd7.ui === 'false,false', bd7);
+  // Una pista que pide confirmar: el primer LOAD avisa sin bajar nada y el segundo la carga.
+  await p.locator('.dj-cargar-b').first().click(); await esperarDeck('B', (d) => d.estado === 'pausa');
+  await p.locator('.dj-buscar').fill(hires.title); await sleep(300); await girarBd(1); const bd8 = { sel: (await selBd()).titulo }, sBd = streams.length;
+  await loadBd('A'); await sleep(200); bd8.uno = [(await deck('A')).confirmar, streams.length - sBd, await avisoBd()]; await loadBd('A'); await esperarDeck('A', (d) => d.titulo === hires.title && d.estado === 'pausa'); bd8.dos = (await deck('A')).titulo;
+  ok('bd8_load_otra_vez_confirma', bd8.sel === hires.title && bd8.uno[0] === true && bd8.uno[1] === 0 && /LOAD A otra vez/.test(bd8.uno[2]) && bd8.dos === hires.title, bd8);
+  await p.locator('.dj-buscar').fill(''); await sleep(300);
+  await clicSiHay('.dj-cue-quitar');
+  const bd5 = {};
+  await girarBd(64); for (let i = 0; i < 40; i++) await enviarMidi([[0xb6, 64, 65]]); await dosCuadros(); await dosCuadros(); bd5.arriba = await selBd();
+  for (let i = 0; i < 3; i++) await enviarMidi([[0xb6, 64, 30]]); await dosCuadros(); await dosCuadros(); bd5.noventa = await selBd();
+  for (let i = 0; i < 60; i++) await enviarMidi([[0xb6, 64, 63]]); await dosCuadros(); await dosCuadros(); bd5.final = await selBd(); bd5.total = await p.evaluate(() => Math.max(...[...document.querySelectorAll('.dj-fila')].map((f) => Number(f.dataset.index))));
+  await p.locator('.dj-buscar').fill(n1.title); await sleep(300); bd5.busca = await selBd(); await girarBd(1); bd5.trasBuscar = await selBd(); await p.locator('.dj-buscar').fill(''); await sleep(300);
+  await girarBd(1); bd5.limpia = await selBd();
+  ok('bd5_la_elegida_siempre_a_la_vista', bd5.arriba.i === 0 && bd5.arriba.visible && bd5.noventa.i === 90 && bd5.noventa.visible && bd5.noventa.n === 1 && bd5.final.i === bd5.total && bd5.final.visible && bd5.busca.n === 0 && bd5.trasBuscar.i === 0 && bd5.trasBuscar.visible && bd5.limpia.n === 1 && bd5.limpia.visible, bd5);
+  await loadBd('A'); await girarBd(1); await sleep(100); await enviarMidi([[0xb6, 100, 5], [0x96, 65, 127]]);
+  ok('bd6_sin_errores', errores.length === errBd, { errores: errores.slice(errBd) });
+  }
   // ── cr (sub-paso e4a): recordar el cue entre recargas (localStorage 'djCue') ──
   // El runner lanza Chromium con --autoplay-policy=no-user-gesture-required: un contexto creado sin gesto NO queda
   // 'suspended' acá, así que «no se abrió nada» se mide CONTANDO setSinkId y contextos de cue (cueCtx), no por estados.
@@ -4151,7 +4217,7 @@ function soloCfg() {
   const pref = (process.env.DJ_SOLO ?? '').split(',').map((s) => s.trim()).filter(Boolean);
   soloCfg.v = {
     pref: pref.length ? pref : null, cortar: process.env.DJ_CORTAR === '1', corridos: [], actual: null, sinBloque: [], filtrado: false,
-    bloques: { principal: ['p', 'd', 'f', 'm', 'x', 'cf', 'tp', 'pl', 'sp', 'r', 'k', 'kt', 'js', 'on', 'h', 'v', 'cd', 'cc', 'cs', 'ce', 'pc', 'ct', 'cr', 't', 'md', 'bu'], ar: ['ar'], color: ['pe', 'pm'] },
+    bloques: { principal: ['p', 'd', 'f', 'm', 'x', 'cf', 'tp', 'pl', 'sp', 'r', 'k', 'kt', 'js', 'on', 'h', 'v', 'cd', 'cc', 'cs', 'ce', 'pc', 'ct', 'cr', 't', 'md', 'bu', 'bd'], ar: ['ar'], color: ['pe', 'pm'] },
     depende: { pm12_pl_y_pe_siguen_pasando: ['principal', 'color'] },
   };
   return soloCfg.v;

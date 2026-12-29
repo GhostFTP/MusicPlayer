@@ -97,7 +97,14 @@ const accionBoton = (accion, lado, medido) => Object.freeze({ accion, lado, medi
 export const MAPA_BOTONES = Object.freeze({
   '1:n16': accionBoton('bucle-in', 'A', false), '1:n17': accionBoton('bucle-out', 'A', false), '1:n77': accionBoton('bucle-reloop', 'A', false),
   '2:n16': accionBoton('bucle-in', 'B', false), '2:n17': accionBoton('bucle-out', 'B', false), '2:n77': accionBoton('bucle-reloop', 'B', false),
+  '7:n70': accionBoton('cargar', 'A', false), '7:n71': accionBoton('cargar', 'B', false),
+  '1:n84': accionBoton('audifonos', 'A', false), '2:n84': accionBoton('audifonos', 'B', false),
 });
+// Girar BROWSE: CC 64 del canal 7, RELATIVO en complemento a dos (medido): 1, 2... = pasos a la derecha; 127, 126... = a la izquierda.
+// SENTIDO_BROWSE 1 = a la derecha baja por la lista. Como el jog, se lee antes que el combinador y sin el filtro de duplicados.
+export const CLAVE_BROWSE = '7:64';
+export const SENTIDO_BROWSE = 1;
+export const pasosBrowse = (valor) => (valor < 64 ? valor : valor - 128) * SENTIDO_BROWSE || 0;
 export const gradosJog = (valor) => ((valor - 64) * SENTIDO_JOG * 360) / PASOS_POR_VUELTA || 0;
 
 // Los controles que se escuchan: los verificados; con diag, todos.
@@ -216,7 +223,7 @@ const esDdj = (p) => !!p && p.state !== 'disconnected' && String(p.name ?? '').t
 //     en silencio() y alPerilla después de medir.
 export function crearConexionMidi({ motor, diag = false, alCambiar = () => {}, alPerilla = () => {}, silencio = (fn) => fn(),
   nav = globalThis.navigator, ahora = () => performance.now(), mapa = MAPA_DDJ400, mapaNotas = MAPA_NOTAS, alTransporte = () => {},
-  alJog = () => {}, alToque = () => {}, alPad = () => {}, alBoton = () => {} } = {}) {
+  alJog = () => {}, alToque = () => {}, alPad = () => {}, alBoton = () => {}, alBrowse = () => {} } = {}) {
   const soportado = typeof nav?.requestMIDIAccess === 'function';
   let estado = soportado ? 'inactivo' : 'sin-soporte';
   let nombre = null;
@@ -290,6 +297,7 @@ export function crearConexionMidi({ motor, diag = false, alCambiar = () => {}, a
     if (!m) return;
     const jog = MAPA_JOG[`${m.canal}:${m.cc}`];
     if (jog) { if (m.valor !== 64) { try { alJog(jog, gradosJog(m.valor), e.timeStamp); } catch { /* sigue */ } } return; }
+    if (`${m.canal}:${m.cc}` === CLAVE_BROWSE) { const n = pasosBrowse(m.valor); if (n) { try { alBrowse(n); } catch { /* sigue */ } } return; }
     const r = combinador.recibir(m);
     if (!r) return;
     const c = activos[r.clave];
