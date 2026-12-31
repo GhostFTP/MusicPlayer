@@ -203,6 +203,11 @@ input.dj-deck-seek[type="range"], input.dj-control-rango[type="range"] { flex: n
 .dj-btn:disabled { background: transparent; border-style: dashed; color: #a99bd6; cursor: default; }
 /* DJ-TREN-2, bloque 2: los 8 pads (PadsDj.jsx), 4 x 2. La letra arriba y, si esta lleno, el tiempo abajo: asi caben en un deck de
    200 px. El color del deck llega inline (D26). */
+/* Rebanada 7, 7a: los modos de los pads, en una fila de pestanas. */
+.dj-modos { display: flex; gap: 4px; margin-bottom: 6px; }
+.dj-modo { flex: 1 1 0; min-width: 0; height: 28px; padding: 0 2px; border: 0; border-bottom: 2px solid transparent; border-radius: 8px 8px 0 0; background: transparent; color: #ddd6fe; font: inherit; font-size: 12px; font-weight: 600; white-space: nowrap; cursor: pointer; user-select: none; }
+.dj-modo:hover { background: var(--dj-surface-hover, #2a2a2a); }
+.dj-modo:focus-visible { outline: 2px solid var(--dj-accent, #a78bfa); outline-offset: -2px; }
 .dj-pads { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
 .dj-pad { min-width: 0; height: 36px; padding: 0 2px; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 12px; line-height: 14px; user-select: none; }
 .dj-pad-letra { font-size: 13px; font-weight: 700; }
@@ -403,12 +408,12 @@ input.dj-deck-seek[type="range"], input.dj-control-rango[type="range"] { flex: n
 .dj-biblioteca-nota { color: #ddd6fe; font-size: 14px; }
 .dj-lista-scroll {
   margin-top: 10px;
-  /* 1143: medido con dj-func (cs12) a 1280x1400, con los decks cargados (con su registro), el mezclador entre los dos
-     y las ondas arriba (DJ-TREN-1) y
+  /* 1343: medido con dj-func (cs12) a 1280x1600, con los decks cargados (con su registro), el mezclador entre los dos
+     las ondas arriba (DJ-TREN-1), la fila de efectos y grabar (rebanada 7) y
      "Audifonos" con una salida lista, el aviso de 3-4 y la fila de volumen y desfase: es lo que ocupa la pagina fuera
-     de la lista. Sin las notas de cue. Por debajo de 1383 px de alto la lista queda en su minimo de 240 y la pagina
+     de la lista. Sin las notas de cue. Por debajo de 1583 px de alto la lista queda en su minimo de 240 y la pagina
      scrollea por fuera (D13, hasta 3b). */
-  height: max(240px, calc(100vh - 1143px));
+  height: max(240px, calc(100vh - 1343px));
   overflow-y: auto;
   border: 1px solid var(--dj-border, #2c2c2c);
   border-radius: 10px;
@@ -443,3 +448,24 @@ input.dj-deck-seek[type="range"], input.dj-control-rango[type="range"] { flex: n
   cursor: pointer;
 }
 .dj-cargar:hover { background: var(--dj-accent-dim, #7c3aed33); border-color: var(--dj-accent, #a78bfa); }
+
+/* Rebanada 7: los efectos al ritmo (EfectosDj.jsx) y grabar (GrabarDj.jsx), en una fila bajo los decks; sin lugar, uno bajo el otro. */
+.dj-extras { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 16px; }
+.dj-fx, .dj-grabar { box-sizing: border-box; min-width: 0; padding: 12px 16px; background: var(--dj-surface, #1a1a1a); border: 1px solid var(--dj-border, #2c2c2c); border-radius: 12px; }
+.dj-fx { flex: 1000 1 560px; }
+.dj-grabar { flex: 1 1 auto; display: flex; flex-direction: column; align-items: flex-start; }
+.dj-fx-titulo { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--dj-accent, #a78bfa); }
+.dj-fx-fila { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 18px; }
+.dj-fx-grupo { min-width: 0; }
+.dj-fx-nombre { display: block; margin-bottom: 4px; font-size: 12px; color: #ddd6fe; }
+.dj-fx-botones { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.dj-btn.dj-fx-btn { min-height: 32px; height: 32px; padding: 0 11px; font-size: 13px; }
+.dj-btn.dj-fx-btn[aria-pressed="true"], .dj-btn.dj-fx-encender[aria-pressed="true"] { border-color: var(--dj-accent, #a78bfa); background: #7c3aed33; }
+.dj-fx-tiempos { min-width: 30px; text-align: center; font-size: 14px; font-weight: 700; }
+.dj-fx-cuanto { flex: 1 1 120px; }
+.dj-fx-cuanto input { margin: 10px 0; }
+.dj-btn.dj-fx-encender { min-width: 92px; height: 44px; font-size: 13px; font-weight: 700; }
+.dj-fx-btn:focus-visible, .dj-fx-encender:focus-visible { outline: 2px solid var(--dj-accent, #a78bfa); outline-offset: 2px; }
+.dj-grabar-datos { margin: 0 0 4px; font-size: 12px; color: #ddd6fe; font-variant-numeric: tabular-nums; }
+.dj-grabar-datos a { display: inline-block; min-height: 24px; line-height: 24px; color: #ddd6fe; }
+.dj-btn.dj-grabar-btn[data-va] { border-color: #f43f5e; color: #fecaca; font-weight: 700; }

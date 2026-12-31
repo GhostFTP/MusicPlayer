@@ -135,7 +135,7 @@
 // d2_1..d2_4 y d2_6 (las teclas llegan al motor), d3_1 y d3_4 (queda sonando por el Espacio) y d6_2
 // (pausa con radio). Además d3_4 es el control propio: fuera de /dj, Espacio SÍ llama a play().
 // Uso: SNAP_BASE=http://localhost:4173 node dj-func.mjs
-import { writeFileSync } from 'node:fs';
+import { writeFileSync, readFileSync } from 'node:fs';
 import { BASE } from '../session.mjs';
 import { preparar, sleep } from './tablet-util.mjs';
 
@@ -336,8 +336,10 @@ await simularCanales(ctx);   // m0: la función está al final del archivo
 await ctx.addInitScript(() => {
   if (window.__REACT_DEVTOOLS_GLOBAL_HOOK__) return;
   window.__commits = 0;
+  // Que componentes cambiaron de estado en un commit (para decir QUIEN fue cuando uno sobra): window.__quien = [] lo enciende.
+  window.__cambio = (f) => { const n = []; const ve = (x) => { for (; x; x = x.sibling) { let a = x.memoizedState, b = x.alternate?.memoizedState; if (typeof x.type === 'function' && x.alternate) for (; a && b; a = a.next, b = b.next) if (a.queue && a.memoizedState !== b.memoizedState) { n.push(x.type.name); break; } ve(x.child); } }; try { ve(f.child); } catch (e) { n.push(String(e)); } return [Math.round(performance.now()), ...n].join(' '); };
   window.__REACT_DEVTOOLS_GLOBAL_HOOK__ = { supportsFiber: true, renderers: new Map(), inject() { return 1; },
-    onCommitFiberRoot() { window.__commits++; }, onCommitFiberUnmount() {}, onPostCommitFiberRoot() {}, checkDCE() {} };
+    onCommitFiberRoot(_, raiz) { window.__commits++; if (window.__quien) window.__quien.push(window.__cambio(raiz.current)); }, onCommitFiberUnmount() {}, onPostCommitFiberRoot() {}, checkDCE() {} };
 });
 // Web MIDI FALSO (sub-paso d): navigator.requestMIDIAccess y navigator.permissions.query({ name: 'midi' })
 // con dos entradas, «Teclado MIDI» y «DDJ-400»; el test dispara los mensajes del DDJ-400 con
@@ -735,6 +737,7 @@ if (soloBloque('principal')) try {   // A1: DJ_SOLO, ver el final
   // 3a-2: el CUE de transporte de cada deck. Apretarlo con el RATÓN real (down, dos cuadros; up, dos cuadros).
   const cueT = (lado) => sel(lado, '.dj-cue-transporte');
   const cueApretar = async (lado) => {
+    await p.locator(cueT(lado)).scrollIntoViewIfNeeded();   // el raton va por coordenadas: sin esto cae fuera si la pagina quedo desplazada
     const b = await p.locator(cueT(lado)).boundingBox();
     await p.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await p.mouse.down(); await sleep(60);
   };
@@ -2114,7 +2117,7 @@ if (soloBloque('principal')) try {   // A1: DJ_SOLO, ver el final
     && j1a.estado === 'pausa' && j1m?.[0] === '1' && j1m2?.[0] === null && (await p.evaluate(() => window.__js.n)) === j1n, { derecha: j1a, izquierda: j1b, otro: j1c?.pos, girando: [j1m, j1m2] });
   // js2: en pausa, el jog de la DDJ: 18 mensajes de +10 pasos = 90 grados (720 pasos por vuelta) = +0,45 s; el B, hacia atras.
   // La nota 0x36 marca el plato tocado y soltarla (velocidad 0) la quita.
-  const j2c = await p.evaluate(() => window.__commits);   // girar no pasa por React
+  const j2c = await p.evaluate(() => { window.__quien = []; return window.__commits; });   // girar no pasa por React
   await enviarMidi([[0x90, 0x36, 127]]);
   const j2t = await marcas('A');
   await enviarMidi(Array.from({ length: 18 }, () => [0xb0, 0x22, 74]));
@@ -2123,7 +2126,7 @@ if (soloBloque('principal')) try {   // A1: DJ_SOLO, ver el final
   await enviarMidi([[0x90, 0x36, 0]]);
   const j2t2 = await marcas('A');
   ok('js2_jog_de_la_ddj_en_pausa_busca_en_su_lado', Math.abs(j2a?.pos - 40.45) < 0.01 && Math.abs(j2b?.pos - 19.55) < 0.01 && platoBien(j2a) && platoBien(j2b) && j2t?.[1] === '1' && j2t2?.[1] === null && (await p.evaluate(() => window.__commits)) === j2c,
-    { A: j2a?.pos, B: j2b?.pos, tocado: [j2t, j2t2] });
+    { A: j2a?.pos, B: j2b?.pos, tocado: [j2t, j2t2], plato: [platoBien(j2a), platoBien(j2b)], commits: await p.evaluate(() => { const q = window.__quien; window.__quien = null; return q; }) });
   // js3/js4: sonando, el jog empuja (js3) o frena (js4); la fuente se releva UNA vez al parar, en una muestra entera; al dejar de girar la velocidad vuelve a 1 y la
   // posicion queda corrida esa ganancia, FIJA (dos lecturas separadas), con la marca y el anillo en su lugar.
   const leerJs = () => p.evaluate((s) => new Promise((res) => requestAnimationFrame(() => {   // corre tras el rAF de la consola
@@ -2329,6 +2332,7 @@ if (soloBloque('principal')) try {   // A1: DJ_SOLO, ver el final
   ok('v3_mover_el_tempo_sonando_la_pista_termina_donde_dice', v3n === 0 && Math.abs(v3a.tasa - 0.9) < 1e-3 && v3t.txt === '\u221210,0 %' && !!v3f && Math.abs(v3f - v3p) < 0.035, { commits: v3n, v3a, texto: v3t.txt, real: v3f, predicho: v3p });
   await esperarDeck('A', (d) => d.estado === 'pausa', 2000);
   // Raton: arrastrar hacia ABAJO acelera; doble clic vuelve a 0; el rango rota 10, 16, 6; las flechas mueven de a 0,1 %.
+  await p.locator(sel('B', '.dj-tempo-rango')).scrollIntoViewIfNeeded();
   const vf = await p.locator(sel('B', '.dj-tempo-rango')).boundingBox(), vx = vf.x + vf.width / 2, vy = vf.y + vf.height / 2;
   await p.mouse.move(vx, vy); await p.mouse.down(); await p.mouse.move(vx, vy + 30, { steps: 4 }); await p.mouse.up();
   const v4a = await tempo('B');
@@ -2631,20 +2635,20 @@ if (soloBloque('principal')) try {   // A1: DJ_SOLO, ver el final
     && q10a.sinks.length === q10.sinks.length && q10b.sinks.length === q10.sinks.length && q10a.cues === q10.cues && q10b.cues === q10.cues,
   { q10, q10a, q10b, u10a: u10a.textoEstado, u10b: u10b.textoEstado });
   REG.alto_en_sesion = await medirAlto();
-  // cs12: el alto de la biblioteca (djrev/dj.css desde 0a C4, .dj-lista-scroll = calc(100vh − 1143px), medido en este mismo
+  // cs12: el alto de la biblioteca (djrev/dj.css desde 0a C4, .dj-lista-scroll = calc(100vh − 1343px), medido en este mismo
   // estado: decks cargados con su registro, «Mezcla» y «Audífonos» con una salida lista, el aviso de 3-4 y, desde e3b,
   // la fila de volumen y desfase; 1a T4b: la Mezcla con las dos tiras de perillas, en una fila a 1280, y X medido = 815, era
-  // 807; 3a-1: el botón de audífonos bajo cada tira, X medido = 859; 3a-3: el plato de 240 px en cada deck, X medido = 1082; DJ-TREN-1: el mezclador entre los decks, X medido = 1031, y con las ondas arriba, 1143).
-  // Desde 3a-3 se mide a 1280×1400 (antes 1200): a 1200 la lista pediría 1200 − 1143 = 57 px y manda su mínimo de 240 (D13:
+  // 807; 3a-1: el botón de audífonos bajo cada tira, X medido = 859; 3a-3: el plato de 240 px en cada deck, X medido = 1082; DJ-TREN-1: el mezclador entre los decks, X medido = 1031, con las ondas arriba, 1143, y con la fila de efectos y grabar, 1343).
+  // Se mide a 1280×1600 (antes 1400 y 1200): a 1400 la lista pediría 1400 − 1343 = 57 px y manda su mínimo de 240 (D13:
   // la página scrollea hasta 3b), así que ahí el caso no podría afirmar las dos cosas; el alto mínimo que sirve es
-  // 1143 + 240 = 1383, y 1400 deja margen. A 1280×1400 la lista mide 1400 − 1143 = 257 px, la página no scrollea por fuera
+  // 1343 + 240 = 1583, y 1600 deja margen. A 1280×1600 la lista mide 1600 − 1343 = 257 px, la página no scrollea por fuera
   // y debajo de la lista sólo quedan los paddings de abajo (el hueco a 800 px de alto, donde la lista está en su mínimo y
   // la página desborda, es el mismo: lo que hay debajo de la lista no depende del alto).
-  await p.setViewportSize({ width: 1280, height: 1400 }); await sleep(300);
+  await p.setViewportSize({ width: 1280, height: 1600 }); await sleep(300);
   const alto12 = await medirAlto();
   await p.setViewportSize({ width: 1280, height: 800 }); await sleep(300);
   const pie = REG.alto_en_sesion ? REG.alto_en_sesion.scrollH - (REG.alto_en_sesion.clientH - REG.alto_en_sesion.hueco) : null;   // lo que hay debajo de la lista, a 800
-  ok('cs12_biblioteca_llena_el_alto_sin_scroll_exterior', !!alto12 && alto12.lista === 1400 - 1143 && alto12.scrollH <= alto12.clientH && pie !== null && Math.abs(alto12.hueco - pie) <= 1,
+  ok('cs12_biblioteca_llena_el_alto_sin_scroll_exterior', !!alto12 && alto12.lista === 1600 - 1343 && alto12.scrollH <= alto12.clientH && pie !== null && Math.abs(alto12.hueco - pie) <= 1,
     { alto12, pie });
 
   // cs12b (DJ-TREN-1, bloque 2): deck A | mezclador | deck B. Las columnas a 1280, 1366 y 1440 sin la cola y a 1280 con ella
@@ -3386,7 +3390,31 @@ if (soloBloque('principal')) try {   // A1: DJ_SOLO, ver el final
   const sy5 = {};
   await p.locator(sel('A', '.dj-play')).click(); await p.locator(sel('B', '.dj-play')).click(); await esperarDeck('B', (d) => d.estado === 'pausa', 2000);
   await cargarEn('B', n3); await esperarSy('B', '?'); await sy('A').click(); await dosCuadros(); sy5.aviso = await avisoSy(); sy5.A = await bpmSy('A');
-  ok('sy5_sin_ritmo_claro_avisa_y_no_toca_nada', /ritmo del deck B no es claro/.test(sy5.aviso) && sy5.A === '120,0', sy5);
+  await p.locator(`${sel('B', '.dj-modo')}[data-modo="bucles"]`).click(); await p.locator(sel('B', '.dj-pad')).nth(4).click(); await dosCuadros(); sy5.bucle = await avisoSy(); sy5.gira = await p.locator(sel('B', '.dj-bucle-reloop')).isDisabled();
+  ok('sy5_sin_ritmo_claro_avisa_y_no_toca_nada', /ritmo del deck B no es claro/.test(sy5.aviso) && sy5.A === '120,0' && /para usar bucles y saltos/.test(sy5.bucle) && sy5.gira, sy5);
+  // Rebanada 7, 7a: los modos de los pads, con el raton y con la DDJ. A va a 120 con un tiempo en 0,25 s.
+  const sy7 = {}, sy8 = {}, padA = (i) => p.locator(sel('A', '.dj-pad')).nth(i), modoA = (m) => p.locator(`${sel('A', '.dj-modo')}[data-modo="${m}"]`), posA = async () => Number(await p.locator(sel('A', '.dj-deck-seek')).inputValue()), modoDe = (l) => p.evaluate((s) => document.querySelector(s)?.dataset.modo, sel(l, '.dj-modo[aria-pressed="true"]'));
+  await fijar('A', 20.1); await modoA('bucles').click(); sy7.textos = await p.evaluate((s) => [...document.querySelectorAll(s)].map((b) => b.textContent).join(), sel('A', '.dj-pad'));
+  await padA(4).click(); await dosCuadros(); sy7.pad = [await padA(4).textContent(), await padA(4).getAttribute('aria-pressed')]; await p.locator(sel('A', '.dj-play')).click(); await sleep(2600); sy7.adentro = await posA();
+  await padA(5).click(); await sleep(100); sy7.largo = [await padA(4).getAttribute('aria-pressed'), await padA(5).getAttribute('aria-pressed')]; await padA(5).click(); await sleep(100); sy7.sale = [await padA(5).getAttribute('aria-pressed'), (await deck('A')).estado]; await p.locator(sel('A', '.dj-play')).click();
+  ok('sy7_bucles_por_tiempos_desde_los_pads', sy7.textos === '1/4,1/2,1,2,4,8,16,32' && sy7.pad.join() === '4girando,true' && sy7.adentro >= 20.2 && sy7.adentro < 22.3 && sy7.largo.join() === 'false,true' && sy7.sale.join() === 'false,sonando', sy7);
+  await fijar('A', 30.1); await modoA('saltos').click(); await padA(5).click(); await dosCuadros(); sy8.adelante = await posA(); await enviarMidi([[0x97, 36, 127], [0x97, 36, 0]]); await dosCuadros(); sy8.atras = await posA();
+  await enviarMidi([[0x91, 109, 127]]); await dosCuadros(); sy8.modoB = await modoDe('B'); await enviarMidi([[0x97, 96, 127]]); await dosCuadros(); sy8.sigue = await modoDe('A'); await enviarMidi([[0x90, 27, 127]]); await dosCuadros(); sy8.vuelve = await modoDe('A'); await fijar('A', 0.4); await modoA('saltos').click(); await fijar('A', 1e4); await padA(7).click(); await dosCuadros(); sy8.fin = await avisoSy();
+  ok('sy8_saltos_y_modos_con_la_ddj', Math.abs(sy8.adelante - 32.1) < 0.01 && Math.abs(sy8.atras - 30.1) < 0.01 && sy8.modoB === 'bucles' && sy8.sigue === 'bucles' && sy8.vuelve === 'hotcue' && /se sale de la canción/.test(sy8.fin), sy8);
+  // Rebanada 7, 7c y 7e: se graba A con eco de medio tiempo (el bombo va cada 0,5 s: con el eco, algo suena tambien a los 0,25) y despues sin el.
+  const sy9 = {}, fx = (t) => p.locator('.dj-fx').getByRole('button', { name: t, exact: true }), grab = p.locator('.dj-grabar-btn');
+  await fijar('A', 40.1); await p.locator(sel('A', '.dj-play')).click(); await fx('Menos tiempos').click(); await enviarMidi([[0xb4, 2, 127]]); await enviarMidi([[0x94, 71, 127]]); await dosCuadros();
+  sy9.puesto = [await p.locator('.dj-fx-encender').textContent(), await p.locator('.dj-fx-tiempos').textContent(), await p.locator('.dj-fx-cuanto input').inputValue()]; await sleep(1200);
+  await grab.click(); await sleep(1700); sy9.enVivo = await p.locator('.dj-grabar-datos').textContent(); await p.locator('.dj-fx-encender').click(); await sleep(6500);
+  const [bajada] = await Promise.all([p.waitForEvent('download', { timeout: 5000 }), grab.click()]); sy9.nombre = bajada.suggestedFilename();
+  { const w = readFileSync(await bajada.path()), n = (w.length - 44) / 4, alto = (t0, t1) => { let m = 0; for (let i = Math.round(t0 * 44100); i < Math.min(n, t1 * 44100); i++) m = Math.max(m, Math.abs(w.readInt16LE(44 + i * 4)) / 32767); return m; };
+    let i = 0; while (i < n && Math.abs(w.readInt16LE(44 + i * 4)) < 6500) i++; const t = i / 44100; sy9.segundos = n / 44100; sy9.eco = [alto(t + 0.22, t + 0.34), alto(t + 0.72, t + 0.84)]; const fin = t + Math.floor((n / 44100 - t - 1) * 2) / 2; sy9.sin = alto(fin + 0.22, fin + 0.34); sy9.golpe = alto(fin - 0.02, fin + 0.1); }
+  await p.locator(sel('A', '.dj-play')).click(); await dosCuadros(); sy9.otraVez = await p.locator('.dj-grabar-datos a').count();
+  ok('sy9_efecto_y_grabacion', sy9.puesto.join() === 'Encendido,1/2,1' && /^0:0\d · \d+ MB$/.test(sy9.enVivo) && /^Mezcla .*\.wav$/.test(sy9.nombre) && sy9.segundos > 7 && sy9.eco.every((x) => x > 0.05) && sy9.sin < 0.01 && sy9.golpe > 0.1 && sy9.otraVez === 1, sy9);
+  // Salir del Modo DJ grabando no pierde lo grabado: baja solo.
+  const sy10 = {}; await grab.click(); await sleep(1600);
+  { const [b] = await Promise.all([p.waitForEvent('download', { timeout: 5000 }), irA('Biblioteca')]); sy10.nombre = b.suggestedFilename(); sy10.bytes = readFileSync(await b.path()).length; await irA('Modo DJ'); sy10.vuelve = await p.locator('.dj-grabar-datos').textContent(); }
+  ok('sy10_salir_grabando_baja_lo_grabado', /^Mezcla .*\.wav$/.test(sy10.nombre) && sy10.bytes > 130000 && sy10.vuelve === 'Se guarda en WAV', sy10);
   await p.evaluate(() => { for (const k of Object.keys(localStorage)) if (/ritmo:|onda$/.test(k)) localStorage.removeItem(k); });
   ok('sy6_sin_errores', errores.length === errSy, { errores: errores.slice(errSy) });
   await recargarDj({ permiso: 'granted' }, '/dj');

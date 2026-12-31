@@ -26,7 +26,7 @@
 //      real nunca se lee). Se borran con el resto del temporal. Sin ffmpeg: fila "video-fixtures" NO
 //      CORRIÓ, VIDEO_DIR queda apuntando a la carpeta vacía y los demás scripts corren igual.
 //   4. Corre los scripts del baseline en orden, uno por vez (cwd = esta carpeta, SNAP_BASE=localhost:<web>, CPU=1),
-//      con tope de 5 min cada uno.
+//      con tope de 5 min cada uno (o su `topeMin` en baseline.json: dj-func, 10).
 //   5. Apaga SÓLO lo que lanzó (taskkill /T /F sobre los PIDs de SUS hijos; nunca por puerto ni por nombre), en finally
 //      y en Ctrl+C, y suelta el bloqueo. Al cerrar: elegidos en 000, el defecto ajeno igual de ocupado y :3000 igual.
 //   6. Tabla en stdout y reporte .md en shots/reports/ (sólo si git confirma que la carpeta está
@@ -404,9 +404,10 @@ try {
     // SNAP_DB_COPIA: la ruta EXACTA de la copia de la base que sirve el backend (fav-limpieza.mjs la usa para
     // quitar «Mis favoritos», que la API ya no deja borrar). Nunca es la base de origen.
     const env = { ...process.env, SNAP_BASE: BASE, CPU: String(s.cpu ?? 1), VIDEO_DIR: videoDir, SNAP_DB_COPIA: dbCopy };
-    const r = await runCmd(process.execPath, [s.archivo], { cwd: HERE, env, label: s.nombre }, SCRIPT_TIMEOUT_MS);
+    const tope = s.topeMin ? s.topeMin * 60000 : SCRIPT_TIMEOUT_MS;
+    const r = await runCmd(process.execPath, [s.archivo], { cwd: HERE, env, label: s.nombre }, tope);
     const ms = Date.now() - ts;
-    if (r.timedOut) { add({ nombre: s.nombre, estado: 'NO CORRIÓ', detalle: `pasó el tope de ${SCRIPT_TIMEOUT_MS / 60000} min`, ms, salida: colaDeSalida(r.out) }); continue; }
+    if (r.timedOut) { add({ nombre: s.nombre, estado: 'NO CORRIÓ', detalle: `pasó el tope de ${tope / 60000} min`, ms, salida: colaDeSalida(r.out) }); continue; }
     if (/\b401\b|no se pudo llamar a .*\/api\/auth\/login|no hay credenciales/.test(r.out) && !/: \d+\/\d+|^OK \d+/m.test(r.out)) {
       add({ nombre: s.nombre, estado: 'NO CORRIÓ', detalle: 'login falló (ver credenciales en .claude/tools/snap/.env)', ms, salida: colaDeSalida(r.out) }); continue;
     }

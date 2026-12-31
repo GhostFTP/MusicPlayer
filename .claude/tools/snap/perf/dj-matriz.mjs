@@ -48,7 +48,7 @@
 //   · decks_a_la_vista (sólo ventanas SIN cola y de 768 px de alto o más): la PROMESA literal de djrev/dj.css:18-20,
 //     «La lista de la biblioteca scrollea en su PROPIA caja (.dj-lista-scroll, el scroller de useWindowedRows): los
 //     decks quedan siempre a la vista.» → con el scroll de .main-content arriba, los dos .dj-deck enteros dentro de lo
-//     visible de .main-content. djrev/dj.css, .dj-lista-scroll (el 1143 desde DJ-TREN-1; 1082 desde 3a-3; 859 desde 3a-1, 815 antes y 807 antes de 1a T4b) no promete nada visible: es la medida de cs12 (dj-func), que
+//     visible de .main-content. djrev/dj.css, .dj-lista-scroll (el 1343 desde la rebanada 7; 1143 desde DJ-TREN-1; 1082 desde 3a-3; 859 desde 3a-1, 815 antes y 807 antes de 1a T4b) no promete nada visible: es la medida de cs12 (dj-func), que
 //     no se duplica; acá sólo se REGISTRAN el scroll vertical de .main-content (scrollV) y la X fuera de la lista
 //     (la fórmula de medirAlto, dj-func.mjs:1454-1465).
 //   Antes de medir cada celda, el scroll de .main-content se pone arriba (el clic de Playwright al armar el estado lo

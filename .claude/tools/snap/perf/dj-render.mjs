@@ -131,13 +131,78 @@ async function medirBucle(p) {
     return { difs, fuera, vueltas, adelante, largo: Math.round((b1.b - b1.a) * fs), fin: estados.at(-1) };
   });
 }
-const b = await chromium.launch();
-let res = null, tempo = null, medidor = null, bucle = null;
+const b = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] });
+// Rebanada 7, 7c: los efectos al ritmo (efectos.js) puestos en un punto y sacados a mitad del render, con el motor detenido en cada cambio.
+async function medirEfectos(p) {
+  const m = await esbuild.build({ entryPoints: [join(ROOT, 'music-client', 'src', 'djrev', 'motor', 'efectos.js')], bundle: true, write: false, format: 'iife', globalName: 'DjEfectos', logLevel: 'silent' });
+  await p.addScriptTag({ content: m.outputFiles[0].text });
+  return p.evaluate(async () => {
+    const { armarPuntoEfecto, EFECTOS } = window.DjEfectos, fs = 44100, seno = (f, a = 0.5) => (i) => a * Math.sin((2 * Math.PI * f * i) / fs);
+    const render = async (dur, senal, plan) => {
+      const n = Math.round(dur * fs), c = new OfflineAudioContext(1, n, fs), b = c.createBuffer(1, n, fs), d = b.getChannelData(0), f = c.createBufferSource(), pt = armarPuntoEfecto(c);
+      for (let i = 0; i < n; i++) d[i] = senal(i);
+      f.buffer = b; f.connect(pt.entrada); pt.salida.connect(c.destination); f.start();
+      for (const [t, fn] of plan) c.suspend(t).then(() => { fn(pt, c.currentTime); return c.resume(); });
+      return { x: d, y: (await c.startRendering()).getChannelData(0) };
+    };
+    const rms = (y, a, b) => { let s = 0; const i0 = Math.round(a * fs), i1 = Math.round(b * fs); for (let i = i0; i < i1; i++) s += y[i] * y[i]; return Math.sqrt(s / (i1 - i0)); };
+    const salto = (y, a = 0, b = y.length / fs) => { let s = 0; for (let i = Math.round(a * fs) + 1; i < b * fs; i++) s = Math.max(s, Math.abs(y[i] - y[i - 1])); return s; };
+    const o = { sanos: {} };
+    { const r = await render(1, seno(440), []); let d = 0; for (let i = 0; i < fs; i++) d = Math.max(d, Math.abs(r.x[i] - r.y[i])); o.apagado = d; }
+    { // El golpe: 2 ms a 1 kHz en 0,5 s.
+      const r = await render(2, (i) => (i >= fs / 2 && i < fs / 2 + 88 ? seno(1000, 0.9)(i) : 0), [[0.1, (e) => e.poner({ tipo: 'eco', segundos: 0.25, intensidad: 0.6, ancla: 0 })]]);
+      o.eco = { donde: [], altos: [] };
+      for (let k = 1; k <= 4; k++) { let alto = 0, en = 0; for (let i = Math.round((0.5 + k * 0.25 - 0.1) * fs); i < (0.5 + k * 0.25 + 0.1) * fs; i++) if (Math.abs(r.y[i]) > alto) { alto = Math.abs(r.y[i]); en = i; } o.eco.altos.push(alto); o.eco.donde.push(en / fs - 0.5 - 0.00025); }
+    }
+    { // Un tiempo de 0,5 s con el ancla en 0,2 (abierto de 0,2 a 0,45, 0,7 a 0,95...); en 2 s, a 0,25 con el ancla en 0.
+      const r = await render(3, seno(1000), [[0.1, (e) => e.poner({ tipo: 'corte', segundos: 0.5, intensidad: 1, ancla: 0.2 })], [2, (e) => e.poner({ tipo: 'corte', segundos: 0.25, intensidad: 1, ancla: 0 })]]);
+      o.corte = { abierto: [0.75, 1.25, 1.75].map((t) => rms(r.y, t, t + 0.18)), cerrado: [0.5, 1, 1.5].map((t) => rms(r.y, t, t + 0.18)), nuevo: { abierto: rms(r.y, 2.52, 2.61), cerrado: rms(r.y, 2.64, 2.74) } };
+    }
+    { const r = await render(3, seno(5000), [[0.1, (e) => e.poner({ tipo: 'filtro', segundos: 1, intensidad: 1, ancla: 0 })]]); o.filtro = { abierto: rms(r.y, 1.98, 2.02), cerrado: rms(r.y, 1.48, 1.52), vuelve: rms(r.y, 2.48, 2.52) }; }
+    for (const tipo of EFECTOS) {   // un seno que calla a los 2 s; el efecto, al maximo, cambia de ritmo y se apaga a los 1,5
+      const r = await render(9, (i) => (i < 2 * fs ? seno(220)(i) * Math.min(1, (2 * fs - i) / 2000) : 0), [[0.3, (e, t) => e.poner({ tipo, segundos: 0.5, intensidad: 1, ancla: t })], [0.9, (e) => e.poner({ tipo, segundos: 0.4, intensidad: 0.7, ancla: 0.3 })], [1.5, (e) => e.apagar()]]);
+      let pico = 0, finito = true; for (const v of r.y) { if (!Number.isFinite(v)) finito = false; pico = Math.max(pico, Math.abs(v)); }
+      o.sanos[tipo] = { finito, pico, fin: rms(r.y, 8.5, 9), clic: salto(r.y) / (0.5 * 2 * Math.sin((Math.PI * 220) / fs)) };
+    }
+    return o;
+  });
+}
+
+// Rebanada 7, 7e: el WAV de verdad (grabacion.js), muestra por muestra, en un AudioContext en vivo.
+async function medirGrabacion(b) {
+  const m = await esbuild.build({ entryPoints: [join(ROOT, 'music-client', 'src', 'djrev', 'motor', 'grabacion.js')], bundle: true, write: false, format: 'iife', globalName: 'DjGrabacion', logLevel: 'silent' });
+  const p = await b.newPage();   // un AudioWorklet pide un origen seguro: about:blank no lo es
+  await p.route('https://djrev.test/', (r) => r.fulfill({ contentType: 'text/html', body: '<!doctype html>' })); await p.goto('https://djrev.test/');
+  await p.addScriptTag({ content: m.outputFiles[0].text });
+  try {
+    return await p.evaluate(async () => {
+      const { crearGrabadora, nombreGrabacion } = window.DjGrabacion, fs = 44100, o = { avisos: 0 };
+      const c = new AudioContext({ sampleRate: fs }), N = fs * 3, buf = c.createBuffer(2, N, fs), g = c.createGain(), f = c.createBufferSource(), gr = crearGrabadora({ avisar: () => o.avisos++ });
+      for (let i = 0; i < N; i++) { buf.getChannelData(0)[i] = i < 1 ? 0 : ((i % 20000) + 1) / 32767; buf.getChannelData(1)[i] = 1.5; }   // izquierda: un contador; derecha: pasada de 0 dBFS
+      f.buffer = buf; f.connect(g); const mudo = c.createGain(); mudo.gain.value = 0; g.connect(mudo); mudo.connect(c.destination);
+      await c.resume(); o.sin = await gr.detener();
+      const [a, b2] = await Promise.all([gr.iniciar(c, g), gr.iniciar(c, g)]); o.inicia = [a, b2]; f.start();
+      await new Promise((r) => setTimeout(r, 1700)); o.enVivo = gr.datos();
+      const r = await gr.detener(), d = new DataView(await r.blob.arrayBuffer()), n = (d.byteLength - 44) / 4;
+      o.bytes = d.byteLength; o.segundos = r.segundos; o.cab = [d.getUint32(4, true) === d.byteLength - 8, d.getUint32(24, true), d.getUint16(22, true), d.getUint32(40, true) === d.byteLength - 44];
+      let i0 = 0; while (i0 < n && d.getInt16(44 + i0 * 4, true) === 0) i0++;
+      o.saltos = 0; o.der = 0; for (let i = i0 + 1; i < n; i++) { const x = d.getInt16(44 + i * 4, true), y = d.getInt16(40 + i * 4, true); if (x !== (y % 20000) + 1) o.saltos++; if (d.getInt16(46 + i * 4, true) !== 32767) o.der++; }
+      o.contados = n - i0; o.fin = gr.datos().grabando; o.otra = [await gr.iniciar(c, g), !!(await gr.detener())];
+      const ab = new AudioContext(), dec = await ab.decodeAudioData(await r.blob.arrayBuffer()); o.abre = [dec.numberOfChannels, dec.duration]; o.nombre = nombreGrabacion(new Date(2027, 0, 5, 9, 7));
+      await c.close(); o.cerrado = await gr.iniciar(c, g);
+      return o;
+    });
+  } finally { await p.close(); }
+}
+
+let res = null, tempo = null, medidor = null, bucle = null, efectos = null, grabacion = null;
 try {
   const p = await b.newPage();
   tempo = await medirTempo(p);
   medidor = await medirMedidor(p);
   bucle = await medirBucle(p);
+  efectos = await medirEfectos(p);
+  grabacion = await medirGrabacion(b);
   await p.addScriptTag({ content: paquete.outputFiles[0].text });
   res = await p.evaluate(async ({ TASAS, CRUCE }) => {
     const { armarCanal, objetivosCanal, CANAL_INICIAL, Q_CFX } = window.DjCadena;
@@ -305,6 +370,22 @@ if (medidor) {
 if (bucle) {
   ok('bucle_lo_que_suena_es_la_posicion', bucle.difs.length === 17 && bucle.difs.every(([t, d]) => Math.abs(d) <= (t === 4.4 ? 128 : 1.5)), bucle);   // 4,4: cambiando de velocidad, a lo sumo un bloque hasta el relevo
   ok('bucle_no_se_sale_y_la_vuelta_mide_justo', bucle.fuera === 0 && bucle.adelante === 0 && bucle.vueltas === Math.floor((3.9 - 1.7) * 44100 / bucle.largo) && bucle.fin.activo === false && bucle.fin.b !== null, bucle);
+}
+
+if (efectos) {
+  const e = efectos, db = (x) => 20 * Math.log10(x + 1e-9);
+  ok('efecto_apagado_identico', e.apagado === 0, { dif: e.apagado });
+  // Un golpe cada 0,25 s de retardo: 0,8 x 0,35..0,7 cada vez; el primero, entero.
+  ok('efecto_eco_cae_en_su_tiempo_y_baja', e.eco.donde.every((x, i) => Math.abs(x - 0.25 * (i + 1)) < 0.002) && e.eco.altos.every((x, i) => i === 0 || x < e.eco.altos[i - 1] * 0.75) && e.eco.altos[0] > 0.3, e.eco);
+  ok('efecto_corte_abre_y_cierra_con_el_tiempo', e.corte.abierto.every((x) => Math.abs(db(x / 0.3536)) < 0.3) && e.corte.cerrado.every((x) => db(x) < -60) && e.corte.nuevo.abierto > 0.3 && e.corte.nuevo.cerrado < 0.001, e.corte);
+  ok('efecto_filtro_barre_y_vuelve', db(e.filtro.abierto) - db(e.filtro.cerrado) > 25, e.filtro);
+  ok('efecto_ninguno_se_dispara_ni_deja_clic', Object.values(e.sanos).every((x) => x.finito && x.pico < 2.2 && x.fin < 1e-3 && x.clic < 6), e.sanos);
+}
+
+if (grabacion) {
+  const g = grabacion;
+  ok('grabacion_no_pierde_ni_una_muestra', g.contados > 44100 && g.saltos === 0 && g.der === 0, g);
+  ok('grabacion_wav_valido_y_una_a_la_vez', g.cab.join() === 'true,44100,2,true' && g.abre[0] === 2 && Math.abs(g.abre[1] - g.segundos) < 0.001 && g.sin === null && g.inicia.join() === 'true,false' && g.enVivo.grabando && g.enVivo.segundos > 1 && !g.fin && g.otra.join() === 'true,true' && g.cerrado === false && g.nombre === 'Mezcla 2027-01-05 09.07.wav', g);
 }
 
 const fails = Object.entries(R).filter(([, v]) => (typeof v === 'object' ? !v.ok : !v));

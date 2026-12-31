@@ -3754,10 +3754,10 @@ const motorFalso = (log = []) => ({
     {
       const oy = new Set(), puerto = { name: 'DDJ-400', state: 'connected', addEventListener: (t, fn) => { if (t === 'midimessage') oy.add(fn); }, removeEventListener() {}, open: () => Promise.resolve() };
       const acc = { inputs: new Map([['1', puerto]]), addEventListener() {}, removeEventListener() {} }, visto = [], otros = [];
-      const cx = crearConexionMidi({ motor: motorFalso(otros), nav: { requestMIDIAccess: () => Promise.resolve(acc) }, ahora: () => 0, alPad: (l, i, b) => visto.push(`${l}${i}${b ? '-' : ''}`), alTransporte: (...x) => otros.push(x), alToque: (...x) => otros.push(x) });
+      const cx = crearConexionMidi({ motor: motorFalso(otros), nav: { requestMIDIAccess: () => Promise.resolve(acc) }, ahora: () => 0, alPad: (l, i, b, m) => visto.push(`${l}${i}${b ? '-' : ''}${m === 'hotcue' ? '' : m}`), alTransporte: (...x) => otros.push(x), alToque: (...x) => otros.push(x) });
       await cx.conectar();
-      for (const b of [[0x97, 0, 127], [0x97, 0, 0], [0x87, 0, 0], [0x97, 7, 1], [0x99, 3, 127], [0x98, 2, 127], [0x9a, 5, 127], [0x97, 8, 127], [0x96, 0, 127], [0x9b, 0, 127]]) for (const fn of oy) fn({ data: Uint8Array.from(b), timeStamp: 1 });
-      ok('midi_pads_por_lado_y_con_shift_borran', visto.join() === 'A0,A7,B3,A2-,B5-' && otros.length === 0, { visto, otros });
+      for (const b of [[0x97, 96, 127], [0x99, 103, 127], [0x99, 37, 127], [0x97, 33, 0], [0x98, 97, 127], [0x97, 112, 127], [0x97, 0, 127], [0x97, 0, 0], [0x87, 0, 0], [0x97, 7, 1], [0x99, 3, 127], [0x98, 2, 127], [0x9a, 5, 127], [0x97, 8, 127], [0x96, 0, 127], [0x9b, 0, 127]]) for (const fn of oy) fn({ data: Uint8Array.from(b), timeStamp: 1 });
+      ok('midi_pads_por_lado_y_con_shift_borran', visto.join() === 'A0bucles,B7bucles,B5saltos,A0,A7,B3,A2-,B5-' && otros.length === 0, { visto, otros });
     }
   }
   // DJ-TREN-2, bloque 3: el tempo. La cuenta (tempo.js), la posicion a cualquier velocidad y los audifonos en fase con ella.
@@ -3844,6 +3844,32 @@ const motorFalso = (log = []) => ({
     ok('motor_acomodar_en_el_mismo_instante', !r.lanzo && r.solo.join() === 'false,true,false,false' && r.si && r.nuevas === 1 && r.tasa.rango === 16 && r.nace === r.tasa.tasa && casi(r.desde, r.visto[1] - 20, 2e-5) && casi(r.A, r.visto[1] - 20 + 0.5 * r.tasa.tasa, 5e-5)
       && casi(r.B, r.visto[1] + 0.55, 2e-3) && r.suenan.every(Boolean) && casi(r.empujado, 20, 5e-5) && r.final === false, r);
   }
+  // -- Rebanada 7, 7a: el bucle ya medido y el salto, en una muestra exacta.
+  {
+    const E = await desde('music-client/src/djrev/motor/efectos.js'), rejilla = { bpm: 120, uno: 0.25, firme: true };
+    const a = E.ritmoEfecto({ rejilla, n: 2, tasa: 1, pos: 10.5, ahora: 100 }), b = E.ritmoEfecto({ rejilla, n: 0.5, tasa: 1.05, pos: 10.25, ahora: 7 }), s = E.ritmoEfecto({ rejilla: null, n: 1 });
+    ok('efectos_el_ritmo', casi(a.segundos, 1, 1e-9) && casi(a.ancla, 99.75, 1e-9) && casi(b.segundos, 0.25 / 1.05, 1e-9) && casi(b.ancla, 7, 1e-9) && s.segundos === 0.5
+      && !E.seCorrio('corte', a, { segundos: 1, ancla: 102.76 }) && E.seCorrio('corte', a, { segundos: 1, ancla: 102.8 }) && !E.seCorrio('eco', a, { segundos: 1, ancla: 102.8 }) && E.seCorrio('eco', a, { segundos: 1.01, ancla: 99.75 })
+      && E.EFECTOS.every((t) => { const m = E.mezclaEfecto(t, 1); return m.mojado > 0 && m.seco + m.mojado <= 2 && E.mezclaEfecto(t, 0).seco === 1 && E.mezclaEfecto(t, NaN).mojado === 0; }), { a, b, s });
+  }
+  {
+    const r = await conMotor(async (m, dk, c) => {
+      const o = {}, hasta = () => { c.currentTime = c.fuentes.at(-1).inicio.cuando; }, b = { duration: 100, length: 4410000, numberOfChannels: 2, sampleRate: 44100 };
+      dk.cargarBuffer(b); o.pausa = [dk.saltar(5), dk.posicion(), dk.saltar(-9), dk.posicion(), dk.saltar(100), dk.saltar(NaN), dk.posicion()];
+      dk.seek(10); dk.play(); const n0 = c.fuentes.length; o.salto = dk.saltar(2); hasta(); o.sigue = [c.fuentes.length - n0, dk.posicion(), dk.estado().sonando];
+      o.bucle = dk.fijarBucle(12, 14); hasta(); o.gira = [c.fuentes.at(-1).loop, dk.posicion()]; c.currentTime += 2; o.vuelta = dk.posicion();
+      dk.saltar(4); hasta(); o.muda = [dk.bucle().a, dk.bucle().b, dk.posicion(), c.fuentes.at(-1).loopStart]; c.currentTime += 2; o.sigueAdentro = dk.posicion();
+      const antes = JSON.stringify(dk.bucle()); o.noCabe = [dk.saltar(-40), dk.saltar(90), dk.fijarBucle(99, 101), dk.fijarBucle(5, 5.01), dk.fijarBucle(-1, 3), dk.fijarBucle(NaN, 3), JSON.stringify(dk.bucle()) === antes];
+      dk.fijarBucle(16, 16.5); hasta(); o.corto = dk.posicion();
+      // Dos saltos seguidos y pausa: no queda ninguna fuente sonando. Antes de la entrada, en pausa o suspendido, el bucle sigue puesto.
+      dk.saltar(1); dk.saltar(1); dk.pausa(); o.paradas = c.fuentes.every((f) => f.parada === 'ya');
+      dk.seek(10.2); dk.fijarBucle(10.25, 12.25); const p0 = dk.saltar(2); o.antes = [p0, dk.bucle().activo, dk.bucle().a, Math.round(dk.posicion() * 1000)];
+      dk.play(); c.state = 'suspended'; const p1 = dk.fijarBucle(12.5, 13.5); o.suspendido = [p1, dk.bucle().activo, dk.bucle().a]; c.state = 'running';
+      return o;
+    });
+    ok('motor_bucles_y_saltos_en_tiempos', !r.lanzo && r.pausa.join() === 'true,5,true,0,false,false,0' && r.salto && r.sigue[0] === 1 && casi(r.sigue[1], 12.03, 1e-4) && r.sigue[2] && r.bucle && r.gira[0] === true && casi(r.gira[1], 12.06, 1e-4) && casi(r.vuelta, 12.06, 1e-4)
+      && r.muda[0] === 16 && r.muda[1] === 18 && r.muda[3] === 16 && casi(r.muda[2], 16.09, 1e-4) && casi(r.sigueAdentro, 16.09, 1e-4) && r.paradas && r.antes.join() === 'true,true,12.25,12200' && r.suspendido.join() === 'true,true,12.5' && r.noCabe.join() === 'false,false,false,false,false,false,true' && r.corto >= 16 && r.corto < 16.5, r);
+  }
   {
     const log = [], tempo = { A: 0.5, B: 0.5 }, oy = new Set(), ddj = { name: 'DDJ-400', state: 'connected', addEventListener: (t, f) => oy.add(f), removeEventListener: (t, f) => oy.delete(f), open: () => Promise.resolve() };
     const mf = { contexto: () => null, fijarTempo: (l, v) => { tempo[l] = v; log.push(l + Math.round(v * 127)); return true; }, tempo: (l) => ({ pos: tempo[l] }) };
@@ -3858,7 +3884,7 @@ const motorFalso = (log = []) => ({
   // ── DJ-TREN-3: los botones y BROWSE de la DDJ.
   {
     const { MAPA_BOTONES, pasosBrowse, CLAVE_BROWSE, SENTIDO_BROWSE } = await desde('music-client/src/djrev/motor/midi.js');
-    ok('midi_botones_datos', JSON.stringify(Object.fromEntries(Object.entries(MAPA_BOTONES).map(([k, b]) => [k, `${b.accion} ${b.lado}`]))) === JSON.stringify({ '1:n16': 'bucle-in A', '1:n17': 'bucle-out A', '1:n77': 'bucle-reloop A', '2:n16': 'bucle-in B', '2:n17': 'bucle-out B', '2:n77': 'bucle-reloop B', '7:n70': 'cargar A', '7:n71': 'cargar B', '1:n84': 'audifonos A', '2:n84': 'audifonos B', '1:n88': 'sync A', '2:n88': 'sync B' })
+    ok('midi_botones_datos', JSON.stringify(Object.fromEntries(Object.entries(MAPA_BOTONES).map(([k, b]) => [k, `${b.accion} ${b.lado}`]))) === JSON.stringify({ '1:n16': 'bucle-in A', '1:n17': 'bucle-out A', '1:n77': 'bucle-reloop A', '2:n16': 'bucle-in B', '2:n17': 'bucle-out B', '2:n77': 'bucle-reloop B', '7:n70': 'cargar A', '7:n71': 'cargar B', '1:n84': 'audifonos A', '2:n84': 'audifonos B', '1:n27': 'modo-hotcue A', '1:n109': 'modo-bucles A', '1:n32': 'modo-saltos A', '2:n27': 'modo-hotcue B', '2:n109': 'modo-bucles B', '2:n32': 'modo-saltos B', '5:n71': 'fx-encender null', '5:n74': 'fx-menos null', '5:n75': 'fx-mas null', '5:n99': 'fx-siguiente null', '5:n16': 'fx-A null', '5:n17': 'fx-B null', '5:n20': 'fx-master null', '1:n88': 'sync A', '2:n88': 'sync B' })
       && Object.values(MAPA_BOTONES).every((b) => b.medido === false));
     ok('midi_browse_complemento_a_dos', CLAVE_BROWSE === '7:64' && SENTIDO_BROWSE === 1 && [1, 5, 30, 63, 127, 98, 65, 64].map(pasosBrowse).join() === '1,5,30,63,-1,-30,-63,-64' && Object.is(pasosBrowse(0), 0));
     const oy = new Set(), ddj = { name: 'DDJ-400', state: 'connected', addEventListener: (t, f) => oy.add(f), removeEventListener: (t, f) => oy.delete(f), open: () => Promise.resolve() };
@@ -4112,6 +4138,17 @@ const motorFalso = (log = []) => ({
     const bucle = { a: 10, b: 11.25, activo: true }, r120 = rj(120, 0), adentro = Array.from({ length: 200 }, (_, i) => { const posOtra = 20 + i * 0.0137, s = S.posSync({ mia: r120, otra: r120, k: 1, pos: 10 + (i % 25) * 0.05, posOtra, bucle }), f = (s - posOtra) * 2; return s >= 10 && s < 11.25 && Math.abs(f - Math.round(f)) < 1e-9; });
     const corto = S.posSync({ mia: r120, otra: r120, k: 1, pos: 10.05, posOtra: 20.3, bucle: { a: 10, b: 10.125, activo: true } }), libre = S.posSync({ mia: r120, otra: r120, k: 1, pos: 11.2, posOtra: 20.4, bucle: { ...bucle, activo: false } });
     ok('sincro_los_golpes_juntos_a_lo_sumo_medio', peor.fase < 1e-9 && peor.salto <= 0.5 + 1e-9 && bajoCero === 0 && adentro.every(Boolean) && Number.isFinite(corto) && Math.abs(libre - 11.4) < 1e-9, { peor, bajoCero, corto, libre });
+  }
+}
+// -- Rebanada 7, 7a: bucles y saltos en tiempos (tiempos.js) y en el deck.
+{
+  const T = await desde('music-client/src/djrev/tiempos.js'), rejilla = { bpm: 120, uno: 0.25, firme: true };
+  {
+    const de = (pos, n, extra) => T.bucleDe({ rejilla, pos, n, duracion: 100, ...extra }), r = [de(10.2, 4), de(10.3, 4), de(10.3, 0.25), de(0, 1, { rejilla: { ...rejilla, uno: 0.3 } }), de(11, 8, { bucle: { a: 10.25, b: 12.25, activo: true } }), de(20.1, 1, { bucle: { a: 10.25, b: 12.25, activo: false } })];
+    const e = [de(99, 4), de(1, 4, { rejilla: null }), de(1, 4, { rejilla: { ...rejilla, firme: false } }), T.saltoDe({ rejilla: null, n: 1 }), T.saltoDe({ rejilla: { ...rejilla, firme: false }, n: 1 })].map((x) => x.error).join();
+    ok('tiempos_donde_va_el_bucle', r.map((x) => [x.a, x.b].map((v) => Math.round(v * 1e6) / 1e6).join('-')).join() === '10.25-12.25,10.25-12.25,10.25-10.375,0.3-0.8,10.25-14.25,20.25-20.75' && e === 'final,calculando,sinRejilla,calculando,sinRejilla'
+      && T.saltoDe({ rejilla, n: -4 }).ds === -2 && T.BUCLES_T.map((n) => T.cualGira({ rejilla, bucle: { a: 10, b: 10 + n / 2, activo: true } })).join() === '0,1,2,3,4,5,6,7' && T.cualGira({ rejilla, bucle: { a: 10, b: 11.6, activo: true } }) === -1 && T.cualGira({ rejilla, bucle: { a: 10, b: 12, activo: false } }) === -1
+      && T.BUCLES_T.map(T.textoTiempos).join() === '1/4,1/2,1,2,4,8,16,32' && ['calculando', 'sinRejilla', 'final'].every((x) => T.textoErrorTiempos(x, 'A').length > 10), { r, e });
   }
 }
 // -- Rebanada 6, 6b: la rejilla y sus correcciones (rejilla.js) y las vistas de la onda (onda.js).

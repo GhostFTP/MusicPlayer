@@ -15,6 +15,10 @@ import { RPM_PLATO, anguloPlato, offsetAnillo, debeEscribirAnillo } from './plat
 import { crearJog, difGrados } from './jog.js';
 import { crearPads, tocarPad } from './hotcues.js';
 import PadsDj from './PadsDj.jsx';
+import EfectosDj from './EfectosDj.jsx';
+import GrabarDj from './GrabarDj.jsx';
+import { EFECTOS, TIEMPOS_EFECTO, ritmoEfecto, seCorrio } from './motor/efectos.js';
+import { BUCLES_T, SALTOS_T, bucleDe, cualGira, saltoDe, textoErrorTiempos } from './tiempos.js';
 import BucleDj from './BucleDj.jsx';
 import TempoDj, { pintarTempo } from './TempoDj.jsx';
 import { siguienteRango, TEMPO_INICIAL } from './motor/tempo.js';
@@ -149,10 +153,27 @@ function ConsolaDj({ diag, proveedor }) {
   // pausa avisa en cada movimiento y no debe costar un render; la posicion, la marca y el anillo los escribe el rAF.
   const jogsRef = useRef({ A: null, B: null });
   const girarPlato = useCallback((lado, grados, t) => enSilencio(() => !!jogsRef.current[lado]?.girar(grados, t)), [enSilencio]);
-  const tocarPadDe = useCallback((lado, i, borrar) => {
+  // Rebanada 7, 7a: el modo de los pads de cada deck. No se guarda: al abrir, hot cue. Un pad de la DDJ trae el suyo y la pantalla lo sigue.
+  const [modosPads, setModosPads] = useState({ A: 'hotcue', B: 'hotcue' });
+  const ponerModo = useCallback((lado, modo) => setModosPads((m) => (m[lado] === modo ? m : { ...m, [lado]: modo })), []);
+  const rejillaDe = (lado) => { const o = ondasRef.current[lado]; return rejillasRef.current.de(o.clave) ?? o.auto; };   // solo lee refs
+  const tocarPadDe = useCallback((lado, i, borrar, modo = 'hotcue') => {
     const d = motorRef.current?.decks[lado], c = transportesRef.current[lado];
+    ponerModo(lado, modo);
+    if (modo !== 'hotcue') {
+      const e = d?.estado();
+      if (!e?.cargado) return;
+      const rejilla = rejillaDe(lado), bucle = d.bucle(), decir = (error) => setAvisoDdj(error ? { texto: textoErrorTiempos(error, lado) } : null);
+      if (modo === 'bucles' && cualGira({ rejilla, bucle }) === i) { d.alternarBucle(); return; }
+      const plan = modo === 'bucles' ? bucleDe({ rejilla, pos: d.posicion(), n: BUCLES_T[i], duracion: e.duracion, bucle }) : saltoDe({ rejilla, n: SALTOS_T[i] });
+      if (plan.error) { decir(plan.error); return; }
+      cortarCue(c);   // un CUE apretado, al soltarse, desharia esto
+      const hecho = modo === 'bucles' ? d.fijarBucle(plan.a, plan.b) : d.saltar(plan.ds);
+      decir(hecho ? null : modo === 'bucles' ? 'final' : 'salto');
+      return;
+    }
     if (tocarPad({ pads: padsRef.current, deck: d, clave: d?.estado().meta?.pista?.clave, i, borrar, cortar: () => cortarCue(c) })) setVersion((v) => v + 1);
-  }, []);
+  }, [ponerModo]);
   // DJ-TREN-3, bloque 2: IN, OUT y RELOOP, del raton, el teclado y la DDJ. Si algo cambia, el deck avisa y la consola se repinta.
   const tocarBucle = useCallback((lado, accion) => {
     const d = motorRef.current?.decks[lado];
@@ -191,7 +212,8 @@ function ConsolaDj({ diag, proveedor }) {
       alJog: (lado, grados, t) => { enSilencio(() => jogs[lado].girar(grados, t)); },
       alToque: (lado, si) => marcarPlato(vistasRef.current[lado]?.plato, 'tocado', si),
       alPad: tocarPadDe,
-      alBoton: (accion, lado) => { if (accion.startsWith('bucle-')) tocarBucle(lado, accion.slice(6)); else accionDdjRef.current?.(accion, lado); },
+      alBoton: (accion, lado) => { if (accion.startsWith('bucle-')) tocarBucle(lado, accion.slice(6)); else if (accion.startsWith('modo-')) ponerModo(lado, accion.slice(5)); else accionDdjRef.current?.(accion, lado); },
+      alIntensidad: (v) => { accionDdjRef.current?.('fx-cuanto', v); },
       alBrowse: (pasos) => { mandoRef.current?.mover(pasos); },
     });
     midiRef.current = conexion;
@@ -234,7 +256,7 @@ function ConsolaDj({ diag, proveedor }) {
       if (motorRef.current === m) motorRef.current = null;
       if (midiRef.current === conexion) midiRef.current = null;
     };
-  }, [diag, tocarPadDe, tocarBucle]);
+  }, [diag, tocarPadDe, tocarBucle, ponerModo]);
   useLayoutEffect(() => { pendienteRef.current = false; });
   const conectarMidi = useCallback(() => { midiRef.current?.conectar(); }, []);
 
@@ -364,6 +386,31 @@ function ConsolaDj({ diag, proveedor }) {
     if (dos && !m.acomodar(lado, (pos, posOtra) => posSync({ mia: mia.rejilla, otra: otra.rejilla, k: plan.k, pos, posOtra, bucle }))) setAvisoDdj({ texto: textoSync({ error: 'sinGolpes', cual: 'mia' }, lado) });
     refrescar();
   }, [refrescar]);
+  // Rebanada 7, 7c: el efecto al ritmo. Lo elegido va en el estado y en el ref (que lee el cuadro); la intensidad, solo en el ref. El ritmo sale
+  // del deck al que se aplica (en el master, el que mas se oye); revisarEfecto lo corrige si cambio el tempo, el BPM o el lugar de la pista.
+  const [efecto, setEfecto] = useState({ tipo: 'eco', tiempos: 1, destino: 'A', encendido: false, intensidad: 0.5 });
+  const efectoRef = useRef({ ...efecto, puesto: null, visto: 0 });
+  const rangoFxRef = useRef(null);
+  const aplicarEfecto = useCallback((siempre) => {
+    const m = motorRef.current, f = efectoRef.current;
+    if (!m || !f.encendido) return;
+    const x = m.mezcla(), oye = (l) => (m.decks[l].estado().sonando ? (l === 'A' ? 1 - x.crossfader : x.crossfader) * x.volumen[l] : -1);
+    const lado = f.destino !== 'master' ? f.destino : oye('B') > oye('A') ? 'B' : 'A', o = ondasRef.current[lado];
+    const r = ritmoEfecto({ rejilla: rejillasRef.current.de(o.clave) ?? o.auto, n: f.tiempos, tasa: m.tempo(lado).tasa, pos: m.decks[lado].posicion(), ahora: m.contexto()?.currentTime ?? 0 });
+    const b = m.decks[lado].bucle(), vueltas = b?.activo && b.b !== null ? (b.b - b.a) / (r.segundos * m.tempo(lado).tasa) : 1, libre = !m.decks[lado].estado().sonando || vueltas < 0.98 || Math.abs(vueltas - Math.round(vueltas)) > 0.02;
+    if (!siempre && f.puesto && !seCorrio(f.tipo, f.puesto, r, libre)) return;
+    if (siempre !== 'intensidad' || !f.puesto) f.puesto = r;
+    m.fijarEfecto({ tipo: f.tipo, destino: f.destino, intensidad: f.intensidad, ...f.puesto });
+  }, []);
+  const cambiarEfecto = useCallback((cambio) => {
+    const f = efectoRef.current, m = motorRef.current;
+    if (cambio.encendido && !m?.contexto()) { setAvisoDdj({ texto: 'Carga una canción antes de encender un efecto.' }); return; }
+    Object.assign(f, cambio);
+    const { tipo, tiempos, destino, encendido, intensidad } = f;
+    setEfecto({ tipo, tiempos, destino, encendido, intensidad });
+    if (encendido) aplicarEfecto(true); else { f.puesto = null; m?.fijarEfecto(null); }
+  }, [aplicarEfecto]);
+  const fijarIntensidad = useCallback((v) => { efectoRef.current.intensidad = v; aplicarEfecto('intensidad'); }, [aplicarEfecto]);
   const cancelarAviso = useCallback((lado) => ponerUi(lado, { aviso: null, confirmar: null }), [ponerUi]);
   // 3a-2: PLAY pasa por el transporte (R6/R7): con CUE apretado deja sonando al soltar (D6); si no, play o pausa como antes.
   const tocarPlay = useCallback((lado) => { transportesRef.current[lado]?.t.play(); }, []);
@@ -393,6 +440,7 @@ function ConsolaDj({ diag, proveedor }) {
     mq?.addEventListener?.('change', alMovimiento);
     const paso = (t) => {
       const m = motorRef.current;
+      if (efectoRef.current.encendido && t - efectoRef.current.visto > 200) { efectoRef.current.visto = t; aplicarEfecto(false); }
       pintarMedidores(medidoresRef.current, m, t, decksRef.current?.dataset.cols === 'tres');
       for (const lado of LADOS) {
         const v = vistasRef.current[lado];
@@ -433,7 +481,7 @@ function ConsolaDj({ diag, proveedor }) {
     };
     id = requestAnimationFrame(paso);
     return () => { cancelAnimationFrame(id); mq?.removeEventListener?.('change', alMovimiento); };
-  }, []);
+  }, [aplicarEfecto]);
 
   // DJ-TREN-1, bloque 2: deck A | mezclador | deck B. data-cols = 'tres' si el ancho PROPIO de la consola alcanza
   // (TRES_COLS_PX), 'dos' si los decks van arriba y el mezclador debajo, 'una' si ademas las dos tiras de perillas no caben
@@ -461,7 +509,14 @@ function ConsolaDj({ diag, proveedor }) {
   accionDdjRef.current = (accion, lado) => {
     const m = motorRef.current, avisar = (texto) => setAvisoDdj({ texto });
     if (!m) return;
-    if (accion === 'sync') sincronizar(lado);
+    if (accion.startsWith('fx-')) {
+      const que = accion.slice(3), f = efectoRef.current, paso = (n) => TIEMPOS_EFECTO[TIEMPOS_EFECTO.indexOf(f.tiempos) + n];
+      if (que === 'cuanto') { fijarIntensidad(lado); if (rangoFxRef.current) rangoFxRef.current.value = String(lado); }   // aca `lado` es el valor
+      else if (que === 'encender') cambiarEfecto({ encendido: !f.encendido });
+      else if (que === 'siguiente') cambiarEfecto({ tipo: EFECTOS[(EFECTOS.indexOf(f.tipo) + 1) % EFECTOS.length] });
+      else if (que === 'menos' || que === 'mas') { const n = paso(que === 'mas' ? 1 : -1); if (n) cambiarEfecto({ tiempos: n }); }
+      else cambiarEfecto({ destino: que });
+    } else if (accion === 'sync') sincronizar(lado);
     else if (accion === 'cargar') {
       const pista = mandoRef.current?.elegida();
       if (m.decks[lado].estado().sonando) avisar(TEXTOS_DDJ.sonando(lado));
@@ -488,7 +543,7 @@ function ConsolaDj({ diag, proveedor }) {
       cueActivo={!!cue?.activo[lado]} Insignia={Insignia} color={colores[lado]} diag={diag}
       colores={colores} onElegirColor={elegirColorDeck} menuAbierto={menuColor === lado} onMenuColor={setMenuColor}
       transporte={transportesRef.current[lado]} onPlay={tocarPlay} onGirar={girarPlato} refrescar={refrescar}
-      puntos={padsRef.current.de(motor?.decks[lado].estado().meta?.pista?.clave)} onPad={tocarPadDe} onBucle={tocarBucle}
+      puntos={padsRef.current.de(motor?.decks[lado].estado().meta?.pista?.clave)} onPad={tocarPadDe} modo={modosPads[lado]} onModo={ponerModo} rejilla={rejillaDe(lado)} onBucle={tocarBucle}
       tempo={motor?.tempo(lado) ?? null} onTempo={moverTempo} onRango={cambiarRango} onSync={sincronizar} hayDos={LADOS.every((l) => motor?.decks[l].estado().cargado)} />
   );
   const ritmo = (lado) => {
@@ -520,6 +575,10 @@ function ConsolaDj({ diag, proveedor }) {
             <NotaCanal lado="B" textos={textosB} otro={textosA} color={colores.B} />
           </div>
         )}
+      </div>
+      <div className="dj-extras">
+        <EfectosDj efecto={efecto} onCambiar={cambiarEfecto} onIntensidad={fijarIntensidad} rango={rangoFxRef} />
+        <GrabarDj motor={motor} onError={(texto) => setAvisoDdj({ texto })} />
       </div>
       <CueDj motor={motor} refrescar={refrescar} alFaltar={setCueFalta} almacen={almacen} />
       <BibliotecaDj onCargar={cargar} biblioteca={proveedor.biblioteca} Insignia={Insignia} mando={mandoRef} />
@@ -718,7 +777,7 @@ function SelectorColor({ lado, colores, refLetra, punteroEnLetra, onElegir, onCe
   );
 }
 
-function Deck({ lado, deck, estado, ui, vistas, onCargar, onCancelar, cueActivo, Insignia, transporte, onPlay, onGirar, refrescar, color, diag, puntos, onPad, onBucle, tempo, onTempo, onRango, onSync, hayDos,
+function Deck({ lado, deck, estado, ui, vistas, onCargar, onCancelar, cueActivo, Insignia, transporte, onPlay, onGirar, refrescar, color, diag, puntos, onPad, modo, onModo, rejilla, onBucle, tempo, onTempo, onRango, onSync, hayDos,
   colores, onElegirColor, menuAbierto, onMenuColor }) {
   const cargado = !!estado?.cargado;
   // 3a-3c-3: la letra abre y cierra el menu de colores de este deck. punteroEnLetra: un pointerdown en la letra con el
@@ -837,7 +896,7 @@ function Deck({ lado, deck, estado, ui, vistas, onCargar, onCancelar, cueActivo,
         {/* DJ-TREN-3: el bucle en la misma fila; el estado del deck paso al centro del plato para hacerle lugar. */}
         <BucleDj lado={lado} bucle={deck?.bucle() ?? null} cargado={cargado} color={color} onBucle={onBucle} />
       </div>
-      <PadsDj lado={lado} puntos={puntos} color={color} cargado={cargado} onPad={onPad} />
+      <PadsDj lado={lado} puntos={puntos} color={color} cargado={cargado} onPad={onPad} modo={modo} onModo={onModo} bucle={deck?.bucle() ?? null} rejilla={rejilla} />
 
       {/* La linea tecnica es para diagnosticar: solo con ?diag=1. Los mismos datos van siempre en los data-* del deck. */}
       {diag && registro && (

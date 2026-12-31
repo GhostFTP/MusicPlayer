@@ -92,6 +92,8 @@ import { armarCanal, objetivosCanal, Q_CFX, BANDAS, CANAL_INICIAL } from './cade
 import { tasaTempo, RANGOS_TEMPO, TEMPO_INICIAL } from './tempo.js';
 import { bloquesRestantes, enEmpuje, finEmpuje, programarEmpuje, GUARDA_EMPUJE } from './empuje.js';
 import { armarMedidor } from './medidor.js';
+import { armarPuntoEfecto } from './efectos.js';
+import { crearGrabadora } from './grabacion.js';
 import { BUCLE_MIN_S, adentro, darVuelta, enMuestra, envolver, envolverMuestra, gira } from './bucle.js';
 import { VOLUMEN_CUE_INICIAL, volumenCue, recortarDesfase, offsetRelojes, planCue, textoAviso, validarCanales } from './cue.js';
 
@@ -144,7 +146,7 @@ function crearDeck(avisar, alFuente = () => {}) {
   let tasa = 1;      // la velocidad del deck: 1 + el tempo (DJ-TREN-2). Es del deck, no de la pista: cargar otra la conserva
   let emp = null;    // el empujón o el cambio de tempo en curso ({ t0, dur, p0, r0, v, base } de empuje.js) o null
   let inicio = 0;    // el instante en que arranca la fuente (0 = ya)
-  let vieja = null;  // la fuente relevada, hasta que se para
+  const viejas = new Set();   // las fuentes relevadas, hasta que se paran (dos saltos muy seguidos dejan dos)
   let relevo = 0;    // el temporizador del relevo
   let bucle = null;  // { a, b, activo } de bucle.js o null. Es de la pista: cargar otra o descargar lo borra
 
@@ -158,7 +160,8 @@ function crearDeck(avisar, alFuente = () => {}) {
 
   function soltarFuente() {
     clearTimeout(relevo);
-    if (vieja) { const v = vieja; vieja = null; v.onended = null; try { v.stop(); } catch { /* ya parada */ } v.disconnect(); }
+    for (const v of viejas) { v.onended = null; try { v.stop(); } catch { /* ya parada */ } v.disconnect(); }
+    viejas.clear();
     if (!fuente) return;
     const f = fuente;
     fuente = null;
@@ -202,22 +205,22 @@ function crearDeck(avisar, alFuente = () => {}) {
 
   // Ver RELEVO en la cabecera. Cerca del final no vale la pena: la fuente termina sola. `nuevo` = el bucle que rige desde ahí: si es
   // el mismo, la cuenta lineal sigue; si cambia, sigue desde donde está sonando. true si se hizo.
-  // `mover` (SYNC): (posición, instante) → la posición desde la que sigue.
+  // `mover` (SYNC y los saltos): (posición, instante) → la posición desde la que sigue; con un bucle nuevo, ya medida en él.
   function relevar(nuevo = bucle, mover = null) {
     clearTimeout(relevo);
     if (!fuente || !sonando || !ctx || ctx.state !== 'running') return false;
     const fs = ctx.sampleRate;
     const t = Math.ceil((ctx.currentTime + GUARDA_RELEVO) * fs) / fs;
-    const lineal = enMuestra(mover ? mover(envolver(posicionEn(t), bucle), t) : posicionEn(t), fs), base = nuevo === bucle ? lineal : envolverMuestra(lineal, bucle, fs);
+    const lineal = enMuestra(mover ? mover(envolver(posicionEn(t), bucle), t) : posicionEn(t), fs), base = nuevo === bucle || mover ? lineal : envolverMuestra(lineal, bucle, fs);
     const desde = envolverMuestra(base, nuevo, fs);
     if (desde >= buffer.duration - 0.05 && !gira(nuevo)) return false;
     const v = fuente, f = nuevaFuente(nuevo);
     try {
       f.start(t, desde);
-      v.onended = () => { if (vieja === v) vieja = null; v.disconnect(); };
+      v.onended = () => { viejas.delete(v); v.disconnect(); };
       v.stop(t);
     } catch { return false; }   // contexto cerrándose
-    vieja = v;
+    viejas.add(v);
     fuente = f;
     inicio = t;
     bucle = nuevo;
@@ -227,14 +230,17 @@ function crearDeck(avisar, alFuente = () => {}) {
     return true;
   }
 
+  // Lo mismo sin relevo: a `p` con ese bucle, ya. No es seek: una posición antes de la entrada no lo apaga (se entra desde ahí).
+  function ponerEn(p, nuevo) {
+    const s = envolverMuestra(recortar(p, 0, buffer.duration), nuevo, buffer.sampleRate);
+    bucle = nuevo;
+    if (sonando) { soltarFuente(); arrancar(s); } else parado = s;
+    avisar();
+    return true;
+  }
   // Cambia el bucle. Sonando, con un relevo; si no se puede (contexto suspendido, o al filo del final), con otra fuente ya mismo.
   function ponerBucle(nuevo) {
-    if (sonando && !relevar(nuevo)) {
-      const p = deck.posicion();
-      bucle = nuevo;
-      deck.seek(envolver(p, nuevo));
-      return true;
-    }
+    if (sonando && !relevar(nuevo)) return ponerEn(deck.posicion(), nuevo);
     bucle = nuevo;
     if (!sonando && gira(nuevo)) parado = envolverMuestra(parado, nuevo, buffer.sampleRate);
     avisar();
@@ -333,6 +339,22 @@ function crearDeck(avisar, alFuente = () => {}) {
       if (b - bucle.a < BUCLE_MIN_S) return false;
       return ponerBucle({ a: bucle.a, b, activo: true });
     },
+    // Un bucle ya medido (7a, tiempos.js), a girar. Sigue sonando desde donde está; pasada la salida, da la vuelta.
+    fijarBucle(a, b) {
+      if (!buffer || !finito(a) || !finito(b)) return false;
+      const fs = buffer.sampleRate, x = enMuestra(a, fs), y = enMuestra(b, fs);
+      return x >= 0 && y <= buffer.duration && y - x >= BUCLE_MIN_S && ponerBucle({ a: x, b: y, activo: true });
+    },
+    // Salta `ds` segundos sin parar, en una muestra exacta (en pausa, sólo mueve). Girando, el bucle se muda con el salto. Antes del
+    // comienzo = al comienzo. false = no cabe (ni él ni su bucle) y no cambió nada.
+    saltar(ds) {
+      if (!buffer || !finito(ds)) return false;
+      const fs = buffer.sampleRate, d = enMuestra(ds, fs), va = gira(bucle), a = va ? enMuestra(bucle.a + d, fs) : 0;
+      const nuevo = va ? { a: Math.max(0, a), b: enMuestra(Math.max(0, a) + bucle.b - bucle.a, fs), activo: true } : bucle;   // el redondeo puede pasarse del 0 por una muestra
+      if (va ? a < -1.5 / fs || nuevo.b > buffer.duration : deck.posicion() + d >= buffer.duration - 0.1) return false;
+      if (sonando && relevar(nuevo, (pos) => Math.max(0, pos + d))) { avisar(); return true; }
+      return ponerEn(deck.posicion() + d, nuevo);
+    },
     // RELOOP: girando, sale y la pista sigue de largo; si no, salta a la entrada y repite. No cambia si suena o no.
     alternarBucle() {
       if (!buffer || !bucle || bucle.b === null) return false;
@@ -383,9 +405,11 @@ export function crearMotor({ sampleRate = TASA_DJ, latencyHint = 'interactive', 
   let ctx = null;
   let nodos = null;   // { A: { canal, vol, xf }, B: { canal, vol, xf }, bus, master } mientras hay contexto
   let cerrado = false;
+  const puntos = {};   // los puntos de efecto ya intercalados, por destino
   const oyentes = new Set();
   const alCierre = new Set();   // lo que hay que soltar al cerrar (alCerrar)
   const avisar = () => { for (const fn of oyentes) fn(); };
+  const grabadora = crearGrabadora({ avisar });
   // Estado del cue (ver la cabecera). `gen` crece con cada apertura/setSinkId y con cada cierre o fallo:
   // un resultado de setSinkId que llega con otra generación es viejo y se descarta (gana el último).
   const cue = {
@@ -485,7 +509,8 @@ export function crearMotor({ sampleRate = TASA_DJ, latencyHint = 'interactive', 
   // para, sin el hueco de GUARDA_CUE.
   function relevarCue(lado) {
     const vieja = cue.fuentes[lado];
-    if (!vieja || !cue.activo[lado]) return;
+    if (!cue.activo[lado]) return;
+    if (!vieja) { sincronizarCue(lado); return; }   // se le había terminado la pista (va adelantado) y el salto fue para atrás
     cue.fuentes[lado] = null;
     vieja.onended = () => { try { vieja.disconnect(); } catch { /* ya desconectada */ } };
     sincronizarCue(lado);
@@ -720,7 +745,7 @@ export function crearMotor({ sampleRate = TASA_DJ, latencyHint = 'interactive', 
       const suena = decks.A.estado().sonando || decks.B.estado().sonando;
       if (!suena && nodos.mudo) return null;
       const n = { A: nodos.medir.A(), B: nodos.medir.B(), master: nodos.medir.master() };
-      nodos.mudo = [n.A, n.B, n.master].every((p) => p[0] < 1e-4 && p[1] < 1e-4);
+      nodos.mudo = !Object.keys(puntos).length && [n.A, n.B, n.master].every((p) => p[0] < 1e-4 && p[1] < 1e-4);
       return n;
     },
     suscribir(fn) { oyentes.add(fn); return () => { oyentes.delete(fn); }; },
@@ -948,6 +973,28 @@ export function crearMotor({ sampleRate = TASA_DJ, latencyHint = 'interactive', 
       }
     },
 
+    // ── Efectos al ritmo (rebanada 7, 7c; efectos.js): uno a la vez, sobre 'A', 'B' (despues del crossfader) o 'master'. `o` = { tipo,
+    // segundos, intensidad, ancla, destino } o null (apagado). El punto de cada destino se intercala la primera vez que se usa. false = sin
+    // contexto o algo no vale. Los audifonos no lo llevan.
+    fijarEfecto(o) {
+      if (!nodos || !ctx || ctx.state === 'closed') return false;
+      if (o && !['A', 'B', 'master'].includes(o.destino)) return false;
+      for (const [d, p] of Object.entries(puntos)) if (d !== o?.destino) p.apagar();
+      if (!o) return true;
+      if (!puntos[o.destino]) {
+        const [de, a] = o.destino === 'master' ? [nodos.bus, nodos.master] : [nodos[o.destino].xf, nodos.bus], p = armarPuntoEfecto(ctx);
+        de.disconnect(a); de.connect(p.entrada); p.salida.connect(a);
+        puntos[o.destino] = p;
+      }
+      return puntos[o.destino].poner(o);
+    },
+    efecto() { for (const [destino, p] of Object.entries(puntos)) if (p.puesto()) return { ...p.puesto(), destino }; return null; },
+    // ── Grabar la mezcla (7e; grabacion.js): lo que sale del master, efectos incluidos.
+    async grabar() { return !!nodos && grabadora.iniciar(ctx, nodos.master); },
+    dejarDeGrabar() { return grabadora.detener(); },
+    rescatarGrabacion() { return grabadora.rescatar(); },
+    grabacion() { return grabadora.datos(); },
+
     // Para todo, suelta los buffers y cierra LOS DOS contextos (master y cue; un setSinkId pendiente del
     // cue rechaza con InvalidStateError y se descarta). Idempotente; después el motor no suena más (los
     // setters de mezcla siguen sin lanzar: sólo guardan).
@@ -958,6 +1005,7 @@ export function crearMotor({ sampleRate = TASA_DJ, latencyHint = 'interactive', 
       decks.A._soltar();
       decks.B._soltar();
       cerrarCtxCue();
+      for (const d of Object.keys(puntos)) { puntos[d].soltar(); delete puntos[d]; }
       if (ctx) ctx.close().catch(() => {});
       ctx = null;
       nodos = null;
