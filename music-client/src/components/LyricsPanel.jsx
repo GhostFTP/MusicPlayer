@@ -101,6 +101,16 @@ function findActiveIdx(lines, t) {
   return idx;
 }
 
+// Avance p (0→1) dentro de la línea idx: hasta la próxima marca, o un tope de 4s (acotado
+// por la duración de la pista) si es la última.
+function lineProgress(lines, idx, t, duration) {
+  const cur = lines[idx];
+  if (!cur || cur.time == null) return 0;
+  const end = lines[idx + 1]?.time ?? Math.min(cur.time + 4, duration || cur.time + 4);
+  const den = end - cur.time;
+  return den > 0 ? Math.min(1, Math.max(0, (t - cur.time) / den)) : 1;
+}
+
 // Inmersivo: full-bleed (tapa la barra) vs panel (deja la barra visible). El modo
 // es CONTROLADO por Player.jsx (`immersive` + `onToggleImmersive`): él coordina la
 // Letra con el expandido (invariante: nunca expandido montado + Letra en modo
@@ -121,7 +131,8 @@ export default function LyricsPanel({ onClose, immersive = false, onToggleImmers
   // "Burnin'"); esta marca por pista suprime la letra remota. Se persiste en
   // localStorage (patrón lyricsOffset:<trackId>).
   const [hidden, setHidden] = useState(false);
-  const activeRef = useRef(null);
+  const wipeRef     = useRef(null);   // .lyrics-wipe: ventana del barrido (recorta con overflow)
+  const wipeTextRef = useRef(null);   // .lyrics-wipe-text: la copia brillante, contra-desplazada
   const bodyRef   = useRef(null);   // .lyrics-body: viewport (recorta el track)
   const trackRef  = useRef(null);   // .lyrics-synced: track de líneas que se mueve por transform
 
@@ -131,7 +142,7 @@ export default function LyricsPanel({ onClose, immersive = false, onToggleImmers
   const resumeTimerRef = useRef(0);      // timer para retomar el auto-follow tras scroll manual
   const framedIdxRef   = useRef(-1);     // línea para la que ya se computaron las anclas de encuadre
   const y0Ref          = useRef(0);      // encuadre (translateY) de la línea activa
-  const y1Ref          = useRef(0);      // encuadre de la siguiente (se interpola con --p)
+  const y1Ref          = useRef(0);      // encuadre de la siguiente (se interpola con p)
   const padTopRef      = useRef(44);     // padding-top del cuerpo (cacheado; recalculado en resize)
   const movedRecentlyRef = useRef(false);// último touch fue arrastre → no dispares el seek de la línea
   const isPlayingRef   = useRef(false);  // leídos dentro de closures (resume/resize) sin recrearlos
@@ -152,8 +163,8 @@ export default function LyricsPanel({ onClose, immersive = false, onToggleImmers
   // tick y en el frame calculamos
   //   liveTime = t0 + (now - perf0)/1000  → ~60fps entre ticks, autocorregido cada
   // ~250ms. Ese reloj conmuta la línea activa Y pinta el wipe. El rAF corre SOLO
-  // con synced && isPlaying (y sin reduced-motion); al pausar se cancela, --p
-  // queda congelado y la línea activa la sostiene el camino lento (estado 4 Hz).
+  // con synced && isPlaying (y sin reduced-motion); al pausar se cancela, el
+  // barrido queda congelado y la línea activa la sostiene el camino lento (estado 4 Hz).
   const t0Ref        = useRef(0);   // segundos: currentTime del último tick sembrado
   const perf0Ref     = useRef(0);   // ms: performance.now() de esa siembra
   const linesRef     = useRef([]);  // últimas líneas (leídas dentro del rAF sin recrear el loop)
@@ -216,6 +227,17 @@ export default function LyricsPanel({ onClose, immersive = false, onToggleImmers
     const node = idx >= 0 ? track.children[idx] : null;
     applyY(clampY(node ? centerYOf(node) : 0), transition);
     framedIdxRef.current = -1;   // que el río recompute sus anclas al reanudar
+  }
+  // Barrido por TRANSFORM, no por clip-path: la ventana entra desde la izquierda y el texto se
+  // contra-desplaza lo mismo, así que queda quieto y se descubre. Son dos capas ya pintadas que
+  // mueve el compositor. Con clip-path cada frame REPINTABA la capa entera del track (todas las
+  // líneas, con sus sombras y blurs) y trababa el navegador.
+  function paintWipe(p) {
+    const win = wipeRef.current, txt = wipeTextRef.current;
+    if (!win || !txt) return;
+    const x = (1 - p) * 100;
+    win.style.transform = `translateX(${-x}%)`;
+    txt.style.transform = `translateX(${x}%)`;
   }
   function pauseFollow() {
     followRef.current = false;
@@ -357,8 +379,14 @@ export default function LyricsPanel({ onClose, immersive = false, onToggleImmers
     perf0Ref.current = performance.now();
   }, [currentTime, isPlaying]);
 
+  // En pausa no hay rAF: el barrido se pinta acá, con el tiempo real (seek con la canción parada).
+  useLayoutEffect(() => {
+    if (!synced || isPlayingRef.current || reduced) return;
+    paintWipe(lineProgress(lines, activeIdx, currentTime + offset, durationRef.current));
+  }, [synced, lines, activeIdx, currentTime, offset, reduced]);
+
   // rAF del reloj: con el tiempo interpolado (a) CONMUTA la línea activa exacta en
-  // su marca y (b) interpola --p (0→1) sobre ella. Solo con sync + reproduciendo +
+  // su marca y (b) interpola p (0→1) sobre ella. Solo con sync + reproduciendo +
   // sin reduced-motion. Cleanup cancela el frame (pausa, cambio de track,
   // desmontaje) → nada de loops colgados.
   useEffect(() => {
@@ -371,21 +399,10 @@ export default function LyricsPanel({ onClose, immersive = false, onToggleImmers
       if (idx !== activeIdxRef.current) {
         setActiveIdx(idx);               // re-render; el ref se actualiza al pintar
       } else {
-        const cur = ls[idx];
-        let p = 0;
-        if (cur && cur.time != null) {
-          const nextT = ls[idx + 1]?.time;
-          // Duración de la línea: hasta la próxima marca, o un tope de 4s (acotado por
-          // la duración de la pista) si es la última.
-          const cap = Math.min(cur.time + 4, durationRef.current || cur.time + 4);
-          const end = nextT != null ? nextT : cap;
-          const den = end - cur.time;
-          p = den > 0 ? Math.min(1, Math.max(0, (live - cur.time) / den)) : 1;
-          const node = activeRef.current;
-          if (node) node.style.setProperty('--p', p.toFixed(4));   // una sola CSS var por frame
-        }
+        const p = lineProgress(ls, idx, live, durationRef.current);
+        paintWipe(p);
         // Río continuo (Dirección B, solo desktop): interpola el encuadre de la línea
-        // activa → siguiente con --p y lo aplica por TRANSFORM (compositor, no scrollTop).
+        // activa → siguiente con p y lo aplica por TRANSFORM (compositor, no scrollTop).
         // Las anclas (y0/y1) se leen una sola vez por línea; el lerp da el suavizado y
         // absorbe el retorno tras un scroll manual. Pausado mientras el usuario hojea.
         const track = trackRef.current;
@@ -404,7 +421,7 @@ export default function LyricsPanel({ onClose, immersive = false, onToggleImmers
             // Seek grande en curso: blend por TIEMPO real (no fracción/frame), con la duración
             // propia del glide (proporcional a cuántas líneas saltó) y la curva ease-standard,
             // desde el punto de arranque hasta el target actual (que igual se mueve un poco con
-            // --p; el recorrido del seek domina esa distancia chica, no hace falta re-anclar
+            // p; el recorrido del seek domina esa distancia chica, no hace falta re-anclar
             // "fromY" cada frame).
             const frac = Math.min(1, (performance.now() - glide.start) / glide.dur);
             rY = glide.fromY + (target - glide.fromY) * SEEK_GLIDE_EASE(frac);
@@ -565,7 +582,6 @@ export default function LyricsPanel({ onClose, immersive = false, onToggleImmers
           return (
             <p
               key={i}
-              ref={isActive ? activeRef : null}
               className={`lyrics-line${state}`}
               onClick={() => {
                 // Un arrastre táctil recién terminado NO debe saltar de línea.
@@ -578,8 +594,10 @@ export default function LyricsPanel({ onClose, immersive = false, onToggleImmers
                 <>
                   {/* Base atenuada (define el tamaño y es la que anuncian los lectores) */}
                   <span className="lyrics-base">{text}</span>
-                  {/* Copia brillante recortada por --p (barrido izq→der). Decorativa. */}
-                  <span className="lyrics-wipe" aria-hidden="true">{text}</span>
+                  {/* Copia brillante que se descubre izq→der (ventana + texto). Decorativa. */}
+                  <span className="lyrics-wipe" aria-hidden="true" ref={wipeRef}>
+                    <span className="lyrics-wipe-text" ref={wipeTextRef}>{text}</span>
+                  </span>
                 </>
               ) : text}
             </p>
@@ -590,7 +608,7 @@ export default function LyricsPanel({ onClose, immersive = false, onToggleImmers
   }
 
   return (
-    <div className={`lyrics-panel${immersive ? ' immersive' : ''}`}>
+    <div className={`lyrics-panel${immersive ? ' immersive' : ''}${hasCover ? ' has-cover' : ''}`}>
       {/* Fondo: carátula actual difuminada + doble oscurecido (legibilidad sobre
           portadas claras). Solo si hay carátula; si no, queda el glass sólido. */}
       {hasCover && (

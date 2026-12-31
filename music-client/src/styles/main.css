@@ -3071,9 +3071,6 @@ path.srv-linea-max { stroke-width: 4; }
      de las lejanas queda apagado por el media query de arriba. */
   .lyrics-line { transition: none; }
   .lyrics-synced { transition: none; }
-  /* Sin barrido: la copia brillante se muestra entera → la activa queda --accent
-     sólida de una (el rAF ni siquiera arranca). */
-  .lyrics-line.active > .lyrics-wipe { clip-path: none; }
 }
 
 /* Menú hacia arriba (cuando el botón está pegado al fondo, p.ej. el Player) */
@@ -5369,6 +5366,9 @@ input[type="range"]:active::-webkit-slider-thumb { opacity: 1; }
 /* Inmersivo: full-bleed (tapa la barra del reproductor). z 250 > barra (grid, sin z)
    y < Info (300). */
 .lyrics-panel.immersive { inset: 0; border-top: none; }
+/* Con carátula, .lyrics-bg es opaca y tapa todo el panel: el blur de lo que hay detrás no se ve,
+   pero la GPU lo recalculaba a pantalla completa en cada frame. Solo queda sin carátula. */
+.lyrics-panel.has-cover { backdrop-filter: none; -webkit-backdrop-filter: none; }
 @keyframes lyrics-in { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: none; } }
 
 /* Fondo "escenario": carátula actual difuminada como capa base del panel. Doble
@@ -5521,8 +5521,23 @@ input[type="range"]:active::-webkit-slider-thumb { opacity: 1; }
 }
 .lyrics-line.active > .lyrics-wipe {
   color: var(--accent);
-  /* Relleno izq→der con --p (0→1). Compositor-friendly: recorta, no repinta texto. */
-  clip-path: inset(0 calc(100% - var(--p, 0) * 100%) 0 0);
+  /* Relleno izq→der: ventana (overflow) y texto se mueven en sentidos opuestos por transform
+     (los escribe el rAF de LyricsPanel). Cada uno en su capa → cero repintado por frame.
+     NO volver a clip-path animado: repinta la capa entera del track en cada frame. */
+  overflow: hidden;
+  transform: translateX(-100%);
+  will-change: transform;
+}
+.lyrics-wipe-text {
+  display: block;
+  transform: translateX(100%);
+  will-change: transform;
+}
+/* Sin barrido (el rAF ni arranca): la copia brillante se muestra entera → la activa queda
+   --accent sólida. Va ACÁ, después de la regla base, para ganarle por orden de fuente. */
+@media (prefers-reduced-motion: reduce) {
+  .lyrics-line.active > .lyrics-wipe,
+  .lyrics-wipe-text { transform: none; }
 }
 /* Blur de profundidad MUY leve en las lejanas. Solo desktop (una capa de filtro por
    línea = memoria/compositing extra: se omite en móvil/Adreno 610) y solo con

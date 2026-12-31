@@ -29,7 +29,10 @@ los archivos reales** — este mapa dice dónde vive cada cosa y qué NO se pued
    interpolado: se siembra `t0 = currentTime` + `perf0 = performance.now()` en
    cada tick (~4 Hz) **y al cambiar `isPlaying`** (evita el salto al reanudar);
    `live = t0 + (now − perf0)/1000 + offset`. El rAF **conmuta la línea activa
-   exacta en su marca Y pinta `--p`** (una sola CSS var por frame); el camino
+   exacta en su marca Y pinta el barrido** con `paintWipe(p)`: ventana `.lyrics-wipe` y texto
+   `.lyrics-wipe-text` con `translateX` opuestos, dos capas que solo mueve el compositor. **NUNCA
+   volver a `clip-path` animado**: repintaba la capa entera del track por frame y trababa el
+   navegador (sin GPU a 1080p: ~10 fps contra ~50). En pausa lo pinta un layout effect; el camino
    lento (estado 4 Hz) cubre pausa, reduced-motion y seeks. `playIndex` resetea
    `currentTime` a 0 al cambiar de pista — sin eso la letra nueva se evalúa con
    el tiempo de la anterior. **No "optimizar" nada de esto sin entenderlo.**
@@ -48,7 +51,7 @@ los archivos reales** — este mapa dice dónde vive cada cosa y qué NO se pued
    que deba verse con la Letra abierta usa `var(--z-bar-popover)`, nunca un
    número a mano.
 7. **`prefers-reduced-motion` SIEMPRE**: el rAF ni arranca; la línea activa se
-   muestra sólida (`clip-path: none` sobre `.lyrics-wipe`), scroll `auto`, sin
+   muestra sólida (`transform: none` en `.lyrics-wipe` y `.lyrics-wipe-text`, DESPUÉS de la regla base), scroll `auto`, sin
    animación de entrada del panel.
 8. **Datos reales**: nunca inventar letra. La remota lleva badge **"vía LRCLIB"**
    (`.lyrics-via`, familia del "vía MusicBrainz" de Info); los `.lrc` curados van
