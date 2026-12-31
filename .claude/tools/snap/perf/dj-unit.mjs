@@ -3975,6 +3975,85 @@ const motorFalso = (log = []) => ({
   }
 }
 
+// -- Rebanada 6, 6a: el BPM y la rejilla (motor/ritmo.js), con golpes sinteticos: se sabe el tempo y donde cae cada uno.
+{
+  const { analizarRitmo, BPM_MIN, BPM_MAX } = await desde('music-client/src/djrev/motor/ritmo.js');
+  const pista = (seg, llenar, sampleRate = 44100, canales = 1) => {
+    const n = Math.round(sampleRate * seg), datos = new Float32Array(n);
+    llenar(datos, sampleRate);
+    return { numberOfChannels: canales, length: n, sampleRate, duration: n / sampleRate, getChannelData: () => datos };
+  };
+  const golpe = (d, sr, s, barrido = 900) => {
+    const a = Math.round(s * sr), n = Math.min(sr * 0.05, d.length - a);
+    for (let i = 0; i < n; i++) d[a + i] += 0.8 * Math.exp(-i / (sr * 0.01)) * Math.sin((2 * Math.PI * (60 + barrido * Math.exp(-i / (sr * 0.004))) * i) / sr);
+  };
+  const golpes = (bpm, primero, barrido) => (d, sr) => { for (let s = primero; s < d.length / sr; s += 60 / bpm) golpe(d, sr, s, barrido); };
+  const rapido = { ceder: async () => {} };
+  const errorMs = (r, bpm, primero) => { const p = 60 / bpm, e = r.primero - primero; return Math.abs(e - Math.round(e / p) * p) * 1000; };
+  {
+    const casos = [];
+    for (const [sr, bpm, primero, canales] of [[44100, 124, 0.3, 1], [48000, 97.3, 0.25, 2], [44100, 140.55, 0.02, 1], [44100, 174, 0.2, 1]]) {
+      const r = await analizarRitmo(pista(45, golpes(bpm, primero), sr, canales), rapido);
+      casos.push({ sr, bpm, da: r.bpm, firme: r.firme, primero: r.primero, ms: errorMs(r, bpm, primero) });
+    }
+    ok('ritmo_bpm_y_primer_tiempo', casos.every((c) => c.firme && Math.abs(c.da - c.bpm) <= 0.02 && c.ms <= 2 && c.primero >= 0 && c.primero < 60 / c.bpm), { casos });
+  }
+  {
+    // Contratiempo mas fuerte y agudo (un platillo): la rejilla va con el bombo.
+    const r = await analizarRitmo(pista(45, (d, sr) => {
+      golpes(120, 0.1, 50)(d, sr);
+      let x = 1;
+      for (let s = 0.35; s < 44; s += 0.5) for (let i = 0, a = Math.round(s * sr), antes = 0; i < 1500; i++) { x = (x * 16807) % 2147483647; const v = x / 1073741824 - 1; d[a + i] += 4 * Math.exp(-i / 400) * (v - antes); antes = v; }
+    }), rapido);
+    ok('ritmo_la_rejilla_va_con_el_bombo', r.firme && Math.abs(r.bpm - 120) <= 0.05 && errorMs(r, 120, 0.1) <= 10, { ...r, ms: errorMs(r, 120, 0.1) });
+  }
+  {
+    // Lo que no tiene un tempo parejo NO es firme: acelera, a la mitad se corre medio tiempo, ruido, silencio y demasiado corta.
+    const acelera = await analizarRitmo(pista(60, (d, sr) => { let s = 0.1; while (s < 59) { golpe(d, sr, s); s += 60 / (110 + s / 3); } }), rapido);
+    const salto = await analizarRitmo(pista(80, (d, sr) => { for (let s = 0.1; s < 40; s += 0.5) golpe(d, sr, s); for (let s = 40.35; s < 79; s += 0.5) golpe(d, sr, s); }), rapido);
+    let x = 7;
+    const ruido = await analizarRitmo(pista(45, (d) => { for (let i = 0; i < d.length; i++) { x = (x * 16807) % 2147483647; d[i] = x / 2147483647 - 0.5; } }), rapido);
+    const silencio = await analizarRitmo(pista(20, () => {}), rapido), corta = await analizarRitmo(pista(5, golpes(120, 0)), rapido);
+    ok('ritmo_sin_tempo_parejo_no_es_firme', !acelera.firme && !salto.firme && !ruido.firme && !silencio.firme && silencio.bpm === null && !corta.firme && corta.bpm === null
+      && [acelera, salto, ruido].every((r) => r.bpm >= BPM_MIN - 2 && r.bpm <= BPM_MAX + 2 && Number.isFinite(r.primero)), { acelera, salto, ruido, silencio, corta });
+  }
+  {
+    // Lo que casi pasa: dos tercios en su lugar y el resto a contratiempo o sin golpes, y pistas cortas que aceleran o pierden el pulso.
+    const tramos = (seg, ...ts) => pista(seg, (d, sr) => { for (const [de, a, cada] of ts) for (let s = de; s < a; s += cada) golpe(d, sr, s); });
+    const casos = {
+      contratiempo: await analizarRitmo(tramos(120, [0.1, 78, 0.5], [78.35, 119, 0.5]), rapido),
+      sinGolpes: await analizarRitmo(tramos(120, [0.1, 60, 0.5]), rapido),
+      ondula: await analizarRitmo(pista(120, (d, sr) => { for (let s = 0.2; s < 119; s += 0.5) golpe(d, sr, s + (s % 40 < 20 ? 0.045 : -0.045)); }), rapido),   // 45 ms antes o despues, como una banda
+      cortaAcelera: await analizarRitmo(pista(15, (d, sr) => { let s = 0.1; while (s < 14.8) { golpe(d, sr, s); s += 60 / (110 + 2 * s); } }), rapido),
+      cortaPierde: await analizarRitmo(tramos(39, [0.1, 20, 0.5], [20.35, 38, 0.43]), rapido),
+    };
+    const cortaBien = await analizarRitmo(tramos(15, [0.1, 14.8, 0.5]), rapido);
+    ok('ritmo_lo_que_casi_pasa_no_es_firme', Object.values(casos).every((r) => !r.firme) && cortaBien.firme && Math.abs(cortaBien.bpm - 120) <= 0.05, { ...casos, cortaBien });
+  }
+  {
+    // Un golpe mas fuerte justo afuera de donde se busca el pico (una semicorchea antes del bombo): la fase no sale disparada.
+    const casos = [];
+    for (const antes of [0.17, 0.19, 0.21, 0.25]) {
+      const p = 60 / 124;
+      const r = await analizarRitmo(pista(30, (d, sr) => {
+        for (let k = 0; 0.3 + k * p < 29; k++) { golpe(d, sr, 0.3 + k * p, 0); const a = Math.round((0.3 + (k - antes) * p) * sr); for (let i = 0; i < 900; i++) d[a + i] += 0.5 * Math.exp(-i / 300) * Math.sin(i * 0.9); }
+      }), rapido);
+      casos.push({ antes, primero: r.primero, ms: errorMs(r, 124, 0.3), limite: (antes + 0.05) * p * 1000 });
+    }
+    ok('ritmo_la_fase_no_se_dispara', casos.every((c) => c.ms <= c.limite), { casos });
+  }
+  {
+    // Cede el hilo por partes, y otra pista lo corta (null, sin terminar).
+    const b = pista(30, golpes(120, 0.1));
+    let t = 0, cedidas = 0, vivas = 0;
+    const r = await analizarRitmo(b, { ahora: () => (t += 2), ceder: async () => { cedidas++; } });
+    const cortado = await analizarRitmo(b, { ahora: () => (t += 2), ceder: async () => {}, vigente: () => ++vivas < 3 });
+    const { readFileSync } = await import('node:fs');
+    const fuente = readFileSync(join(ROOT, 'music-client/src/djrev/motor/ritmo.js'), 'utf8').replace(/\/\/.*$/gm, '');
+    ok('ritmo_por_partes_se_corta_y_es_puro', r?.firme === true && cedidas >= 50 && cortado === null && vivas === 3 && !/\b(import|document|window|Date|Math\.random)\b/.test(fuente), { cedidas, vivas });
+  }
+}
+
 const fails = Object.entries(R).filter(([, v]) => (typeof v === 'object' ? !v.ok : !v));
 console.log(JSON.stringify(R, null, 1));
 console.log(`\ndj-unit: ${Object.keys(R).length - fails.length}/${Object.keys(R).length}`);
