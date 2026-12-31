@@ -3,7 +3,8 @@ import { textoTempo } from './motor/tempo.js';
 
 // MODO DJ · el tempo de un deck (DJ-TREN-2, bloque 3): un fader vertical del lado de afuera del plato y, debajo, el rango. BAJAR es
 // mas rapido, como en la DDJ; doble clic vuelve a 0. El input NO es controlado: arrastrarlo y el fader de la DDJ cambian el motor
-// en silencio y pintarTempo escribe su valor y el texto del centro del plato, sin un render (por eso va defaultValue).
+// en silencio y pintarTempo escribe su valor y el texto del centro del plato, sin un render (por eso va defaultValue). Arriba, SYNC (6c,
+// sincro.js): una vez por toque; Espacio no hace nada y Enter sostenido no repite.
 const TECLAS = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1, PageDown: 10, PageUp: -10 };
 const PASO = 0.005;   // 0,1 % con el rango de 10
 
@@ -15,10 +16,17 @@ export function pintarTempo(vista, t) {
   if (vista.tempoTxt) vista.tempoTxt.textContent = txt;
 }
 
-export default function TempoDj({ lado, vista, rango, onTempo, onRango }) {
+const tapar = (e) => { if (e.key === ' ' || (e.key === 'Enter' && e.repeat)) e.preventDefault(); };
+
+export default function TempoDj({ lado, vista, rango, color, hayDos, onTempo, onRango, onSync }) {
   const ref = useCallback((el) => { vista.tempo = el; }, [vista]);
   return (
     <div className="dj-tempo">
+      <button type="button" className="dj-btn dj-sync" disabled={!hayDos} style={hayDos ? { color } : undefined}
+        aria-label={`SYNC del deck ${lado}`} title={hayDos ? `Igualar el BPM y los golpes con el deck ${lado === 'A' ? 'B' : 'A'}` : 'SYNC necesita una canción en cada deck'}
+        onKeyDown={tapar} onKeyUp={tapar} onClick={() => onSync(lado)}>
+        SYNC
+      </button>
       <input type="range" className="dj-tempo-rango" ref={ref} min="0" max="1" step="any" defaultValue="0.5"
         aria-label={`Tempo del deck ${lado}`} aria-orientation="vertical" title="Tempo: abajo, más rápido. Doble clic: 0 %"
         onInput={(e) => onTempo(lado, Number(e.currentTarget.value))}

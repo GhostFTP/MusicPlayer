@@ -154,12 +154,13 @@
 /* DJ-TREN-2, bloque 3: el plato y, del lado de afuera, el fader de tempo (TempoDj.jsx), vertical: abajo = mas rapido. */
 .dj-plato-fila { display: flex; align-items: center; justify-content: center; gap: 4px; min-width: 0; }
 .dj-tempo { flex: none; width: 30px; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.dj-btn.dj-sync { width: 44px; min-height: 28px; height: 28px; flex: none; padding: 0; font-size: 12px; font-weight: 700; }
 input.dj-tempo-rango[type="range"] {
   writing-mode: vertical-lr; direction: ltr;
   flex: none; box-sizing: content-box; width: 4px; height: 160px; padding: 0 10px; background-clip: content-box;
 }
 .dj-btn.dj-tempo-boton { width: 30px; min-height: 26px; height: 26px; padding: 0; font-size: 12px; }
-.dj-tempo-rango:focus-visible, .dj-tempo-boton:focus-visible { outline: 2px solid var(--dj-accent, #a78bfa); outline-offset: 2px; }
+.dj-tempo-rango:focus-visible, .dj-tempo-boton:focus-visible, .dj-sync:focus-visible { outline: 2px solid var(--dj-accent, #a78bfa); outline-offset: 2px; }
 .dj-deck-tempo { font-weight: 600; }
 .dj-plato { position: relative; flex: 1 1 0; min-width: 0; max-width: 240px; aspect-ratio: 1; }
 /* DJ-TREN-1, bloque 3: el plato se arrastra (raton) y se aclara mientras se gira o la DDJ lo toca. Sin animacion. */

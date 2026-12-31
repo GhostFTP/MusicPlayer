@@ -3826,10 +3826,39 @@ const motorFalso = (log = []) => ({
       && bajarNivel(-40, 1, 16) === 0 && casi(bajarNivel(0, 0, 100), -2, 1e-9) && casi(bajarNivel(0, 0.5, 1000), -6.0206, 1e-4) && bajarNivel(-47, 0, 1000) === SUELO_DB && bajarNivel(-10, 0, -50) === -10
       && satura([0, 32767 / 32768]) && satura([1.2, 0]) && !satura([0.999, 0.9]), { medio: dbDe(0.5) });
   }
+  // -- Rebanada 6, 6c: SYNC en el motor (salta sin parar, los dos medidos en el mismo instante) y la toma suave.
+  {
+    const r = await conMotor(async (m, dk, c) => {
+      const B = m.decks.B, b = { duration: 100, length: 4410000, numberOfChannels: 2, sampleRate: 44100 }, visto = [];
+      B.cargarBuffer(b);
+      const solo = [m.acomodar('A', (p) => p), dk.play(), m.acomodar('A', (p) => p), m.acomodar('C', (p) => p)];
+      B.seek(40); B.play(); m.fijarTempo('B', 1); c.currentTime += 3; m.fijarTempo('A', 0.8, 16);
+      const n = c.fuentes.length, si = m.acomodar('A', (pos, otra) => { visto.push(pos, otra); return otra - 20; }), f = c.fuentes.at(-1);
+      c.currentTime = f.inicio.cuando + 0.5;
+      const o = { solo, si, nuevas: c.fuentes.length - n, visto, tasa: m.tempo('A'), nace: f.playbackRate.value, desde: f.inicio.offset, A: dk.posicion(), B: B.posicion(), suenan: [dk.estado().sonando, B.estado().sonando] };
+      // Empujando el otro: al terminar el empujon, los golpes quedan donde se pidio.
+      B.empujar(0.1); c.currentTime += 0.02; m.acomodar('A', (pos, otra) => otra - 20); m.fijarTempo('A', 1, 10); c.currentTime += 0.001; m.acomodar('A', (pos, otra) => otra - 20); c.currentTime += 1; o.empujado = B.posicion() - dk.posicion();
+      o.final = m.acomodar('A', () => 99.99); o.sigue = dk.posicion();
+      return o;
+    });
+    ok('motor_acomodar_en_el_mismo_instante', !r.lanzo && r.solo.join() === 'false,true,false,false' && r.si && r.nuevas === 1 && r.tasa.rango === 16 && r.nace === r.tasa.tasa && casi(r.desde, r.visto[1] - 20, 2e-5) && casi(r.A, r.visto[1] - 20 + 0.5 * r.tasa.tasa, 5e-5)
+      && casi(r.B, r.visto[1] + 0.55, 2e-3) && r.suenan.every(Boolean) && casi(r.empujado, 20, 5e-5) && r.final === false, r);
+  }
+  {
+    const log = [], tempo = { A: 0.5, B: 0.5 }, oy = new Set(), ddj = { name: 'DDJ-400', state: 'connected', addEventListener: (t, f) => oy.add(f), removeEventListener: (t, f) => oy.delete(f), open: () => Promise.resolve() };
+    const mf = { contexto: () => null, fijarTempo: (l, v) => { tempo[l] = v; log.push(l + Math.round(v * 127)); return true; }, tempo: (l) => ({ pos: tempo[l] }) };
+    const cx = crearConexionMidi({ motor: mf, nav: { requestMIDIAccess: () => Promise.resolve({ inputs: new Map([['1', ddj]]), addEventListener() {}, removeEventListener() {} }) }, ahora: () => 0 });
+    await cx.conectar();
+    const s = SENTIDO_TEMPO > 0 ? (x) => x : (x) => 127 - x, manda = (canal, ...vs) => { for (const v of vs) for (const f of oy) f({ data: new Uint8Array([0xb0 + canal, 0, s(v)]), timeStamp: 0 }); };
+    manda(0, 30); tempo.A = 80 / 127; cx.esperarTempo('A'); manda(0, 31, 60, 79); manda(1, 5); const antes = log.join(); manda(0, 82, 20);
+    tempo.A = 60 / 127; cx.esperarTempo('A'); manda(0, 90, 61, 60, 61); cx.esperarTempo('A'); manda(0, 60); tempo.A = 60 / 127; cx.esperarTempo('A'); manda(0, 99);   // ya estaba ahi: manda enseguida
+    ok('midi_tempo_toma_suave_tras_sync', antes === 'A30,B5' && log.join() === 'A30,B5,A82,A20,A90,A61,A60,A61,A60,A99', { antes, log });
+    cx.cerrar();
+  }
   // ── DJ-TREN-3: los botones y BROWSE de la DDJ.
   {
     const { MAPA_BOTONES, pasosBrowse, CLAVE_BROWSE, SENTIDO_BROWSE } = await desde('music-client/src/djrev/motor/midi.js');
-    ok('midi_botones_datos', JSON.stringify(Object.fromEntries(Object.entries(MAPA_BOTONES).map(([k, b]) => [k, `${b.accion} ${b.lado}`]))) === JSON.stringify({ '1:n16': 'bucle-in A', '1:n17': 'bucle-out A', '1:n77': 'bucle-reloop A', '2:n16': 'bucle-in B', '2:n17': 'bucle-out B', '2:n77': 'bucle-reloop B', '7:n70': 'cargar A', '7:n71': 'cargar B', '1:n84': 'audifonos A', '2:n84': 'audifonos B' })
+    ok('midi_botones_datos', JSON.stringify(Object.fromEntries(Object.entries(MAPA_BOTONES).map(([k, b]) => [k, `${b.accion} ${b.lado}`]))) === JSON.stringify({ '1:n16': 'bucle-in A', '1:n17': 'bucle-out A', '1:n77': 'bucle-reloop A', '2:n16': 'bucle-in B', '2:n17': 'bucle-out B', '2:n77': 'bucle-reloop B', '7:n70': 'cargar A', '7:n71': 'cargar B', '1:n84': 'audifonos A', '2:n84': 'audifonos B', '1:n88': 'sync A', '2:n88': 'sync B' })
       && Object.values(MAPA_BOTONES).every((b) => b.medido === false));
     ok('midi_browse_complemento_a_dos', CLAVE_BROWSE === '7:64' && SENTIDO_BROWSE === 1 && [1, 5, 30, 63, 127, 98, 65, 64].map(pasosBrowse).join() === '1,5,30,63,-1,-30,-63,-64' && Object.is(pasosBrowse(0), 0));
     const oy = new Set(), ddj = { name: 'DDJ-400', state: 'connected', addEventListener: (t, f) => oy.add(f), removeEventListener: (t, f) => oy.delete(f), open: () => Promise.resolve() };
@@ -4054,6 +4083,37 @@ const motorFalso = (log = []) => ({
   }
 }
 
+// -- Rebanada 6, 6c: SYNC (sincro.js), su salto exacto en el motor y la toma suave del fader de tempo.
+{
+  const S = await desde('music-client/src/djrev/sincro.js'), { posTempo, tasaTempo, RANGOS_TEMPO } = await desde('music-client/src/djrev/motor/tempo.js');
+  const rj = (bpm, uno = 0.25, firme = true) => ({ bpm, uno, firme }), dk = (bpm, tasa = 1, extra) => ({ cargado: true, rejilla: rj(bpm), tasa, ...extra });
+  {
+    const vuelta = RANGOS_TEMPO.flatMap((r) => [-1, -0.7, -0.001, 0, 0.002, 0.5, 1].map((x) => { const t = 1 + (x * r) / 100; return Math.abs(tasaTempo(posTempo(t, r), r) - t); }));
+    ok('tempo_la_posicion_de_una_velocidad', vuelta.every((e) => e < 1e-12) && posTempo(1.0601, 6) === null && posTempo(0.93, 6) === null && posTempo(1.00001, 10) === 0.5 && posTempo(NaN, 10) === null, { vuelta });
+  }
+  {
+    const bpm = (p, mia) => Math.round(tasaTempo(p.pos, p.rango) * mia * 1e6) / 1e6;
+    const p = [[dk(121.3), dk(122.9)], [dk(70), dk(140)], [dk(140), dk(70, 1.05)], [dk(100), dk(114)], [dk(120), dk(120)], [dk(100), dk(130)]].map(([mia, otra]) => S.planSync({ mia, otra, rango: 10 }));
+    const e = [[dk(120, 1, { cargado: false }), dk(120)], [dk(120), dk(120, 1, { cargado: false })], [dk(120, 1, { rejilla: null }), dk(120)], [dk(120), dk(120, 1, { rejilla: rj(120, 0, false) })], [dk(120, 1, { rejilla: { bpm: null, uno: null, firme: false } }), dk(120)]].map(([mia, otra]) => S.planSync({ mia, otra, rango: 10 }));
+    ok('sincro_el_plan', bpm(p[0], 121.3) === 122.9 && p[0].k === 1 && p[1].k === 0.5 && bpm(p[1], 70) === 70 && p[2].k === 2 && bpm(p[2], 140) === 147 && p[3].rango === 16 && bpm(p[3], 100) === 114 && p[4].pos === 0.5 && p[4].rango === 10 && p[5].error === 'lejos'
+      && e.map((x) => `${x.error} ${x.cual}`).join() === 'vacio mia,vacio otra,calculando mia,sinRejilla otra,sinRejilla mia' && /Falta el deck A/.test(S.textoSync(e[1], 'B')) && /deck B/.test(S.textoSync(e[2], 'B')) && /demasiado lejos/.test(S.textoSync(p[5], 'A')), { p, e });
+  }
+  {
+    // Desde muchos lugares: el golpe de este deck cae con uno del otro y no se corre mas de medio golpe (al comienzo de la pista, uno).
+    const peor = { fase: 0, salto: 0 }; let bajoCero = 0;
+    for (const [m, o, k] of [[121.3, 122.9, 1], [70, 140, 0.5], [140, 70, 2]]) for (let i = 0; i < 300; i++) {
+      const mia = rj(m, 0.4), otra = rj(o, 7.13), pos = i < 20 ? i * 0.01 : 3 + i * 0.317, posOtra = 11 + i * 0.193, s = S.posSync({ mia, otra, k, pos, posOtra });
+      const tm = ((s - 0.4) * m) / 60, to = ((posOtra - 7.13) * o) / 60, d = k === 2 ? tm - 2 * to : tm / k - to;   // en golpes del otro (con k 2, en los de este)
+      peor.fase = Math.max(peor.fase, Math.abs(d - Math.round(d)));
+      if (s < 0) bajoCero++;
+      if (i >= 20) peor.salto = Math.max(peor.salto, (Math.abs(s - pos) * m) / 60 / Math.min(1, k));
+    }
+    // Con un bucle de 2,5 golpes girando: siempre adentro y con el golpe puesto. Uno de un cuarto de golpe, donde se pueda.
+    const bucle = { a: 10, b: 11.25, activo: true }, r120 = rj(120, 0), adentro = Array.from({ length: 200 }, (_, i) => { const posOtra = 20 + i * 0.0137, s = S.posSync({ mia: r120, otra: r120, k: 1, pos: 10 + (i % 25) * 0.05, posOtra, bucle }), f = (s - posOtra) * 2; return s >= 10 && s < 11.25 && Math.abs(f - Math.round(f)) < 1e-9; });
+    const corto = S.posSync({ mia: r120, otra: r120, k: 1, pos: 10.05, posOtra: 20.3, bucle: { a: 10, b: 10.125, activo: true } }), libre = S.posSync({ mia: r120, otra: r120, k: 1, pos: 11.2, posOtra: 20.4, bucle: { ...bucle, activo: false } });
+    ok('sincro_los_golpes_juntos_a_lo_sumo_medio', peor.fase < 1e-9 && peor.salto <= 0.5 + 1e-9 && bajoCero === 0 && adentro.every(Boolean) && Number.isFinite(corto) && Math.abs(libre - 11.4) < 1e-9, { peor, bajoCero, corto, libre });
+  }
+}
 // -- Rebanada 6, 6b: la rejilla y sus correcciones (rejilla.js) y las vistas de la onda (onda.js).
 {
   const RJ = await desde('music-client/src/djrev/rejilla.js');

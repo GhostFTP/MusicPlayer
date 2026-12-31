@@ -22,6 +22,7 @@ import { crearMedidores, pintarMedidores, BarraNivel, MasterDj } from './Medidor
 import { calcularPicos, calcularBandas, dibujarOnda, leerVista, usaBandas, CLAVE_ONDA, SEGUNDOS_VISTA } from './onda.js';
 import { analizarRitmo } from './motor/ritmo.js';
 import { crearRejillas, deAnalisis, deToques, afinar, SIN_REJILLA } from './rejilla.js';
+import { planSync, posSync, textoSync } from './sincro.js';
 import RitmoDj, { pintarBpm } from './RitmoDj.jsx';
 import VistasDj from './VistasDj.jsx';
 import { CLAVE_COLORES, leerColores, elegirColor, serializarColores, fondoLetra, PALETA, PREDETERMINADO, nombreMuestra } from './colores.js';
@@ -349,6 +350,20 @@ function ConsolaDj({ diag, proveedor }) {
     if (m && enSilencio(() => m.fijarTempo(lado, v))) pintarTempo(vistasRef.current[lado], m.tempo(lado));
   }, [enSilencio]);
   const cambiarRango = useCallback((lado) => { const m = motorRef.current; if (m?.fijarRangoTempo(lado, siguienteRango(m.tempo(lado).rango))) refrescar(); }, [refrescar]);
+  // Rebanada 6, 6c: SYNC, del raton, el teclado y la DDJ. El tempo cambia siempre; el salto a los golpes del otro, solo con los dos sonando.
+  const sincronizar = useCallback((lado) => {
+    const m = motorRef.current;
+    if (!m) return;
+    const datos = (l) => { const o = ondasRef.current[l]; return { cargado: !!o.buffer, rejilla: rejillasRef.current.de(o.clave) ?? o.auto, tasa: m.tempo(l).tasa }; };
+    const mia = datos(lado), otra = datos(lado === 'A' ? 'B' : 'A'), plan = planSync({ mia, otra, rango: m.tempo(lado).rango });
+    if (plan.error) { setAvisoDdj({ texto: textoSync(plan, lado) }); return; }
+    setAvisoDdj(null);
+    m.fijarTempo(lado, plan.pos, plan.rango);
+    midiRef.current?.esperarTempo(lado);
+    const dos = LADOS.every((l) => m.decks[l].estado().sonando), bucle = m.decks[lado].bucle();
+    if (dos && !m.acomodar(lado, (pos, posOtra) => posSync({ mia: mia.rejilla, otra: otra.rejilla, k: plan.k, pos, posOtra, bucle }))) setAvisoDdj({ texto: textoSync({ error: 'sinGolpes', cual: 'mia' }, lado) });
+    refrescar();
+  }, [refrescar]);
   const cancelarAviso = useCallback((lado) => ponerUi(lado, { aviso: null, confirmar: null }), [ponerUi]);
   // 3a-2: PLAY pasa por el transporte (R6/R7): con CUE apretado deja sonando al soltar (D6); si no, play o pausa como antes.
   const tocarPlay = useCallback((lado) => { transportesRef.current[lado]?.t.play(); }, []);
@@ -446,7 +461,8 @@ function ConsolaDj({ diag, proveedor }) {
   accionDdjRef.current = (accion, lado) => {
     const m = motorRef.current, avisar = (texto) => setAvisoDdj({ texto });
     if (!m) return;
-    if (accion === 'cargar') {
+    if (accion === 'sync') sincronizar(lado);
+    else if (accion === 'cargar') {
       const pista = mandoRef.current?.elegida();
       if (m.decks[lado].estado().sonando) avisar(TEXTOS_DDJ.sonando(lado));
       else if (!pista) avisar(TEXTOS_DDJ.sinElegida);
@@ -473,7 +489,7 @@ function ConsolaDj({ diag, proveedor }) {
       colores={colores} onElegirColor={elegirColorDeck} menuAbierto={menuColor === lado} onMenuColor={setMenuColor}
       transporte={transportesRef.current[lado]} onPlay={tocarPlay} onGirar={girarPlato} refrescar={refrescar}
       puntos={padsRef.current.de(motor?.decks[lado].estado().meta?.pista?.clave)} onPad={tocarPadDe} onBucle={tocarBucle}
-      tempo={motor?.tempo(lado) ?? null} onTempo={moverTempo} onRango={cambiarRango} />
+      tempo={motor?.tempo(lado) ?? null} onTempo={moverTempo} onRango={cambiarRango} onSync={sincronizar} hayDos={LADOS.every((l) => motor?.decks[l].estado().cargado)} />
   );
   const ritmo = (lado) => {
     const o = ondasRef.current[lado], corregida = rejillasRef.current.de(o.clave);
@@ -702,7 +718,7 @@ function SelectorColor({ lado, colores, refLetra, punteroEnLetra, onElegir, onCe
   );
 }
 
-function Deck({ lado, deck, estado, ui, vistas, onCargar, onCancelar, cueActivo, Insignia, transporte, onPlay, onGirar, refrescar, color, diag, puntos, onPad, onBucle, tempo, onTempo, onRango,
+function Deck({ lado, deck, estado, ui, vistas, onCargar, onCancelar, cueActivo, Insignia, transporte, onPlay, onGirar, refrescar, color, diag, puntos, onPad, onBucle, tempo, onTempo, onRango, onSync, hayDos,
   colores, onElegirColor, menuAbierto, onMenuColor }) {
   const cargado = !!estado?.cargado;
   // 3a-3c-3: la letra abre y cierra el menu de colores de este deck. punteroEnLetra: un pointerdown en la letra con el
@@ -755,7 +771,7 @@ function Deck({ lado, deck, estado, ui, vistas, onCargar, onCancelar, cueActivo,
   const dataEstado = ui.cargando ? 'cargando' : !cargado ? 'vacio' : sonando ? 'sonando' : 'pausa';
   // DJ-V2 rebanada 1, 3a-1: el botón de audífonos (antes «Cue», acá) vive bajo la tira de su canal en la Mezcla (CanalDj).
   // data-cue se queda en el deck: dice si el lado está en los audífonos.
-  const fader = <TempoDj lado={lado} vista={vista} rango={(tempo ?? TEMPO_INICIAL).rango} onTempo={onTempo} onRango={onRango} />;
+  const fader = <TempoDj lado={lado} vista={vista} rango={(tempo ?? TEMPO_INICIAL).rango} color={color} hayDos={hayDos} onTempo={onTempo} onRango={onRango} onSync={onSync} />;
 
   return (
     <section className={`dj-deck dj-deck--${lado.toLowerCase()}`} data-lado={lado} data-estado={dataEstado} data-cue={cueActivo ? '1' : '0'} aria-label={`Deck ${lado}`}

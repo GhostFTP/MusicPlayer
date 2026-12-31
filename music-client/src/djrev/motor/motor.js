@@ -202,12 +202,13 @@ function crearDeck(avisar, alFuente = () => {}) {
 
   // Ver RELEVO en la cabecera. Cerca del final no vale la pena: la fuente termina sola. `nuevo` = el bucle que rige desde ahí: si es
   // el mismo, la cuenta lineal sigue; si cambia, sigue desde donde está sonando. true si se hizo.
-  function relevar(nuevo = bucle) {
+  // `mover` (SYNC): (posición, instante) → la posición desde la que sigue.
+  function relevar(nuevo = bucle, mover = null) {
     clearTimeout(relevo);
     if (!fuente || !sonando || !ctx || ctx.state !== 'running') return false;
     const fs = ctx.sampleRate;
     const t = Math.ceil((ctx.currentTime + GUARDA_RELEVO) * fs) / fs;
-    const lineal = enMuestra(posicionEn(t), fs), base = nuevo === bucle ? lineal : envolverMuestra(lineal, bucle, fs);
+    const lineal = enMuestra(mover ? mover(envolver(posicionEn(t), bucle), t) : posicionEn(t), fs), base = nuevo === bucle ? lineal : envolverMuestra(lineal, bucle, fs);
     const desde = envolverMuestra(base, nuevo, fs);
     if (desde >= buffer.duration - 0.05 && !gira(nuevo)) return false;
     const v = fuente, f = nuevaFuente(nuevo);
@@ -340,6 +341,11 @@ function crearDeck(avisar, alFuente = () => {}) {
       deck.seek(bucle.a);
       return true;
     },
+    // SYNC (rebanada 6, 6c): sigue sonando desde otra posición, sin parar, en una muestra exacta: `mover` recibe la que tendría en ese
+    // instante. false = no suena, el contexto está suspendido o cae al filo del final.
+    _mover(mover) { return relevar(bucle, mover); },
+    // La de otro instante; con un empujón en curso, la de cuando termine (como _reloj): si no, los golpes quedarían corridos.
+    _posicionEn(t) { return envolver((t - deck._reloj().cero) * tasa, bucle); },
     // Suma `v` a la velocidad del deck, tempo incluido (0,05 = 5 % más rápido; negativo, más lento; a lo sumo ±50 %) durante EMPUJE_S y vuelve sola
     // a la normal. Llamarlo otra vez antes de que termine lo renueva. Sólo sonando: si no, false y no cambia nada.
     empujar(v) {
@@ -776,17 +782,20 @@ export function crearMotor({ sampleRate = TASA_DJ, latencyHint = 'interactive', 
     },
     // ── Tempo (DJ-TREN-2, tempo.js): el fader de 0 a 1 (0,5 = 0 %, 1 = lo más rápido) y su rango en %. No finito o un rango que no
     // existe → false, sin cambiar nada.
-    fijarTempo(lado, v) {
-      if (!(lado in decks) || !finito(v)) return false;
+    fijarTempo(lado, v, rango = tempos[lado]?.rango) {
+      if (!(lado in decks) || !finito(v) || !RANGOS_TEMPO.includes(rango)) return false;
+      tempos[lado].rango = rango;
       tempos[lado].pos = recortar(v, 0, 1);
       decks[lado]._fijarTasa(tasaTempo(tempos[lado].pos, tempos[lado].rango));
       avisar();
       return true;
     },
-    fijarRangoTempo(lado, rango) {
-      if (!(lado in decks) || !RANGOS_TEMPO.includes(rango)) return false;
-      tempos[lado].rango = rango;
-      return motor.fijarTempo(lado, tempos[lado].pos);
+    fijarRangoTempo(lado, rango) { return lado in decks && rango !== undefined && motor.fijarTempo(lado, tempos[lado].pos, rango); },
+    // Los dos sonando: mueve `lado` a cuenta(su posición, la del otro), las dos en el mismo instante. Si no, false y no cambia nada.
+    acomodar(lado, cuenta) {
+      const otro = decks[lado === 'A' ? 'B' : 'A'];
+      if (!(lado in decks) || !decks[lado].estado().sonando || !otro.estado().sonando) return false;
+      return decks[lado]._mover((pos, t) => cuenta(pos, otro._posicionEn(t)));
     },
     tempo(lado) { return { ...tempos[lado], tasa: tasaTempo(tempos[lado].pos, tempos[lado].rango) }; },
     // Los valores objetivo (copia): los del control y lo que se le pide a cada AudioParam. `tasa` es la de las

@@ -21,6 +21,7 @@ const esBpm = (b) => finito(b) && b >= BPM_TOPE_MIN && b <= BPM_TOPE_MAX;
 const crear = (bpm, uno, firme) => Object.freeze({ bpm, uno, firme });
 export const SIN_REJILLA = crear(null, null, false);
 
+export const esFirme = (r) => !!r && r.firme && esBpm(r.bpm);
 // El resultado de analizarRitmo -> una rejilla.
 export const deAnalisis = (r) => (r && esBpm(r.bpm) && finito(r.primero) ? crear(r.bpm, r.primero, r.firme === true) : SIN_REJILLA);
 

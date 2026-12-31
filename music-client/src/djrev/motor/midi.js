@@ -59,6 +59,7 @@ const ctl = (funcion, lado, verificado, invertir = false) => Object.freeze({ fun
 // El fader de TEMPO (DJ-TREN-2): CC 0 y 32 (MSB y LSB), canal 1 = A, 2 = B, medidos. El SENTIDO no esta medido: 1 = un valor mayor es
 // mas rapido (se supone que crece al bajarlo). Si bajar el fader frena, se cambia a -1 aca y nada mas.
 export const SENTIDO_TEMPO = 1;
+const CERCA_TEMPO = 0.004;   // de la carrera del fader: tan cerca ya no se nota
 export const MAPA_DDJ400 = Object.freeze({
   '1:19': ctl('volumen', 'A', true), '2:19': ctl('volumen', 'B', true), '7:31': ctl('crossfader', null, true),
   '1:4': ctl('trim', 'A', true), '1:7': ctl('agudos', 'A', true), '1:11': ctl('medios', 'A', true), '1:15': ctl('graves', 'A', true),
@@ -99,6 +100,7 @@ export const MAPA_BOTONES = Object.freeze({
   '2:n16': accionBoton('bucle-in', 'B', false), '2:n17': accionBoton('bucle-out', 'B', false), '2:n77': accionBoton('bucle-reloop', 'B', false),
   '7:n70': accionBoton('cargar', 'A', false), '7:n71': accionBoton('cargar', 'B', false),
   '1:n84': accionBoton('audifonos', 'A', false), '2:n84': accionBoton('audifonos', 'B', false),
+  '1:n88': accionBoton('sync', 'A', false), '2:n88': accionBoton('sync', 'B', false),
 });
 // Girar BROWSE: CC 64 del canal 7, RELATIVO en complemento a dos (medido): 1, 2... = pasos a la derecha; 127, 126... = a la izquierda.
 // SENTIDO_BROWSE 1 = a la derecha baja por la lista. Como el jog, se lee antes que el combinador y sin el filtro de duplicados.
@@ -240,6 +242,18 @@ export function crearConexionMidi({ motor, diag = false, alCambiar = () => {}, a
   const notasActivas = controlesActivos(diag, mapaNotas);
   const cueApretado = { A: false, B: false };   // CUE de transporte apretado por lado (para soltarlo si se pierde la entrada)
 
+  // TOMA SUAVE del fader de tempo (6c): SYNC cambia el tempo y el fader fisico se queda donde estaba. Hasta que pase por el valor nuevo no
+  // manda nada: si no, tocarlo haria brincar la velocidad. `fisico` = lo ultimo que mando cada uno (null = no se sabe).
+  const fisico = { A: null, B: null }, espera = { A: false, B: false };
+  function tomaTempo(lado, v) {
+    const antes = fisico[lado];
+    fisico[lado] = v;
+    if (!espera[lado]) return true;
+    const meta = motor.tempo(lado).pos;
+    if (Math.abs(v - meta) <= CERCA_TEMPO || (antes !== null && (antes < meta) !== (v < meta))) espera[lado] = false;
+    return !espera[lado];
+  }
+
   const poner = (e, n = nombre) => {
     if (estado === e && nombre === n) return;
     estado = e; nombre = n;
@@ -303,6 +317,7 @@ export function crearConexionMidi({ motor, diag = false, alCambiar = () => {}, a
     const c = activos[r.clave];
     if (!c) return;
     if (!dedup.nuevo(r.clave, r.pos)) return;
+    if (c.funcion === 'tempo' && !tomaTempo(c.lado, valorParaMotor(c, r.pos))) return;
     const perilla = ES_PERILLA.has(c.funcion);
     const ok = perilla ? silencio(() => aplicar(motor, c, r.pos)) : aplicar(motor, c, r.pos);   // 1.º el setter
     if (!ok) return;
@@ -328,6 +343,7 @@ export function crearConexionMidi({ motor, diag = false, alCambiar = () => {}, a
     // Entrada nueva (o la misma que volvió): sin estado viejo de 14 bits ni de duplicados.
     combinador.reiniciar();
     dedup.reiniciar();
+    fisico.A = fisico.B = null;
     // La perilla física pudo moverse mientras no estaba enganchada: todas vuelven a «sin sincronizar».
     if (sincronizadas.size) { sincronizadas.clear(); alCambiar(); }
   }
@@ -389,6 +405,8 @@ export function crearConexionMidi({ motor, diag = false, alCambiar = () => {}, a
     autoConectar,
     cerrar,
     olvidarCues,
+    // SYNC movio el tempo de ese lado: el fader fisico espera a pasar por ahi.
+    esperarTempo(lado) { espera[lado] = fisico[lado] === null || Math.abs(fisico[lado] - motor.tempo(lado).pos) > CERCA_TEMPO; },
     estado: () => ({ estado, nombre }),
     sinSincronizar: (lado, funcion) => estado === 'conectado' && perillasActivas.has(`${lado}:${funcion}`) && !sincronizadas.has(`${lado}:${funcion}`),
   };

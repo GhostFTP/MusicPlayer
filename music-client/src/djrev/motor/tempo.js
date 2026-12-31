@@ -15,6 +15,12 @@ export function tasaTempo(pos, rango) {
   if (m <= ZONA_MUERTA) return 1;
   return 1 + (Math.sign(d) * ((m - ZONA_MUERTA) / (1 - ZONA_MUERTA)) * rango) / 100;
 }
+// Al reves: la posicion que da esa velocidad con ese rango, o null si no alcanza. Tan cerca de 1 que no se nota (3 ms por minuto): el centro.
+export function posTempo(tasa, rango) {
+  const y = ((tasa - 1) * 100) / rango, x = Math.min(1, Math.max(-1, y));
+  if (!(Math.abs(y - x) < 1e-9)) return null;
+  return Math.abs(tasa - 1) < 0.00005 ? 0.5 : (1 + Math.sign(x) * (Math.abs(x) * (1 - ZONA_MUERTA) + ZONA_MUERTA)) / 2;
+}
 export const siguienteRango = (rango) => RANGOS_TEMPO[(RANGOS_TEMPO.indexOf(rango) + 1) % RANGOS_TEMPO.length];
 // 1.0213 → «+2,1 %»; 1 → «0,0 %».
 export function textoTempo(tasa) {

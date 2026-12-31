@@ -3350,6 +3350,47 @@ if (soloBloque('principal')) try {   // A1: DJ_SOLO, ver el final
   ok('bp8_sin_errores', errores.length === errBp, { errores: errores.slice(errBp) });
   await recargarDj({ permiso: 'granted' }, '/dj');
   }
+  // ── sy (rebanada 6, 6c): SYNC. En A un bombo a 120 y en B a 126 (el primero, en 0,25 s), escritos al decodificar en el orden de carga.
+  {
+  const errSy = errores.length, sy = (l) => p.locator(sel(l, '.dj-sync')), avisoSy = () => p.evaluate(() => document.querySelector('.dj-ddj-aviso').textContent);
+  await p.evaluate(() => { for (const k of Object.keys(localStorage)) if (/ritmo:|onda$/.test(k)) localStorage.removeItem(k); });
+  await recargarDj({ permiso: 'granted' }, '/dj'); await esperarMidi('conectado');
+  await p.evaluate(() => {
+    const P = BaseAudioContext.prototype, v = P.decodeAudioData; window.__syBpm = [120, 126];
+    P.decodeAudioData = async function (...a) { const b = await v.apply(this, a), fs = b.sampleRate, bpm = window.__syBpm.shift(); if (bpm) for (let c = 0; c < b.numberOfChannels; c++) { const d = b.getChannelData(c); for (let t = 0.25; t < b.duration; t += 60 / bpm) { const n = Math.round(t * fs); for (let i = 0; i < 4000 && n + i < d.length; i++) d[n + i] = 0.5 * Math.sin((2 * Math.PI * 60 * i) / fs) * Math.exp(-i / 900); } } return b; };
+  });
+  const bpmSy = (l) => p.evaluate((l) => document.querySelector(`.dj-ritmo[data-lado="${l}"] .dj-ritmo-numero`).textContent, l), esperarSy = (l, t, ms = 8000) => esperar(async () => ((await bpmSy(l)) === t ? t : null), ms, 50);
+  // Cuanto le falta al golpe de B para caer con el de A, en golpes, los dos leidos en el mismo cuadro (con las rejillas de verdad).
+  const faseSy = () => p.evaluate(() => new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(() => { const x = (l, bpm) => ((Number(document.querySelector(`.dj-deck[data-lado="${l}"] .dj-deck-seek`).value) - 0.25) * bpm) / 60; const d = x('B', 126) - x('A', 120); res(d - Math.round(d)); }))));
+  const sy1 = { vacio: [await sy('A').isDisabled(), await sy('B').isDisabled()] };
+  await enviarMidi([[0x91, 88, 127]]); await dosCuadros(); sy1.aviso = await avisoSy();
+  await cargarEn('A', n1); await esperarSy('A', '120,0'); sy1.uno = await sy('A').isDisabled();
+  await cargarEn('B', n2); await esperarSy('B', '126,0'); sy1.dos = await sy('B').isDisabled();
+  ok('sy1_sync_pide_una_cancion_en_cada_deck', sy1.vacio.every(Boolean) && /Falta el deck B/.test(sy1.aviso) && sy1.uno && !sy1.dos, sy1);
+  const sy2 = {};
+  await fijar('A', 20.1); await fijar('B', 33.4); sy2.antes = (await deck('B')).pos ?? await p.locator(sel('B', '.dj-deck-seek')).inputValue();
+  await sy('B').focus(); await p.keyboard.press('Space'); await dosCuadros(); sy2.espacio = await bpmSy('B');
+  await sy('B').click(); await dosCuadros(); sy2.B = await bpmSy('B'); sy2.A = await bpmSy('A'); sy2.fader = Number(await p.locator(sel('B', '.dj-tempo-rango')).inputValue()); sy2.quieto = (await deck('B')).pos ?? await p.locator(sel('B', '.dj-deck-seek')).inputValue(); sy2.aviso = await avisoSy();
+  ok('sy2_en_pausa_solo_el_bpm', sy2.espacio === '126,0' && sy2.B === '120,0' && sy2.A === '120,0' && sy2.fader < 0.3 && sy2.quieto === sy2.antes && sy2.aviso === '', sy2);
+  const sy3 = {};
+  await p.dblclick(sel('B', '.dj-tempo-rango')); await p.locator(sel('A', '.dj-play')).click(); await p.locator(sel('B', '.dj-play')).click(); await esperarDeck('B', (d) => d.estado === 'sonando', 2000); await sleep(300);
+  await enviarMidi([[0x91, 88, 127], [0x91, 88, 0]]); await sleep(150); sy3.B = await bpmSy('B'); sy3.fases = [await faseSy()]; await sleep(1500); sy3.fases.push(await faseSy()); sy3.estados = [(await deck('A')).estado, (await deck('B')).estado];
+  ok('sy3_sonando_junta_los_golpes_y_no_se_corren', sy3.B === '120,0' && sy3.fases.every((x) => Math.abs(x) < 0.02) && sy3.estados.join() === 'sonando,sonando', sy3);
+  // Con un bucle de largo cualquiera girando en B y los audifonos aparte: dos toques seguidos, siguen los golpes y sigue adentro.
+  const sy3b = {};
+  await p.locator(sel('B', '.dj-bucle-in')).click(); await sleep(1250); await p.locator(sel('B', '.dj-bucle-out')).click(); await sleep(200); await sy('B').click(); await sy('B').click(); await sleep(120); sy3b.fase = await faseSy(); sy3b.gira = await p.locator(sel('B', '.dj-bucle-reloop')).getAttribute('aria-pressed'); await p.locator(sel('B', '.dj-bucle-reloop')).click();
+  ok('sy3b_con_un_bucle_girando', Math.abs(sy3b.fase) < 0.02 && sy3b.gira === 'true', sy3b);
+  const sy4 = {};
+  await enviarMidi([[0xb1, 0, 100]]); await dosCuadros(); sy4.lejos = await bpmSy('B'); await enviarMidi([[0xb1, 0, 90]]); await dosCuadros(); sy4.baja = await bpmSy('B'); await enviarMidi([[0xb1, 0, 10]]); await dosCuadros(); sy4.paso = await bpmSy('B');
+  ok('sy4_el_fader_fisico_no_brinca_tras_sync', sy4.lejos === '120,0' && sy4.baja === '120,0' && sy4.paso !== '120,0', sy4);
+  const sy5 = {};
+  await p.locator(sel('A', '.dj-play')).click(); await p.locator(sel('B', '.dj-play')).click(); await esperarDeck('B', (d) => d.estado === 'pausa', 2000);
+  await cargarEn('B', n3); await esperarSy('B', '?'); await sy('A').click(); await dosCuadros(); sy5.aviso = await avisoSy(); sy5.A = await bpmSy('A');
+  ok('sy5_sin_ritmo_claro_avisa_y_no_toca_nada', /ritmo del deck B no es claro/.test(sy5.aviso) && sy5.A === '120,0', sy5);
+  await p.evaluate(() => { for (const k of Object.keys(localStorage)) if (/ritmo:|onda$/.test(k)) localStorage.removeItem(k); });
+  ok('sy6_sin_errores', errores.length === errSy, { errores: errores.slice(errSy) });
+  await recargarDj({ permiso: 'granted' }, '/dj');
+  }
   // ── cr (sub-paso e4a): recordar el cue entre recargas (localStorage 'djCue') ──
   // El runner lanza Chromium con --autoplay-policy=no-user-gesture-required: un contexto creado sin gesto NO queda
   // 'suspended' acá, así que «no se abrió nada» se mide CONTANDO setSinkId y contextos de cue (cueCtx), no por estados.
@@ -4300,7 +4341,7 @@ function soloCfg() {
   const pref = (process.env.DJ_SOLO ?? '').split(',').map((s) => s.trim()).filter(Boolean);
   soloCfg.v = {
     pref: pref.length ? pref : null, cortar: process.env.DJ_CORTAR === '1', corridos: [], actual: null, sinBloque: [], filtrado: false,
-    bloques: { principal: ['p', 'd', 'f', 'm', 'x', 'cf', 'tp', 'pl', 'sp', 'r', 'k', 'kt', 'js', 'on', 'h', 'v', 'cd', 'cc', 'cs', 'ce', 'pc', 'ct', 'cr', 't', 'md', 'bu', 'bd', 'bp'], ar: ['ar'], color: ['pe', 'pm'] },
+    bloques: { principal: ['p', 'd', 'f', 'm', 'x', 'cf', 'tp', 'pl', 'sp', 'r', 'k', 'kt', 'js', 'on', 'h', 'v', 'cd', 'cc', 'cs', 'ce', 'pc', 'ct', 'cr', 't', 'md', 'bu', 'bd', 'bp', 'sy'], ar: ['ar'], color: ['pe', 'pm'] },
     depende: { pm12_pl_y_pe_siguen_pasando: ['principal', 'color'] },
   };
   return soloCfg.v;
