@@ -19,7 +19,11 @@ import BucleDj from './BucleDj.jsx';
 import TempoDj, { pintarTempo } from './TempoDj.jsx';
 import { siguienteRango, TEMPO_INICIAL } from './motor/tempo.js';
 import { crearMedidores, pintarMedidores, BarraNivel, MasterDj } from './MedidorDj.jsx';
-import { calcularPicos, dibujarOnda, SEGUNDOS_VISTA } from './onda.js';
+import { calcularPicos, calcularBandas, dibujarOnda, leerVista, usaBandas, CLAVE_ONDA, SEGUNDOS_VISTA } from './onda.js';
+import { analizarRitmo } from './motor/ritmo.js';
+import { crearRejillas, deAnalisis, deToques, afinar, SIN_REJILLA } from './rejilla.js';
+import RitmoDj, { pintarBpm } from './RitmoDj.jsx';
+import VistasDj from './VistasDj.jsx';
 import { CLAVE_COLORES, leerColores, elegirColor, serializarColores, fondoLetra, PALETA, PREDETERMINADO, nombreMuestra } from './colores.js';
 
 // DJRev / la consola del Modo DJ: el motor, los dos decks, la Mezcla, el cue y la Biblioteca (DJ-V2 0c2: sale de
@@ -68,6 +72,7 @@ function accionMidi(c, accion) {
   if (accion === 'cue-soltar') return soltarGesto(c, 'midi', false);
   return false;
 }
+const nuevaOnda = () => ({ canvas: null, g: null, picos: null, gen: 0, hecho: null, buffer: null, clave: null, auto: null, bandas: null, pidio: {} });
 const TITULO_CUE_TRANSPORTE = 'Mantén apretado para escuchar desde el punto cue; al soltar, vuelve a él';
 
 // 3a-3: la geometría del plato (PlatoDj), en unidades del viewBox (240 de lado; en pantalla, hasta 240 px o, en tres columnas, 300).
@@ -119,6 +124,12 @@ function ConsolaDj({ diag, proveedor }) {
   const padsRef = useRef(null);
   if (!padsRef.current) padsRef.current = crearPads(almacen);
   const refrescar = useCallback(() => setVersion((v) => v + 1), []);
+  // Rebanada 6, 6b: las rejillas corregidas, por pista (rejilla.js), y la vista de las ondas (onda.js). El rAF lee la vista del ref.
+  const rejillasRef = useRef(null);
+  if (!rejillasRef.current) rejillasRef.current = crearRejillas(almacen);
+  const [vistaOnda, setVistaOnda] = useState(() => leerVista(almacen.leer(CLAVE_ONDA)));
+  const vistaOndaRef = useRef(vistaOnda);
+  const [menuOndas, setMenuOndas] = useState(null);   // 'A' o 'B' (que BPM se esta corrigiendo), 'onda' (las vistas) o null: uno a la vez
   // Avisos del motor → a lo sumo UN render por cuadro. `pendienteRef` se apaga en cada render ya pintado
   // (useLayoutEffect de abajo): si el ratón ya forzó el render, el cuadro no repite otro.
   const pendienteRef = useRef(false);
@@ -205,7 +216,7 @@ function ConsolaDj({ diag, proveedor }) {
     } : null;
     if (expuestoCue) window.__djCue = expuestoCue;
     setVersion((v) => v + 1);
-    const controles = controlesRef.current;
+    const controles = controlesRef.current, ondas = ondasRef.current;
     return () => {
       quitar();
       cancelAnimationFrame(cuadro);
@@ -214,7 +225,7 @@ function ConsolaDj({ diag, proveedor }) {
       for (const lado of LADOS) cortarCue(transportes[lado]);   // antes de cerrar el motor: el deck todavía responde
       if (transportesRef.current === transportes) transportesRef.current = { A: null, B: null };
       if (jogsRef.current === jogs) jogsRef.current = { A: null, B: null };
-      for (const lado of LADOS) { controles[lado]?.abort(); controles[lado] = null; }
+      for (const lado of LADOS) { controles[lado]?.abort(); controles[lado] = null; ondas[lado].buffer = null; }
       m.cerrar();          // también cierra la conexión MIDI (alCerrar)
       conexion.cerrar();   // idempotente
       if (expuesto && window.__djMidi === expuesto) delete window.__djMidi;
@@ -228,6 +239,51 @@ function ConsolaDj({ diag, proveedor }) {
 
   const [ui, setUi] = useState({ A: DECK_VACIO, B: DECK_VACIO });
   const ponerUi = useCallback((lado, cambios) => setUi((u) => ({ ...u, [lado]: { ...u[lado], ...cambios } })), []);
+
+  // Rebanada 6, 6b: lo que sale del buffer despues de los picos, por partes y a lo sumo una vez por carga (o.pidio). La rejilla automatica
+  // (motor/ritmo.js) no se calcula si la pista ya trae una corregida; las bandas, solo con una vista que las use.
+  const pedir = useCallback(async (lado, que, calcular) => {
+    const m = motorRef.current, o = ondasRef.current[lado], { gen, buffer } = o;
+    if (!m || !buffer || !o.picos || o[que] || o.pidio[que] === gen) return;
+    o.pidio[que] = gen;
+    const vigente = () => motorRef.current === m && o.gen === gen;
+    let r = null;
+    try { r = await calcular(buffer, { vigente }); } catch { /* sin ese dato: el deck funciona igual */ }
+    if (!vigente()) return;
+    o[que] = que === 'auto' ? deAnalisis(r) : r;
+    refrescar();
+  }, [refrescar]);
+  const pedirRitmo = useCallback((lado) => { if (!rejillasRef.current.de(ondasRef.current[lado].clave)) pedir(lado, 'auto', analizarRitmo); }, [pedir]);
+  const pedirBandas = useCallback((lado) => { if (usaBandas(vistaOndaRef.current)) pedir(lado, 'bandas', calcularBandas); }, [pedir]);
+  const elegirVista = useCallback((id) => {
+    if (id === vistaOndaRef.current) return;
+    vistaOndaRef.current = id;
+    setVistaOnda(id);
+    almacen.escribir(CLAVE_ONDA, id);
+    for (const lado of LADOS) pedirBandas(lado);
+  }, [almacen, pedirBandas]);
+  const afinandoRef = useRef(new Map());   // clave -> la tanda de toques que se esta afinando
+  // Una correccion es de la pista: vale en los dos decks. null = volver a la automatica.
+  const corregirRitmo = useCallback((lado, rejilla) => {
+    const { clave } = ondasRef.current[lado];
+    afinandoRef.current.delete(clave);   // lo ultimo que se hizo a mano manda sobre un afinado en curso
+    if (rejilla) rejillasRef.current.guardar(clave, rejilla); else rejillasRef.current.borrar(clave);
+    for (const l of LADOS) pedirRitmo(l);
+    refrescar();
+  }, [pedirRitmo, refrescar]);
+  // Los toques dan el tempo aproximado y cual es el 1; el analisis los afina para toda la pista (rejilla.js, afinar).
+  const ritmoTocado = useCallback(async (lado, toques, clave) => {
+    const base = deToques(toques), m = motorRef.current, o = ondasRef.current[lado], { gen, buffer } = o;
+    if (!m || !base || !buffer || o.clave !== clave) return;
+    const afinandoAhora = afinandoRef.current;
+    afinandoAhora.set(clave, toques);
+    refrescar();
+    const vigente = () => motorRef.current === m && o.gen === gen && afinandoAhora.get(clave) === toques;
+    let fina = base;
+    try { fina = await afinar(base, (cerca) => analizarRitmo(buffer, { cerca, vigente })); } catch { /* valen los toques */ }
+    if (vigente()) corregirRitmo(lado, fina);
+    else if (afinandoAhora.get(clave) === toques) afinandoAhora.delete(clave);
+  }, [corregirRitmo, refrescar]);
 
   // `ddj`: la pidio LOAD. Usa el contexto que ya existe (no lo crea ni abre la salida de audifonos) y, si el deck empezo a sonar
   // mientras bajaba, no lo pisa.
@@ -274,14 +330,18 @@ function ConsolaDj({ diag, proveedor }) {
     // cortan; mientras se calcula, la onda va vacia y el deck ya se puede tocar.
     const onda = ondasRef.current[lado];
     const gen = ++onda.gen;
-    onda.picos = null;
+    onda.picos = onda.bandas = onda.auto = null;
+    onda.buffer = r.buffer;
+    onda.clave = pista.clave;
     if (onda.canvas) delete onda.canvas.dataset.picos;
     calcularPicos(r.buffer, { vigente: () => motorRef.current === m && onda.gen === gen }).then((picos) => {
       if (!picos) return;
       onda.picos = picos;
       if (onda.canvas) onda.canvas.dataset.picos = String(picos.length);
-    }, () => { /* sin onda: el deck funciona igual */ });
-  }, [ponerUi]);
+      pedirRitmo(lado);
+      pedirBandas(lado);
+    }, () => { if (onda.gen === gen) { onda.auto = SIN_REJILLA; refrescar(); } /* sin onda ni BPM: el deck funciona igual */ });
+  }, [ponerUi, pedirRitmo, pedirBandas, refrescar]);
 
   // DJ-TREN-2, bloque 3: el tempo. El fader va en silencio y pinta sus nodos (0 renders); el rango si repinta (cambia su boton).
   const moverTempo = useCallback((lado, v) => {
@@ -303,9 +363,10 @@ function ConsolaDj({ diag, proveedor }) {
   // escribe el plato (la marca y el anillo), por ref y sin React.
   // { tiempo, rango, arrastrando, ultimo, ultimoTxt, plato, marca, anillo, ultimoAng, ultimoOff, dur }
   const vistasRef = useRef({ A: null, B: null });
-  // DJ-TREN-1, bloque 4: la onda de cada lado = { canvas, g, picos, gen, hecho }. `hecho` = lo ultimo dibujado (posicion en
+  // DJ-TREN-1, bloque 4: la onda de cada lado = { canvas, g, picos, gen, hecho } y, desde 6b, { buffer, clave, auto, bandas, pidio }. `hecho` = lo ultimo dibujado (posicion en
   // pixeles, picos, color y tamano): si nada cambio, el cuadro no dibuja.
-  const ondasRef = useRef({ A: { canvas: null, g: null, picos: null, gen: 0, hecho: null }, B: { canvas: null, g: null, picos: null, gen: 0, hecho: null } });
+  const ondasRef = useRef({ A: nuevaOnda(), B: nuevaOnda() });
+  const ritmosRef = useRef({ A: {}, B: {} });   // los nodos del BPM de cada lado (pintarBpm)
   const medidoresRef = useRef(null);   // DJ-TREN-3: las barras de nivel (MedidorDj.jsx), escritas por el mismo cuadro
   if (!medidoresRef.current) medidoresRef.current = crearMedidores();
   useEffect(() => {
@@ -334,7 +395,8 @@ function ConsolaDj({ diag, proveedor }) {
           const off = offsetAnillo(pos, v.dur, PLATO_CIRC);
           if (debeEscribirAnillo(off, v.ultimoOff)) { v.anillo.setAttribute('stroke-dashoffset', off.toFixed(2)); v.ultimoOff = off; }
         }
-        const o = ondasRef.current[lado];
+        const o = ondasRef.current[lado], corregida = rejillasRef.current.de(o.clave), rejilla = corregida ?? o.auto;
+        pintarBpm(ritmosRef.current[lado], { cargado: !!o.buffer, rejilla, tasa: m.tempo(lado).tasa, corregida: !!corregida });
         if (o.g && o.cssAncho > 0) {
           const k = Math.min(2, window.devicePixelRatio || 1);
           const ancho = Math.round(o.cssAncho * k), alto = Math.round(o.cssAlto * k), color = coloresRef.current[lado];
@@ -342,13 +404,13 @@ function ConsolaDj({ diag, proveedor }) {
           // que se oye (dos pistas a la misma velocidad se ven parejas).
           const seg = SEGUNDOS_VISTA * m.tempo(lado).tasa;
           const px = o.picos || m.decks[lado].bucle() ? Math.round((pos * ancho * 4) / seg) / 4 : 0;   // al cuarto de pixel
-          const h = o.hecho, bucle = m.decks[lado].bucle();
-          if (!h || h.bucle !== bucle || h.px !== px || h.seg !== seg || h.picos !== o.picos || h.color !== color || h.ancho !== ancho || h.alto !== alto) {
+          const h = o.hecho, bucle = m.decks[lado].bucle(), vista = vistaOndaRef.current;
+          if (!h || h.rejilla !== rejilla || h.vista !== vista || h.bandas !== o.bandas || h.bucle !== bucle || h.px !== px || h.seg !== seg || h.picos !== o.picos || h.color !== color || h.ancho !== ancho || h.alto !== alto) {
             // El tamaño se aplica pegado al dibujo: asignarlo borra el canvas, y al redimensionar se vería vacío.
             if (o.canvas.width !== ancho) o.canvas.width = ancho;
             if (o.canvas.height !== alto) o.canvas.height = alto;
-            dibujarOnda(o.g, { picos: o.picos, pos: (px * seg) / ancho, ancho, alto, color, segundos: seg, bucle });
-            o.hecho = { bucle, px, seg, picos: o.picos, color, ancho, alto };
+            dibujarOnda(o.g, { picos: o.picos, pos: (px * seg) / ancho, ancho, alto, color, segundos: seg, bucle, vista, bandas: o.bandas, rejilla, duracion: v.dur, k });
+            o.hecho = { rejilla, vista, bandas: o.bandas, bucle, px, seg, picos: o.picos, color, ancho, alto };
           }
         }
       }
@@ -413,10 +475,22 @@ function ConsolaDj({ diag, proveedor }) {
       puntos={padsRef.current.de(motor?.decks[lado].estado().meta?.pista?.clave)} onPad={tocarPadDe} onBucle={tocarBucle}
       tempo={motor?.tempo(lado) ?? null} onTempo={moverTempo} onRango={cambiarRango} />
   );
+  const ritmo = (lado) => {
+    const o = ondasRef.current[lado], corregida = rejillasRef.current.de(o.clave);
+    return (
+      <RitmoDj lado={lado} color={colores[lado]} reg={ritmosRef.current[lado]} clave={o.clave} abierto={menuOndas === lado} onAbrir={setMenuOndas}
+        rejilla={corregida ?? o.auto} corregida={!!corregida} afinando={afinandoRef.current.has(o.clave)} cargado={!!o.buffer} sonando={!!motor?.decks[lado].estado().sonando}
+        posicion={() => motorRef.current?.decks[lado].posicion() ?? 0} onCorregir={corregirRitmo} onRitmo={ritmoTocado} />
+    );
+  };
   return (
     <>
       <AvisoDdj aviso={avisoDdj} onFin={setAvisoDdj} />
-      <OndasDj ondas={ondasRef.current} />
+      <div className="dj-panel-ondas">
+        <div className="dj-ritmos">{ritmo('A')}{ritmo('B')}</div>
+        <OndasDj ondas={ondasRef.current} />
+        <VistasDj vista={vistaOnda} color={colores.A} abierto={menuOndas === 'onda'} onAbrir={setMenuOndas} onElegir={elegirVista} />
+      </div>
       <div className="dj-decks" ref={decksRef}>
         {deck('A')}
         <MezclaDj motor={motor} refrescar={refrescar} enSilencio={enSilencio} midi={midi} onConectarMidi={conectarMidi}
@@ -437,7 +511,7 @@ function ConsolaDj({ diag, proveedor }) {
   );
 }
 
-// DJ-TREN-1, bloque 4: las dos ondas, A arriba y B abajo, a todo el ancho; la linea fija del centro es donde va la pista
+// DJ-TREN-1, bloque 4: las dos ondas, A arriba y B abajo, entre el BPM de cada una y el boton de la vista; la linea fija del centro es donde va la pista
 // (dj.css). Decorativas (aria-hidden: la posicion la dicen la barra y los tiempos). React monta los canvas una vez; el
 // ResizeObserver solo anota su tamano CSS, y el rAF de la consola les pone los pixeles (a lo sumo 2 por pixel CSS) y los dibuja. Con movimiento reducido
 // siguen avanzando, como el anillo: son la posicion de la pista, no un adorno.

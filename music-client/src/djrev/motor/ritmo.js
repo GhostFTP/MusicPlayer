@@ -1,5 +1,5 @@
 // MODO DJ - el BPM y la rejilla de una pista (rebanada 6, 6a). PURO: sin imports, sin DOM y sin audio; el reloj y el ceder se
-// reciben (lo prueba dj-unit con node). En 6a todavia no lo usa nadie: las rayas y SYNC lo van a usar.
+// reciben (lo prueba dj-unit con node). Lo usa la consola al cargar una pista (rejilla.js dice como se corrige).
 //
 // Sale del AudioBuffer que el deck YA tiene decodificado. Se trabaja por PARTES de a lo sumo PARTE_MS, cediendo el hilo entre una y otra
 // (como calcularPicos), y `vigente()` en false (otra pista, consola cerrada) lo corta.
@@ -15,6 +15,9 @@
 //      firme si TRAMOS_MIN de ellos tienen ritmo y caen en su lugar, a lo sumo FUERA_MAX lo tienen corrido (mas de FUERA_CICLOS de
 //      tiempo) y la mediana de lo que se corren es chica. Puede quedar corrida en un pedazo. Si no (banda sin metronomo, cambios de tempo, sin bateria), `firme` es false: NO hay que dibujarla ni usarla.
 //
+// CERCA (6b): con `cerca` = { bpm, tiempo } (lo que marco una persona) el tempo se busca solo a CERCA de ahi, y la fase, junto a ese
+// tiempo (s): los toques dicen cual es el tempo y el analisis lo afina para toda la pista.
+//
 // La rejilla es CONSTANTE: tiempo n = primero + n * 60 / bpm, en segundos de pista. No dice cual es el 1 del compas.
 
 export const BPM_MIN = 70, BPM_MAX = 180;
@@ -27,6 +30,7 @@ const COHERENCIA_MIN = 0.08;          // 0 = ataques en cualquier lado, 1 = todo
 const DURACION_MIN_S = 10;
 const PARTE_MS = 6;
 const TASA = 22050, N = 1024, SALTO = 110, BANDAS = 8, GRAVES = 3;
+const CERCA = 0.04;
 const RETRASO = 0.873;                // del comienzo de la ventana al ataque que la hace subir, en ventanas (medido con clics: dj-unit)
 
 const SIN_RITMO = Object.freeze({ bpm: null, primero: null, firme: false, fuerza: 0, deriva: null });
@@ -90,7 +94,7 @@ function coherencia(curva, f, desde = 0, hasta = curva.length) {
 const corrimiento = (a, b) => { const d = a - b; return d - Math.round(d); };   // en ciclos, por el camino corto
 
 // Las cuentas, como generador: cada `yield` es un lugar donde se puede ceder el hilo.
-function* analizar(buffer) {
+function* analizar(buffer, cerca) {
   if (!(buffer.duration >= DURACION_MIN_S)) return SIN_RITMO;
   const t = (tablas ??= armarTablas());
   const canales = [];
@@ -134,27 +138,29 @@ function* analizar(buffer) {
   }
   const curva = sobresale(todas, tasa), bajos = sobresale(graves, tasa);
 
-  // 2. Tempo grueso.
-  const largo = Math.ceil((tasa * 60 * 4) / BPM_MIN) + 2, ac = new Float64Array(largo + 1);
-  for (let l = Math.floor((tasa * 60) / BPM_MAX) - 1; l <= largo && l < nf; l++) {
-    let s = 0;
-    for (let i = l; i < nf; i++) s += curva[i] * curva[i - l];
-    ac[l] = s / (nf - l);
-    if ((l & 3) === 0) yield;
-  }
-  const en = (l) => { const k = Math.floor(l); return ac[k] + (ac[k + 1] - ac[k]) * (l - k); };
-  let grueso = null, mejor = 0;
-  for (let b = BPM_MIN; b <= BPM_MAX; b += 0.25) {
-    const l = (tasa * 60) / b, peso = Math.exp(-0.5 * (Math.log2(b / 120) / 0.7) ** 2);
-    const p = peso * (en(l) + en(2 * l) + en(3 * l) + en(4 * l));
-    if (p > mejor) { mejor = p; grueso = b; }
+  // 2. Tempo grueso (con `cerca`, ya se sabe).
+  let grueso = cerca?.bpm ?? null, mejor = 0;
+  if (!cerca) {
+    const largo = Math.ceil((tasa * 60 * 4) / BPM_MIN) + 2, ac = new Float64Array(largo + 1);
+    for (let l = Math.floor((tasa * 60) / BPM_MAX) - 1; l <= largo && l < nf; l++) {
+      let s = 0;
+      for (let i = l; i < nf; i++) s += curva[i] * curva[i - l];
+      ac[l] = s / (nf - l);
+      if ((l & 3) === 0) yield;
+    }
+    const en = (l) => { const k = Math.floor(l); return ac[k] + (ac[k + 1] - ac[k]) * (l - k); };
+    for (let b = BPM_MIN; b <= BPM_MAX; b += 0.25) {
+      const l = (tasa * 60) / b, peso = Math.exp(-0.5 * (Math.log2(b / 120) / 0.7) ** 2);
+      const p = peso * (en(l) + en(2 * l) + en(3 * l) + en(4 * l));
+      if (p > mejor) { mejor = p; grueso = b; }
+    }
   }
   if (grueso === null) return SIN_RITMO;   // silencio
 
   // 3. Tempo fino: primero de a 0,02 y despues de a 0,002.
   const junta = (b) => coherencia(curva, b / 60 / tasa).m + coherencia(curva, b / 30 / tasa).m;
   let bpm = grueso;
-  for (const [ancho, fino] of [[1.5, 0.02], [0.03, 0.002]]) {
+  for (const [ancho, fino] of [[cerca ? grueso * CERCA : 1.5, 0.02], [0.03, 0.002]]) {
     const centro = bpm;
     mejor = -1;
     for (let i = -Math.round(ancho / fino); i <= Math.round(ancho / fino); i++) {
@@ -164,12 +170,14 @@ function* analizar(buffer) {
     }
   }
   // Todos los golpes iguales al doble de ese tempo: a la mitad no hay una fase, y el tempo es el doble.
-  if (bpm * 2 <= BPM_MAX && coherencia(curva, bpm / 60 / tasa).m < COHERENCIA_MIN && coherencia(curva, bpm / 30 / tasa).m > 2 * COHERENCIA_MIN) bpm *= 2;
+  if (!cerca && bpm * 2 <= BPM_MAX && coherencia(curva, bpm / 60 / tasa).m < COHERENCIA_MIN && coherencia(curva, bpm / 30 / tasa).m > 2 * COHERENCIA_MIN) bpm *= 2;
   const f = bpm / 60 / tasa;
   const total = coherencia(curva, f), bajo = coherencia(bajos, f);
 
   // 4. Fase: la curva doblada sobre un solo tiempo, y su pico cerca (un sexto de tiempo) de la fase de los graves.
-  const guia = bajo.m >= COHERENCIA_MIN ? bajo.fase : total.fase;
+  const atraso = (RETRASO * N) / fs, periodo = 60 / bpm;
+  const pedida = cerca ? (cerca.tiempo - atraso) / periodo : 0;
+  const guia = cerca ? pedida - Math.floor(pedida) : bajo.m >= COHERENCIA_MIN ? bajo.fase : total.fase;
   const cajas = Math.round(1 / f), doblada = new Float64Array(cajas);
   for (let i = 0; i < nf; i++) { const c = i * f; doblada[Math.floor((c - Math.floor(c)) * cajas) % cajas] += curva[i]; }
   yield;
@@ -182,7 +190,7 @@ function* analizar(buffer) {
   // Solo si es un pico de verdad: en el borde de la busqueda puede ser una subida, y el vertice caeria en cualquier lado.
   const esPico = y1 >= y0 && y1 >= y2 && curvatura < 0;
   const fase = (pico + 0.5 + (esPico ? (0.5 * (y0 - y2)) / curvatura : 0)) / cajas;
-  const periodo = 60 / bpm, crudo = fase * periodo + (RETRASO * N) / fs;
+  const crudo = fase * periodo + atraso;
   const primero = crudo - Math.floor(crudo / periodo) * periodo;
 
   // 5. Firme.
@@ -204,8 +212,8 @@ function* analizar(buffer) {
 
 // AudioBuffer -> { bpm, primero (s, el primer tiempo, de 0 a un periodo), firme, fuerza, deriva (s) }. Sin ritmo que medir: bpm null y
 // firme false. Cortado por `vigente`: null.
-export async function analizarRitmo(buffer, { vigente = () => true, ceder = () => new Promise((r) => setTimeout(r, 0)), ahora = () => performance.now() } = {}) {
-  const pasos = analizar(buffer);
+export async function analizarRitmo(buffer, { cerca = null, vigente = () => true, ceder = () => new Promise((r) => setTimeout(r, 0)), ahora = () => performance.now() } = {}) {
+  const pasos = analizar(buffer, cerca);
   for (;;) {
     if (!vigente()) return null;
     const t0 = ahora();

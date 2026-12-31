@@ -2181,12 +2181,12 @@ if (soloBloque('principal')) try {   // A1: DJ_SOLO, ver el final
   }, lado);
   const ondaTras = async (lado, pos) => { await fijar(lado, pos); await dosCuadros(); return onda(lado); };
   await esperar(() => p.evaluate(() => [...document.querySelectorAll('.dj-onda')].every((c) => c.dataset.picos)), 3000, 50);
-  const o1 = await p.evaluate(() => {
+  const o1 = await p.evaluate(() => {   // desde 6b: entre el BPM de cada deck y el boton de la vista; el panel es el que va de lado a lado
     const q = (s) => { const r = document.querySelector(s).getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, b: r.bottom }; };
     const linea = getComputedStyle(document.querySelector('.dj-ondas'), '::after');
-    return { caja: q('.dj-ondas'), A: q('.dj-onda[data-lado="A"]'), B: q('.dj-onda[data-lado="B"]'), decks: q('.dj-decks'), izq: parseFloat(linea.left), ancho: parseFloat(linea.width), oculto: document.querySelector('.dj-ondas').getAttribute('aria-hidden') };
+    return { caja: q('.dj-panel-ondas'), A: q('.dj-onda[data-lado="A"]'), B: q('.dj-onda[data-lado="B"]'), decks: q('.dj-decks'), izq: parseFloat(linea.left), ancho: parseFloat(linea.width), oculto: document.querySelector('.dj-ondas').getAttribute('aria-hidden') };
   });
-  ok('on1_dos_ondas_apiladas_a_todo_el_ancho_sobre_los_decks', Math.abs(o1.caja.l - o1.decks.l) < 1 && Math.abs(o1.caja.r - o1.decks.r) < 1 && o1.caja.b <= o1.decks.t && o1.A.b <= o1.B.t && o1.A.r - o1.A.l > 900
+  ok('on1_dos_ondas_apiladas_a_todo_el_ancho_sobre_los_decks', Math.abs(o1.caja.l - o1.decks.l) < 1 && Math.abs(o1.caja.r - o1.decks.r) < 1 && o1.caja.b <= o1.decks.t && o1.A.b <= o1.B.t && o1.A.l - o1.caja.l < 150 && o1.caja.r - o1.A.r < 90
     && Math.abs(o1.izq + o1.ancho / 2 - (o1.A.r - o1.A.l) / 2) <= 1 && o1.oculto === 'true', o1);
   const o2 = { ini: await ondaTras('A', 0), medio: await ondaTras('A', 60), fin: await ondaTras('A', 120), B: await ondaTras('B', 60) };
   const parecido = (c, hex) => !!c && [1, 3, 5].every((i, k) => Math.abs(parseInt(hex.slice(i, i + 2), 16) - c[k]) <= 3);
@@ -3267,6 +3267,89 @@ if (soloBloque('principal')) try {   // A1: DJ_SOLO, ver el final
   await loadBd('A'); await girarBd(1); await sleep(100); await enviarMidi([[0xb6, 100, 5], [0x96, 65, 127]]);
   ok('bd6_sin_errores', errores.length === errBd, { errores: errores.slice(errBd) });
   }
+  // ── bp (rebanada 6, 6b): el BPM, las rayas y las vistas de la onda, con un bombo a 120 (el primero, en 0,25 s) escrito al decodificar.
+  {
+  const errBp = errores.length;
+  await p.evaluate(() => { for (const k of Object.keys(localStorage)) if (/ritmo:|onda$/.test(k)) localStorage.removeItem(k); });
+  await recargarDj({ permiso: 'granted' }, '/dj');
+  await p.evaluate(() => {
+    const P = BaseAudioContext.prototype, v = P.decodeAudioData; window.__bpBombo = true;
+    P.decodeAudioData = async function (...a) { const b = await v.apply(this, a), fs = b.sampleRate; if (window.__bpBombo) for (let c = 0; c < b.numberOfChannels; c++) { const d = b.getChannelData(c); for (let t = 0.25; t < b.duration; t += 0.5) { const n = Math.round(t * fs); for (let i = 0; i < 4000 && n + i < d.length; i++) d[n + i] = 0.5 * Math.sin((2 * Math.PI * 60 * i) / fs) * Math.exp(-i / 900); } } return b; };
+  });
+  const bpm = (l) => p.evaluate((l) => { const d = document.querySelector(`.dj-ritmo[data-lado="${l}"]`); return [d.querySelector('.dj-ritmo-numero').textContent, d.querySelector('.dj-ritmo-nota').textContent, d.querySelector('.dj-ritmo-bpm').getAttribute('aria-expanded')].join('|'); }, l);
+  const esperarBpm = (l, re, ms = 8000) => esperar(async () => { const t = await bpm(l); return re.test(t) ? t : null; }, ms, 50);
+  const boton = (n) => p.locator('.dj-ritmo-menu').getByRole('button', { name: n, exact: true });
+  const guardadas = () => p.evaluate(() => Object.keys(localStorage).filter((k) => k.includes('ritmo:')).map((k) => localStorage.getItem(k)));
+  // Las rayas blancas (el 1) en la primera fila de pixeles, en segundos desde el centro.
+  const unos = async (l) => { await dosCuadros(); return p.evaluate((l) => { const c = document.querySelector(`.dj-onda[data-lado="${l}"]`), d = c.getContext('2d').getImageData(0, 0, c.width, 1).data, xs = []; for (let x = 0; x < c.width; x++) if (d[4 * x] > 200 && d[4 * x + 1] > 200 && d[4 * x + 3] > 200 && !(xs.length && x - xs.at(-1) < 6)) xs.push(x); return xs.map((x) => Math.round((((x + 0.5) / c.width) * 8 - 4) * 100) / 100); }, l); };
+  const casiUnos = (medidos, todos) => { const xs = medidos.filter((x) => Math.abs(x) < 3.9), es = todos.filter((x) => Math.abs(x) < 3.9); return xs.length === es.length && xs.every((x, i) => Math.abs(x - es[i]) <= 0.03); };   // sin el borde: a 4 s justos la raya puede entrar o no
+  const abrirBp = (l) => p.locator(`.dj-ritmo[data-lado="${l}"] .dj-ritmo-bpm`).click();
+  const bp1 = { A: await bpm('A') };
+  await abrirBp('A'); bp1.abierto = await bpm('A'); bp1.apagados = await p.locator('.dj-ritmo-menu button:disabled').count(); bp1.total = await p.locator('.dj-ritmo-menu button').count(); bp1.creados = await p.evaluate(() => window.__ac.creados);
+  await abrirBp('B'); bp1.menus = await p.locator('.dj-ritmo-menu').evaluateAll((x) => x.map((e) => e.dataset.lado).join());
+  await p.keyboard.press('Space'); bp1.espacio = await bpm('B'); await p.keyboard.press('Escape'); bp1.cerrado = await p.locator('.dj-ritmo-menu').count(); bp1.foco = await p.evaluate(() => document.activeElement.closest('.dj-ritmo')?.dataset.lado ?? null);
+  ok('bp1_sin_pista_no_hay_nada_que_corregir', bp1.A === '–|BPM|false' && bp1.abierto === '–|BPM|true' && bp1.apagados === 7 && bp1.total === 7 && bp1.creados === 0 && bp1.menus === 'B' && bp1.espacio === '–|BPM|true' && bp1.cerrado === 0 && bp1.foco === 'B', bp1);
+  await cargarEn('A', n1); await esperarDeck('A', (d) => d.estado === 'pausa' && d.titulo === n1.title);
+  const bp2 = { A: await esperarBpm('A', /^120,0/) };
+  await fijar('A', 40.25); bp2.unos = await unos('A');
+  await sleep(300); const cBp = await p.evaluate(() => window.__commits);
+  await p.locator(sel('A', '.dj-tempo-rango')).evaluate((f) => { f.value = '0.6'; f.dispatchEvent(new Event('input', { bubbles: true })); });
+  await dosCuadros(); bp2.tempo = await bpm('A'); bp2.tasa = await p.locator(sel('A', '.dj-tempo-rango')).evaluate((f) => Number(f.dataset.tasa)); bp2.renders = (await p.evaluate(() => window.__commits)) - cBp;
+  await p.dblclick(sel('A', '.dj-tempo-rango')); await dosCuadros(); bp2.vuelve = await bpm('A');
+  ok('bp2_el_bpm_y_las_rayas_y_el_tempo_sin_renders', bp2.A === '120,0|BPM|false' && casiUnos(bp2.unos, [-2, 0, 2]) && bp2.tempo.startsWith(`${(120 * bp2.tasa).toFixed(1).replace('.', ',')}|120,0 · `) && bp2.tasa !== 1 && bp2.renders === 0 && bp2.vuelve === '120,0|BPM|false', bp2);
+  const bp3 = {};
+  await fijar('A', 40.8); await abrirBp('A'); await boton('El 1 va aquí').click(); bp3.uno = await unos('A'); bp3.nota = await bpm('A');
+  await boton('Rejilla ▶').click(); await boton('Rejilla ▶').click(); await boton('Rejilla ▶').click(); await boton('Rejilla ▶').click(); await boton('Rejilla ▶').click(); bp3.corrida = await unos('A');
+  await boton('÷2').click(); bp3.mitad = await esperarBpm('A', /^60,0/, 1000); bp3.guardado = await guardadas();
+  await cargarEn('B', n1); await esperarDeck('B', (d) => d.estado === 'pausa' && d.titulo === n1.title); bp3.B = await esperarBpm('B', /^60,0/, 2000);
+  ok('bp3_corregir_vale_en_los_dos_decks', casiUnos(bp3.uno, [-2.05, -0.05, 1.95, 3.95]) && casiUnos(bp3.corrida, [-2, 0, 2]) && /^60,0\|corregido/.test(bp3.mitad) && bp3.guardado.length === 1 && /"bpm":60,/.test(bp3.guardado[0]) && /^60,0\|corregido/.test(bp3.B), bp3);
+  const bp4 = {};
+  await boton('Automático').click(); bp4.A = await esperarBpm('A', /^120,0/); bp4.B = await esperarBpm('B', /^120,0/); bp4.guardado = await guardadas(); bp4.apagado = await boton('Automático').isDisabled();
+  ok('bp4_automatico_borra_la_correccion', /^120,0\|BPM/.test(bp4.A) && /^120,0\|BPM/.test(bp4.B) && bp4.guardado.length === 0 && bp4.apagado, bp4);
+  // Tocar el ritmo a 120, cada toque 60 ms tarde: queda ese tempo, con el 1 en el primer toque.
+  const bp5 = {};
+  await fijar('A', 30); bp5.enPausa = await boton('Tocar el ritmo').isDisabled(); await p.locator(sel('A', '.dj-play')).click(); await esperarDeck('A', (d) => d.estado === 'sonando', 2000);
+  bp5.toques = await p.evaluate((s) => new Promise((res) => {
+    const b = document.querySelector('.dj-ritmo-toques'), pos = () => Number(document.querySelector(s).value), ps = []; let meta = Math.ceil(pos() + 0.5) + 0.31;
+    const paso = () => { const x = pos(); if (x >= meta) { b.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 })); ps.push(x); meta += 0.5; } if (ps.length < 6) requestAnimationFrame(paso); else setTimeout(() => res({ ps, texto: b.textContent }), 60); };
+    paso();
+  }), sel('A', '.dj-deck-seek'));
+  bp5.A = await esperarBpm('A', /corregido/, 6000); await p.locator(sel('A', '.dj-play')).click(); await esperarDeck('A', (d) => d.estado === 'pausa', 2000);
+  bp5.guardado = JSON.parse((await guardadas())[0] ?? 'null'); const bp5t = Math.floor(bp5.toques.ps[0] * 2) / 2;
+  ok('bp5_tocar_el_ritmo', bp5.enPausa && / · sigue$/.test(bp5.toques.texto) && /^120,0\|corregido/.test(bp5.A) && Math.abs(bp5.guardado?.uno - (bp5t + (bp5.toques.ps[0] - bp5t > 0.25 ? 0.25 : -0.25))) < 0.02, bp5);
+  // Pausar entrega los toques; «Automático» mientras se afinan manda; un salto en la pista empieza de nuevo; y Escape cierra tras un boton que se apago.
+  const bp5b = {};
+  const toquesBp = (n) => p.evaluate((n) => new Promise((res) => { const b = document.querySelector('.dj-ritmo-toques'); let k = 0; const t = setInterval(() => { b.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 })); if (++k === n) { clearInterval(t); setTimeout(() => res(b.textContent), 60); } }, 500); }), n);
+  await fijar('A', 60); await p.locator(sel('A', '.dj-play')).click(); await esperarDeck('A', (d) => d.estado === 'sonando', 2000);
+  bp5b.tres = await toquesBp(3); await fijar('A', 90); bp5b.salto = await toquesBp(1); bp5b.cuatro = await toquesBp(3);
+  await p.evaluate((s) => new Promise((res) => { document.querySelector(s).click(); const b = [...document.querySelectorAll('.dj-ritmo-menu button')]; const ver = (n) => { const t = b.find((x) => x.classList.contains('dj-ritmo-toques')).textContent; if (t !== 'Afinando…' && n < 60) { setTimeout(() => ver(n + 1), 5); return; } window.__bpAfina = t; const a = b.find((x) => x.textContent === 'Automático'); a.focus(); a.click(); res(); }; ver(0); }), sel('A', '.dj-play'));
+  bp5b.afina = await p.evaluate(() => window.__bpAfina); await sleep(2500); bp5b.guardado = await guardadas(); bp5b.A = await bpm('A');
+  await p.keyboard.press('Escape'); await sleep(60); bp5b.menu = await p.locator('.dj-ritmo-menu').count();
+  ok('bp5b_lo_ultimo_que_se_corrige_manda', bp5b.tres === 'Toque 3 de 4' && bp5b.salto === 'Toque 1 de 4' && / · sigue$/.test(bp5b.cuatro) && bp5b.afina === 'Afinando…' && bp5b.guardado.length === 0 && /^120,0\|BPM/.test(bp5b.A) && bp5b.menu === 0, bp5b);
+  await abrirBp('A'); await boton('÷2').click(); await esperarBpm('A', /^60,0/, 1000); await boton('×2').click(); await esperarBpm('A', /^120,0/, 1000);   // corregida otra vez, para bp7
+  // Las vistas: las dos ondas cambian juntas, la de frecuencias trae sus colores y la elegida vuelve al recargar.
+  const bp6 = { vistas: [] };
+  const vistaBp = () => p.locator('.dj-onda-vista').getAttribute('data-vista');
+  const rojo = (l) => p.evaluate((l) => { const c = document.querySelector(`.dj-onda[data-lado="${l}"]`), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] === 244 && d[i + 1] === 63) n++; return n; }, l);
+  bp6.sinRojo = await rojo('A');
+  await p.locator('.dj-onda-vista').click(); bp6.soloUno = await p.locator('.dj-ritmo-menu').count(); bp6.muestras = await p.locator('.dj-vistas-muestra').evaluateAll((cs) => cs.filter((c) => c.getContext('2d').getImageData(0, 0, c.width, c.height).data.some((v, i) => i % 4 === 3 && v > 100)).length);
+  bp6.distintas = await p.locator('.dj-vistas-muestra').evaluateAll((cs) => new Set(cs.map((c) => c.toDataURL())).size);
+  for (const v of ['barras', 'frecuencias', 'montana', 'contorno', 'reflejo', 'puntos', 'bloques', 'calor', 'carriles', 'solida', 'barras']) {
+    await p.locator(`.dj-vistas-una[data-vista="${v}"]`).click(); await dosCuadros(); bp6.vistas.push([await vistaBp(), await p.locator('.dj-vistas-una[aria-pressed="true"]').getAttribute('data-vista'), ((await onda('A'))?.izq ?? 0) > 50 ? 'dibuja' : 'vacia'].join(':'));
+    if (v === 'frecuencias') bp6.rojo = [await esperar(() => rojo('A'), 6000, 50), await esperar(() => rojo('B'), 6000, 50)];
+  }
+  await p.mouse.click(5, 400); bp6.afuera = await p.locator('.dj-vistas').count();
+  await recargarDj({ permiso: 'granted' }, '/dj'); bp6.vuelve = await vistaBp();
+  ok('bp6_las_vistas_y_se_recuerda', bp6.soloUno === 0 && bp6.muestras === 10 && bp6.distintas === 10 && bp6.afuera === 0 && bp6.vistas.join() === ['barras', 'frecuencias', 'montana', 'contorno', 'reflejo', 'puntos', 'bloques', 'calor', 'carriles', 'solida', 'barras'].map((v) => `${v}:${v}:dibuja`).join() && bp6.sinRojo === 0 && bp6.rojo.every((n) => n > 50) && bp6.vuelve === 'barras', bp6);
+  // Tras recargar, la correccion guardada; y el WAV en silencio no tiene ritmo: «?» y ninguna raya.
+  const bp7 = {};
+  await cargarEn('A', n1); await esperarDeck('A', (d) => d.estado === 'pausa'); bp7.A = await esperarBpm('A', /^120,0/, 3000);
+  await cargarEn('B', n2); await esperarDeck('B', (d) => d.estado === 'pausa'); bp7.B = await esperarBpm('B', /sin ritmo/); await fijar('B', 40); bp7.rayas = await unos('B');
+  ok('bp7_la_correccion_vuelve_y_sin_ritmo_no_hay_rayas', /^120,0\|corregido/.test(bp7.A) && bp7.B === '?|sin ritmo|false' && bp7.rayas.length === 0, bp7);
+  await p.evaluate(() => { for (const k of Object.keys(localStorage)) if (/ritmo:|onda$/.test(k)) localStorage.removeItem(k); });
+  ok('bp8_sin_errores', errores.length === errBp, { errores: errores.slice(errBp) });
+  await recargarDj({ permiso: 'granted' }, '/dj');
+  }
   // ── cr (sub-paso e4a): recordar el cue entre recargas (localStorage 'djCue') ──
   // El runner lanza Chromium con --autoplay-policy=no-user-gesture-required: un contexto creado sin gesto NO queda
   // 'suspended' acá, así que «no se abrió nada» se mide CONTANDO setSinkId y contextos de cue (cueCtx), no por estados.
@@ -4217,7 +4300,7 @@ function soloCfg() {
   const pref = (process.env.DJ_SOLO ?? '').split(',').map((s) => s.trim()).filter(Boolean);
   soloCfg.v = {
     pref: pref.length ? pref : null, cortar: process.env.DJ_CORTAR === '1', corridos: [], actual: null, sinBloque: [], filtrado: false,
-    bloques: { principal: ['p', 'd', 'f', 'm', 'x', 'cf', 'tp', 'pl', 'sp', 'r', 'k', 'kt', 'js', 'on', 'h', 'v', 'cd', 'cc', 'cs', 'ce', 'pc', 'ct', 'cr', 't', 'md', 'bu', 'bd'], ar: ['ar'], color: ['pe', 'pm'] },
+    bloques: { principal: ['p', 'd', 'f', 'm', 'x', 'cf', 'tp', 'pl', 'sp', 'r', 'k', 'kt', 'js', 'on', 'h', 'v', 'cd', 'cc', 'cs', 'ce', 'pc', 'ct', 'cr', 't', 'md', 'bu', 'bd', 'bp'], ar: ['ar'], color: ['pe', 'pm'] },
     depende: { pm12_pl_y_pe_siguen_pasando: ['principal', 'color'] },
   };
   return soloCfg.v;

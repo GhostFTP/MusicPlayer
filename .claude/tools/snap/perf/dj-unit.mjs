@@ -3962,7 +3962,7 @@ const motorFalso = (log = []) => ({
   {
     const pintar = (pos, picos) => {
       const rs = [];
-      const g = { clearRect() { rs.length = 0; }, beginPath() {}, fill() {}, rect: (x, y, w, h) => rs.push([x, y, h]), set fillStyle(c) { g.color = c; } };
+      const g = { clearRect() { rs.length = 0; }, beginPath() {}, fill() {}, fillRect: (x, y, w, h) => rs.push([x, y, h]), set fillStyle(c) { g.color = c; } };
       dibujarOnda(g, { picos, pos, ancho: 800, alto: 40, color: '#123456' });
       return { rs, color: g.color };
     };
@@ -4051,6 +4051,72 @@ const motorFalso = (log = []) => ({
     const { readFileSync } = await import('node:fs');
     const fuente = readFileSync(join(ROOT, 'music-client/src/djrev/motor/ritmo.js'), 'utf8').replace(/\/\/.*$/gm, '');
     ok('ritmo_por_partes_se_corta_y_es_puro', r?.firme === true && cedidas >= 50 && cortado === null && vivas === 3 && !/\b(import|document|window|Date|Math\.random)\b/.test(fuente), { cedidas, vivas });
+  }
+}
+
+// -- Rebanada 6, 6b: la rejilla y sus correcciones (rejilla.js) y las vistas de la onda (onda.js).
+{
+  const RJ = await desde('music-client/src/djrev/rejilla.js');
+  const { analizarRitmo } = await desde('music-client/src/djrev/motor/ritmo.js');
+  const r = RJ.deAnalisis({ bpm: 120, primero: 0.25, firme: true, fuerza: 1, deriva: 0 }), floja = RJ.deAnalisis({ bpm: 120, primero: 0.25, firme: false });
+  const cerca = (a, b, tol = 1e-9) => typeof a === 'number' && Math.abs(a - b) <= tol;
+  {
+    const uno = RJ.unoAqui(r, 10.3), libre = RJ.unoAqui(floja, 10.3);
+    const casos = { doble: RJ.porDos(r)?.bpm, mitad: RJ.entreDos(r)?.bpm, tope: RJ.porDos({ ...r, bpm: 130 }), piso: RJ.entreDos({ ...r, bpm: 70 }), corre: RJ.correr(r, -0.01)?.uno, flojaNoCorre: RJ.correr(floja, 0.01), uno: uno.uno, libre: [libre.uno, libre.firme], nada: RJ.unoAqui(RJ.SIN_REJILLA, 3) };
+    ok('rejilla_las_correcciones', casos.doble === 240 && casos.mitad === 60 && casos.tope === null && casos.piso === null && cerca(casos.corre, 0.24) && casos.flojaNoCorre === null && cerca(casos.uno, 10.25) && casos.libre[0] === 10.3 && casos.libre[1] === true
+      && casos.nada === null && r.uno === 0.25 && RJ.deAnalisis(null) === RJ.SIN_REJILLA && RJ.deAnalisis({ bpm: null, primero: null, firme: false }) === RJ.SIN_REJILLA, casos);
+  }
+  {
+    const ruido = [0.012, -0.015, 0.01, -0.008, 0.014, -0.012, 0.006, -0.009], t = RJ.deToques(ruido.map((e, i) => 30 + i * 0.5 + e));
+    const malos = [[1, 1.5, 2], [1, 1.5, 1.4, 2], [1, 1, 1, 1], [1, 9, 17, 25], [1, NaN, 2, 3], [0, 0.5, 1, 1.5, 6, 6.5], [0, 0.5, 1, 2, 2.5, 3]].map((ps) => RJ.deToques(ps));
+    ok('rejilla_tocar_el_ritmo', !!t && t.firme && cerca(t.bpm, 120, 0.6) && cerca(t.uno, 30, 0.012) && malos.every((x) => x === null), { t, malos });
+  }
+  {
+    // Los toques afinados por el analisis: un tempo que el analisis solo no elegiria (la mitad) y toques 60 ms tarde.
+    const n = 44100 * 60, d = new Float32Array(n);
+    for (let g = 0; 0.25 + g * 0.5 < 60; g++) { const a = Math.round((0.25 + g * 0.5) * 44100); for (let i = 0; i < 4000 && a + i < n; i++) d[a + i] += Math.sin((2 * Math.PI * 60 * i) / 44100) * Math.exp(-i / 900); }
+    const buffer = { numberOfChannels: 1, length: n, sampleRate: 44100, duration: 60, getChannelData: () => d };
+    const de = async (bpm, tiempo) => { return RJ.afinar({ bpm, uno: tiempo, firme: true }, (cerca) => analizarRitmo(buffer, { cerca, ceder: async () => {} })); };
+    const entero = await de(121.4, 10.31), mitad = await de(59.3, 10.31), ajeno = await de(97, 10.31);
+    const flojo = await RJ.afinar({ bpm: 121, uno: 7, firme: true }, async ({ bpm }) => ({ bpm: bpm > 200 ? 240 : 120.5, primero: 0.1, firme: false, fuerza: bpm > 200 ? 0.2 : 0.06 }));
+    ok('rejilla_el_analisis_afina_los_toques', entero.firme && cerca(entero.bpm, 120, 0.03) && cerca(entero.uno, 10.25, 0.015) && cerca(mitad.bpm, 60, 0.03) && cerca(mitad.uno, 10.25, 0.015) && ajeno.bpm === 97 && ajeno.uno === 10.31 && flojo.bpm === 120.5 && flojo.uno === 7 && flojo.firme && JSON.stringify(await RJ.afinar({ bpm: 41, uno: 7, firme: true }, async ({ bpm }) => (bpm > 60 ? { bpm: 79, primero: 0.1, firme: true, fuerza: 0.5 } : { bpm: 41, primero: 0, firme: false, fuerza: 0 }))) === '{"bpm":41,"uno":7,"firme":true}', { flojo, entero, mitad, ajeno });
+  }
+  {
+    const m = new Map(), almacen = { leer: (k) => m.get(k) ?? null, escribir: (k, v) => { m.set(k, v); return true; }, borrar: (k) => m.delete(k) };
+    const a = RJ.crearRejillas(almacen), corrida = RJ.correr(r, 0.01), guardo = a.guardar('id:7', corrida), vuelve = RJ.crearRejillas(almacen).de('id:7'), claves = [...m.keys()].join();
+    const misma = a.de('id:7') === a.de('id:7'), borro = a.borrar('id:7'), otra = a.borrar('id:7');
+    const rotos = ['', '{', '{"v":2,"bpm":120,"uno":0}', '{"v":1,"bpm":9,"uno":0}', '{"v":1,"bpm":120}', null].map((x) => RJ.leerRejilla(x));
+    ok('rejilla_se_guarda_por_pista', guardo && claves === 'ritmo:id:7' && vuelve?.bpm === 120 && cerca(vuelve.uno, 0.26) && vuelve.firme && misma && borro && !otra && m.size === 0 && a.de('id:7') === null && !a.guardar('', r) && !a.guardar('id:7', RJ.SIN_REJILLA) && a.de(null) === null && rotos.every((x) => x === null), { claves, vuelve, rotos });
+  }
+  {
+    const T = (o) => { const x = RJ.textosBpm({ cargado: true, r, ...o }); return x.numero + '|' + x.nota; };
+    const t = [RJ.textosBpm({ cargado: false, r }).numero, T({}), T({ r: null }), T({ r: RJ.SIN_REJILLA }), T({ r: floja }), T({ tasa: 1.022, pct: '+2,2 %' }), T({ corregida: true })];
+    ok('rejilla_textos', JSON.stringify(t) === JSON.stringify(['–', '120,0|BPM', '…|calculando', '?|sin ritmo', '≈120,0|sin rejilla', '122,6|120,0 · +2,2 %', '120,0|corregido']), { t });
+  }
+  const O = await desde('music-client/src/djrev/onda.js');
+  {
+    const n = 44100 * 6, d = new Float32Array(n);
+    [60, 800, 8000].forEach((hz, b) => { for (let i = 0; i < 44100; i++) d[(2 * b) * 44100 + i] = 0.5 * Math.sin((2 * Math.PI * hz * i) / 44100); });
+    const buffer = { numberOfChannels: 2, length: n, sampleRate: 44100, getChannelData: () => d };
+    let t = 0, cedidas = 0, vivas = 0;
+    const b = await O.calcularBandas(buffer, { ahora: () => (t += 2), ceder: async () => { cedidas++; } }), cortado = await O.calcularBandas(buffer, { ahora: () => (t += 2), ceder: async () => {}, vigente: () => ++vivas < 2 });
+    const en = (x, s) => x[Math.round((s + 0.5) * O.PICOS_POR_S)], tabla = ['graves', 'medios', 'agudos'].map((k) => [0, 2, 4].map((s) => en(b[k], s)));
+    ok('onda_bandas_cada_una_lo_suyo', b.graves.length === 6 * O.PICOS_POR_S && tabla.every((f, i) => f.every((v, j) => (i === j ? v > 200 : v < 40))) && cedidas >= 1 && cortado === null, { tabla, cedidas });
+  }
+  {
+    // Cada vista dibuja; las rayas, solo con la rejilla firme: una por tiempo, la del 1 mas gruesa y en su lugar, sin pasar del final.
+    const picos = new Uint8Array(100 * O.PICOS_POR_S).fill(128), bandas = { graves: picos, medios: picos, agudos: picos };
+    const pinta = (vista, rejilla, extra = {}) => {
+      const rs = [], colores = new Set(); let formas = 0;
+      const g = { clearRect() {}, beginPath() {}, closePath() {}, lineTo() { formas++; }, rect() { formas++; }, roundRect() { formas++; }, moveTo() {}, arc() { formas++; }, fill() { colores.add(g.fillStyle); }, stroke() { colores.add(g.strokeStyle); }, createLinearGradient: () => ({ addColorStop() {} }), globalAlpha: 1, fillRect(...a) { if (a[3] === 40 && (g.fillStyle === '#0f0f0f' || g.fillStyle === '#f0f0f0' || g.fillStyle === '#a78bfa')) rs.push([g.fillStyle, ...a]); else { formas++; colores.add(g.fillStyle); } } };
+      O.dibujarOnda(g, { picos, bandas, pos: 50, ancho: 800, alto: 40, color: '#123456', vista, rejilla, duracion: 100, ...extra });
+      return { rs: rs.filter((x) => x[0] !== '#0f0f0f'), formas, colores: [...colores].filter((x) => typeof x === 'string').join(), alfa: g.globalAlpha };
+    };
+    const vistas = O.VISTAS.map((v) => pinta(v.id, null)), con = pinta('solida', { bpm: 120, uno: 50.5, firme: true }), sin = pinta('solida', { bpm: 120, uno: 50.5, firme: false }), fin = pinta('barras', { bpm: 120, uno: 0, firme: true }, { pos: 100 });
+    const unos = con.rs.filter((x) => x[3] === 2).map((x) => x[1] + 1), px = 800 / O.SEGUNDOS_VISTA;
+    ok('onda_vistas_y_rayas', vistas.length === 10 && vistas.every((v) => v.formas > 50 && v.rs.length === 0 && v.alfa === 1) && vistas[2].colores === Object.values(O.COLORES_BANDAS).join() && pinta('frecuencias', null, { bandas: null }).colores === '#123456'
+      && con.rs.length === 17 && JSON.stringify(unos.map((x) => Math.round(x))) === JSON.stringify([-3.5, -1.5, 0.5, 2.5].map((s) => Math.round(400 + s * px))) && con.rs.every((x) => x[4] === 40) && con.alfa === 1 && sin.rs.length === 0 && fin.rs.length > 0 && fin.rs.every((x) => x[1] <= 401)
+      && O.leerVista('nada') === 'solida' && O.leerVista('montana') === 'montana' && O.VISTAS.filter((v) => O.usaBandas(v.id)).map((v) => v.id).join() === 'frecuencias,carriles' && vistas[9].colores === [...Object.values(O.COLORES_BANDAS)].reverse().join() && vistas[8].colores.startsWith('hsl('), { formas: vistas.map((v) => v.formas), unos, rayas: con.rs.length, fin: fin.rs.length });
   }
 }
 

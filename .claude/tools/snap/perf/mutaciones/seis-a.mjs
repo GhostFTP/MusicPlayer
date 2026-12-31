@@ -5,7 +5,7 @@ export const mutaciones = [
   {
     id: 'B1',
     que: 'la fase no compensa la ventana: la rejilla queda 40 ms antes del golpe',
-    cambios: [{ archivo: RITMO, ancla: 'fase * periodo + (RETRASO * N) / fs', reemplazo: 'fase * periodo' }],
+    cambios: [{ archivo: RITMO, ancla: 'fase * periodo + atraso;', reemplazo: 'fase * periodo;' }],
     esperados: ['ritmo_bpm_y_primer_tiempo', 'ritmo_la_rejilla_va_con_el_bombo'],
   },
   {

@@ -26,14 +26,37 @@
   position: relative;
   display: grid;
   gap: 2px;
-  margin-top: 16px;
-  background: var(--dj-surface, #1a1a1a);
-  border: 1px solid var(--dj-border, #2c2c2c);
-  border-radius: 12px;
+  min-width: 0;
   overflow: hidden;
 }
 .dj-onda { display: block; width: 100%; height: 46px; min-width: 0; }
 .dj-ondas::after { content: ""; position: absolute; top: 0; bottom: 0; left: calc(50% - 1px); width: 2px; background: var(--dj-text, #f0f0f0); }
+/* Rebanada 6, 6b: el panel de las ondas = el BPM de cada deck | las ondas | el boton de la vista. Los botones que corrigen el BPM se abren
+   debajo, SOBRE los decks (nada cambia de lugar mientras se mezcla). */
+.dj-panel-ondas { position: relative; display: grid; grid-template-columns: 146px minmax(0, 1fr) 86px; margin-top: 16px; background: var(--dj-surface, #1a1a1a); border: 1px solid var(--dj-border, #2c2c2c); border-radius: 12px; }
+.dj-ritmos { display: grid; grid-template-rows: 46px 46px; gap: 2px; min-width: 0; }
+.dj-ritmo { display: grid; min-width: 0; }
+.dj-ritmo-bpm { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 0 10px; border: 0; border-radius: 11px; background: transparent; color: var(--dj-text, #f0f0f0); font: inherit; text-align: left; cursor: pointer; }
+.dj-ritmo-bpm:hover, .dj-onda-vista:hover { background: var(--dj-surface-hover, #2a2a2a); }
+.dj-ritmo-bpm:focus-visible, .dj-onda-vista:focus-visible { outline: 2px solid var(--dj-accent, #a78bfa); outline-offset: -2px; }
+.dj-ritmo-letra { font-size: 16px; font-weight: 700; }
+.dj-ritmo-datos { display: grid; min-width: 0; line-height: 1.15; white-space: nowrap; }
+.dj-ritmo-numero { font-size: 19px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.dj-ritmo-nota { font-size: 12px; color: #ddd6fe; font-variant-numeric: tabular-nums; }
+.dj-ritmo-menu { position: absolute; top: calc(100% + 4px); left: 0; z-index: 4; max-width: 100%; box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; background: var(--dj-surface-hover, #2a2a2a); border: 1px solid var(--dj-accent, #a78bfa); border-radius: 12px; box-shadow: 0 8px 24px rgba(0, 0, 0, .45); }
+.dj-ritmo-menu .dj-btn:not(:disabled) { background: var(--dj-surface, #1a1a1a); } .dj-ritmo-menu .dj-btn:disabled { border-color: #5b5478; }
+.dj-ritmo-de { font-size: 14px; font-weight: 700; }
+.dj-ritmo-toques { min-width: 132px; }
+.dj-vistas-caja { display: grid; min-width: 0; }
+.dj-onda-vista { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-width: 0; padding: 0 4px; border: 0; border-radius: 11px; background: transparent; color: var(--dj-text, #f0f0f0); font: inherit; font-size: 13px; line-height: 1.2; text-align: center; cursor: pointer; }
+.dj-onda-vista-rotulo { font-size: 12px; color: #c4b5fd; }
+.dj-onda-vista[aria-expanded="true"] { background: var(--dj-accent-dim, #7c3aed33); }
+.dj-vistas { position: absolute; top: calc(100% + 4px); right: 0; z-index: 4; width: min(900px, 100%); box-sizing: border-box; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; padding: 10px; background: var(--dj-surface-hover, #2a2a2a); border: 1px solid var(--dj-accent, #a78bfa); border-radius: 12px; box-shadow: 0 8px 24px rgba(0, 0, 0, .45); }
+.dj-vistas-una { display: grid; gap: 6px; min-width: 0; padding: 7px; background: var(--dj-surface, #1a1a1a); border: 2px solid var(--dj-border, #2c2c2c); border-radius: 10px; color: var(--dj-text, #f0f0f0); font: inherit; font-size: 13px; font-weight: 600; text-align: center; cursor: pointer; }
+.dj-vistas-una:hover { border-color: #ddd6fe; }
+.dj-vistas-una[aria-pressed="true"] { border-color: var(--dj-accent, #a78bfa); background: #302b45; }
+.dj-vistas-una:focus-visible { outline: 2px solid var(--dj-text, #f0f0f0); outline-offset: 1px; }
+.dj-vistas-muestra { display: block; width: 100%; height: 40px; min-width: 0; }
 /* -- MODO DJ (V1, sub-paso b): decks y biblioteca -----------------
    Los dos decks con el mezclador y, debajo, la biblioteca con su buscador. La lista de la biblioteca scrollea
    en su PROPIA caja (.dj-lista-scroll, el scroller de useWindowedRows): los decks quedan siempre a la
