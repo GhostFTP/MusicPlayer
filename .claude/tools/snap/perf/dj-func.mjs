@@ -3411,9 +3411,21 @@ if (soloBloque('principal')) try {   // A1: DJ_SOLO, ver el final
     let i = 0; while (i < n && Math.abs(w.readInt16LE(44 + i * 4)) < 6500) i++; const t = i / 44100; sy9.segundos = n / 44100; sy9.eco = [alto(t + 0.22, t + 0.34), alto(t + 0.72, t + 0.84)]; const fin = t + Math.floor((n / 44100 - t - 1) * 2) / 2; sy9.sin = alto(fin + 0.22, fin + 0.34); sy9.golpe = alto(fin - 0.02, fin + 0.1); }
   await p.locator(sel('A', '.dj-play')).click(); await dosCuadros(); sy9.otraVez = await p.locator('.dj-grabar-datos a').count();
   ok('sy9_efecto_y_grabacion', sy9.puesto.join() === 'Encendido,1/2,1' && /^0:0\d · \d+ MB$/.test(sy9.enVivo) && /^Mezcla .*\.wav$/.test(sy9.nombre) && sy9.segundos > 7 && sy9.eco.every((x) => x > 0.05) && sy9.sin < 0.01 && sy9.golpe > 0.1 && sy9.otraVez === 1, sy9);
+  // Rebanada 7, 7d: el sampler. «+» abre el selector; el sonido queda con su nombre, suena sin tocar los decks, se ve en los dos y sobrevive a recargar.
+  const sy11 = {}, son = (l, i) => p.locator(`${sel(l, '.dj-pad')} >> nth=${i}`), modoS = (l) => p.locator(sel(l, '.dj-modo[data-modo=sampler]')).click();
+  const tono = (s) => { const n = Math.round(44100 * s), w = Buffer.alloc(44 + n * 2); w.write('RIFF', 0); w.writeUInt32LE(36 + n * 2, 4); w.write('WAVEfmt ', 8); w.writeUInt32LE(16, 16); w.writeUInt16LE(1, 20); w.writeUInt16LE(1, 22); w.writeUInt32LE(44100, 24); w.writeUInt32LE(88200, 28); w.writeUInt16LE(2, 32); w.writeUInt16LE(16, 34); w.write('data', 36); w.writeUInt32LE(n * 2, 40); for (let i = 0; i < n; i++) w.writeInt16LE(Math.round(9000 * Math.sin(i * 0.0627)), 44 + i * 2); return w; };
+  const elegir = async (l, i, name, s) => { const [c] = await Promise.all([p.waitForEvent('filechooser', { timeout: 5000 }), son(l, i).click()]); await c.setFiles({ name, mimeType: 'audio/wav', buffer: tono(s) }); };
+  await modoS('A'); sy11.vacio = await son('A', 0).textContent(); await elegir('A', 0, 'Bocina de aire.wav', 2); await esperar(async () => (await son('A', 0).textContent()) === 'Bocina de aire', 5000);
+  await son('A', 0).click(); await dosCuadros(); sy11.suena = await son('A', 0).textContent(); sy11.decks = await p.evaluate(() => [...document.querySelectorAll('.dj-deck')].map((d) => d.dataset.estado)); await sleep(2300); sy11.termina = await son('A', 0).textContent();
+  await modoS('B'); sy11.enB = await son('B', 0).textContent(); await enviarMidi([[0x99, 48, 127]]); await dosCuadros(); sy11.ddj = await son('B', 0).textContent(); await enviarMidi([[0x99, 49, 127]]); await dosCuadros(); sy11.vacioDdj = await p.locator('.dj-ddj-aviso').textContent().catch(() => null);
+  ok('sy11_sampler_carga_suena_y_se_ve_en_los_dos', sy11.vacio === '+' && sy11.suena === 'Bocina de airesonando' && !sy11.decks.includes('sonando') && sy11.termina === 'Bocina de aire' && sy11.enB === 'Bocina de aire' && sy11.ddj === 'Bocina de airesonando' && /pad 2 del sampler/.test(sy11.vacioDdj ?? ''), sy11);
   // Salir del Modo DJ grabando no pierde lo grabado: baja solo.
   const sy10 = {}; await grab.click(); await sleep(1600);
   { const [b] = await Promise.all([p.waitForEvent('download', { timeout: 5000 }), irA('Biblioteca')]); sy10.nombre = b.suggestedFilename(); sy10.bytes = readFileSync(await b.path()).length; await irA('Modo DJ'); sy10.vuelve = await p.locator('.dj-grabar-datos').textContent(); }
+  // Al volver, el sampler trae lo guardado; Shift+clic lo quita y ya no vuelve.
+  const sy12 = {}; await modoS('A'); await esperar(async () => (await son('A', 0).textContent()) === 'Bocina de aire', 5000); sy12.vuelve = await son('A', 0).textContent(); await son('A', 0).click({ modifiers: ['Shift'] }); await dosCuadros(); sy12.quitado = await son('A', 0).textContent();
+  await irA('Biblioteca'); await irA('Modo DJ'); await modoS('A'); await sleep(500); sy12.otra = await son('A', 0).textContent();
+  ok('sy12_sampler_guarda_y_quita', sy12.vuelve === 'Bocina de aire' && sy12.quitado === '+' && sy12.otra === '+', sy12);
   ok('sy10_salir_grabando_baja_lo_grabado', /^Mezcla .*\.wav$/.test(sy10.nombre) && sy10.bytes > 130000 && sy10.vuelve === 'Se guarda en WAV', sy10);
   await p.evaluate(() => { for (const k of Object.keys(localStorage)) if (/ritmo:|onda$/.test(k)) localStorage.removeItem(k); });
   ok('sy6_sin_errores', errores.length === errSy, { errores: errores.slice(errSy) });

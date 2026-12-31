@@ -3846,6 +3846,28 @@ const motorFalso = (log = []) => ({
   }
   // -- Rebanada 7, 7a: el bucle ya medido y el salto, en una muestra exacta.
   {
+    const S = await desde('music-client/src/djrev/motor/sampler.js'), log = [], disco = new Map([[2, { nombre: 'Guardado', bytes: new ArrayBuffer(4) }]]);
+    const param = { setValueAtTime() {}, linearRampToValueAtTime(v, t) { log.push(['calla', v, t]); } }, fuentes = [];
+    const ctx = { currentTime: 5, createBufferSource() { const f = { connect() {}, disconnect() {}, start() { log.push(['suena', this.buffer.duration]); }, stop(t) { log.push(['para', t]); } }; fuentes.push(f); return f; }, createGain: () => ({ gain: param, connect() {}, disconnect() {} }) };
+    let hay = null, avisos = 0;
+    const s = S.crearSampler({ destino: () => hay, avisar: () => { avisos += 1; }, mide: async (a) => (a.largo ? 90 : null), decodifica: async (b) => { if (b.byteLength === 1) throw new Error('no'); return { duration: b.byteLength }; },
+      guardado: { leer: async (i) => disco.get(i) ?? null, escribir: async (i, v) => { disco.set(i, v); return i !== 7; }, borrar: async (i) => disco.delete(i) } });
+    const arch = (name, n, size = n) => ({ name, size, arrayBuffer: async () => new ArrayBuffer(n) });
+    await s.traer(); const traido = s.estado()[2];
+    const r = [await s.poner(0, arch('Bocina_de aire.wav', 3)), await s.poner(1, arch('Lluvia.flac', 30)), await s.poner(3, arch('x.mp3', 1)), await s.poner(3, arch('y.mp3', 61)), await s.poner(3, arch('z.wav', 2, 21 * 1048576)), await s.poner(7, arch('.wav', 2)), await s.poner(8, arch('a', 2))];
+    const sinCtx = s.tocar(0); hay = { ctx, nodo: {} };
+    s.tocar(0); s.tocar(0); const dos = log.splice(0).map((x) => x[0]).join();                 // corto: vuelve a empezar y calla el anterior
+    fuentes[0].onended(); const sigue = s.suena(); fuentes[1].onended(); const fin = s.suena();   // el final de la voz vieja no apaga la nueva
+    s.tocar(1); s.tocar(1); const largo = log.splice(0).map((x) => x[0]).join(), callado = s.suena();
+    const quitado = await s.quitar(2) === true && await s.quitar(2) === null && !disco.has(2) && s.estado()[2] === null && !s.tocar(2);
+    // Dos al mismo pad: gana el ultimo que sirve, y uno que falla no se lleva al que venia en camino. Uno larguisimo ni se decodifica.
+    let soltarA; const lento = { name: 'lento.wav', size: 4, arrayBuffer: () => new Promise((si) => { soltarA = () => si(new ArrayBuffer(4)); }) };
+    const pa = s.poner(4, lento); await new Promise((si) => setTimeout(si)); const enCamino = s.estado()[4]?.cargando === true, malo = await s.poner(4, arch('malo.mp3', 1)); soltarA(); await pa; const trasMalo = s.estado()[4]?.nombre;
+    const pb = s.poner(4, lento); await new Promise((si) => setTimeout(si)); await s.poner(4, arch('nuevo.wav', 5)); soltarA(); const viejo = await pb, carrera = enCamino && !malo.ok && trasMalo === 'lento' && viejo.viejo === true && s.estado()[4]?.nombre === 'nuevo' && !(await s.poner(5, { ...arch('l.mp3', 2), largo: true })).ok;
+    ok('sampler_pads', traido?.nombre === 'Guardado' && r.map((x) => (x.ok ? (x.guardado ? 'g' : 's') : 'e')).join('') === 'ggeeese' && carrera && r.every((x) => x.ok || x.error.length > 10) && s.estado()[0].nombre === 'Bocina de aire' && disco.get(0).bytes.byteLength === 3
+      && sinCtx === false && dos === 'suena,calla,para,suena' && sigue && !fin && largo === 'suena,calla,para' && !callado && quitado && avisos > 6 && S.nombreSonido('') === 'Sonido', { traido, r, sinCtx, dos, sigue, fin, largo, callado, quitado, avisos });
+  }
+  {
     const E = await desde('music-client/src/djrev/motor/efectos.js'), rejilla = { bpm: 120, uno: 0.25, firme: true };
     const a = E.ritmoEfecto({ rejilla, n: 2, tasa: 1, pos: 10.5, ahora: 100 }), b = E.ritmoEfecto({ rejilla, n: 0.5, tasa: 1.05, pos: 10.25, ahora: 7 }), s = E.ritmoEfecto({ rejilla: null, n: 1 });
     ok('efectos_el_ritmo', casi(a.segundos, 1, 1e-9) && casi(a.ancla, 99.75, 1e-9) && casi(b.segundos, 0.25 / 1.05, 1e-9) && casi(b.ancla, 7, 1e-9) && s.segundos === 0.5
@@ -3884,7 +3906,7 @@ const motorFalso = (log = []) => ({
   // ── DJ-TREN-3: los botones y BROWSE de la DDJ.
   {
     const { MAPA_BOTONES, pasosBrowse, CLAVE_BROWSE, SENTIDO_BROWSE } = await desde('music-client/src/djrev/motor/midi.js');
-    ok('midi_botones_datos', JSON.stringify(Object.fromEntries(Object.entries(MAPA_BOTONES).map(([k, b]) => [k, `${b.accion} ${b.lado}`]))) === JSON.stringify({ '1:n16': 'bucle-in A', '1:n17': 'bucle-out A', '1:n77': 'bucle-reloop A', '2:n16': 'bucle-in B', '2:n17': 'bucle-out B', '2:n77': 'bucle-reloop B', '7:n70': 'cargar A', '7:n71': 'cargar B', '1:n84': 'audifonos A', '2:n84': 'audifonos B', '1:n27': 'modo-hotcue A', '1:n109': 'modo-bucles A', '1:n32': 'modo-saltos A', '2:n27': 'modo-hotcue B', '2:n109': 'modo-bucles B', '2:n32': 'modo-saltos B', '5:n71': 'fx-encender null', '5:n74': 'fx-menos null', '5:n75': 'fx-mas null', '5:n99': 'fx-siguiente null', '5:n16': 'fx-A null', '5:n17': 'fx-B null', '5:n20': 'fx-master null', '1:n88': 'sync A', '2:n88': 'sync B' })
+    ok('midi_botones_datos', JSON.stringify(Object.fromEntries(Object.entries(MAPA_BOTONES).map(([k, b]) => [k, `${b.accion} ${b.lado}`]))) === JSON.stringify({ '1:n16': 'bucle-in A', '1:n17': 'bucle-out A', '1:n77': 'bucle-reloop A', '2:n16': 'bucle-in B', '2:n17': 'bucle-out B', '2:n77': 'bucle-reloop B', '7:n70': 'cargar A', '7:n71': 'cargar B', '1:n84': 'audifonos A', '2:n84': 'audifonos B', '1:n27': 'modo-hotcue A', '1:n109': 'modo-bucles A', '1:n32': 'modo-saltos A', '1:n34': 'modo-sampler A', '2:n27': 'modo-hotcue B', '2:n109': 'modo-bucles B', '2:n32': 'modo-saltos B', '2:n34': 'modo-sampler B', '5:n71': 'fx-encender null', '5:n74': 'fx-menos null', '5:n75': 'fx-mas null', '5:n99': 'fx-siguiente null', '5:n16': 'fx-A null', '5:n17': 'fx-B null', '5:n20': 'fx-master null', '1:n88': 'sync A', '2:n88': 'sync B' })
       && Object.values(MAPA_BOTONES).every((b) => b.medido === false));
     ok('midi_browse_complemento_a_dos', CLAVE_BROWSE === '7:64' && SENTIDO_BROWSE === 1 && [1, 5, 30, 63, 127, 98, 65, 64].map(pasosBrowse).join() === '1,5,30,63,-1,-30,-63,-64' && Object.is(pasosBrowse(0), 0));
     const oy = new Set(), ddj = { name: 'DDJ-400', state: 'connected', addEventListener: (t, f) => oy.add(f), removeEventListener: (t, f) => oy.delete(f), open: () => Promise.resolve() };

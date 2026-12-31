@@ -157,9 +157,34 @@ function ConsolaDj({ diag, proveedor }) {
   const [modosPads, setModosPads] = useState({ A: 'hotcue', B: 'hotcue' });
   const ponerModo = useCallback((lado, modo) => setModosPads((m) => (m[lado] === modo ? m : { ...m, [lado]: modo })), []);
   const rejillaDe = (lado) => { const o = ondasRef.current[lado]; return rejillasRef.current.de(o.clave) ?? o.auto; };   // solo lee refs
-  const tocarPadDe = useCallback((lado, i, borrar, modo = 'hotcue') => {
+  // Rebanada 7, 7d: un pad del sampler. `mano` = del raton o el teclado: solo ahi hay gesto para crear el contexto o abrir el selector.
+  const archivoRef = useRef(null);
+  const padVacioRef = useRef(0);
+  const tocarSonido = useCallback((i, borrar, mano) => {
+    const m = motorRef.current, s = m?.sampler;
+    if (!s) return;
+    if (borrar) { s.quitar(i).then((si) => { if (si === false) setAvisoDdj({ texto: 'El sonido se quitó, pero el navegador no lo pudo borrar: puede volver al recargar.' }); }); return; }
+    const p = s.estado()[i];
+    if (p?.cargando) return;
+    if (p?.roto) { setAvisoDdj({ texto: `«${p.nombre}» ya no se puede leer. Quítalo con Shift+clic y elígelo otra vez.` }); return; }
+    if (!p) {
+      if (mano) { padVacioRef.current = i; archivoRef.current?.click(); } else setAvisoDdj({ texto: `El pad ${i + 1} del sampler está vacío. Elige un sonido con «+» en la pantalla.` });
+      return;
+    }
+    if (mano) m.asegurarContexto();
+    if ((!mano && m.contexto()?.state !== 'running') || !s.tocar(i)) setAvisoDdj({ texto: 'Para oír el sampler, toca primero un pad en la pantalla o carga una canción.' });
+  }, []);
+  const ponerSonido = useCallback(async (e) => {
+    const archivo = e.target.files?.[0], i = padVacioRef.current, s = motorRef.current?.sampler;
+    e.target.value = '';
+    if (!archivo || !s) return;
+    const r = await s.poner(i, archivo);
+    if (!r.ok) setAvisoDdj({ texto: r.error }); else if (!r.guardado && !r.viejo) setAvisoDdj({ texto: 'El sonido sirve, pero este navegador no lo pudo guardar: al recargar se pierde.' });
+  }, []);
+  const tocarPadDe = useCallback((lado, i, borrar, modo = 'hotcue', mano = false) => {
     const d = motorRef.current?.decks[lado], c = transportesRef.current[lado];
     ponerModo(lado, modo);
+    if (modo === 'sampler') { tocarSonido(i, borrar, mano); return; }
     if (modo !== 'hotcue') {
       const e = d?.estado();
       if (!e?.cargado) return;
@@ -173,7 +198,8 @@ function ConsolaDj({ diag, proveedor }) {
       return;
     }
     if (tocarPad({ pads: padsRef.current, deck: d, clave: d?.estado().meta?.pista?.clave, i, borrar, cortar: () => cortarCue(c) })) setVersion((v) => v + 1);
-  }, [ponerModo]);
+  }, [ponerModo, tocarSonido]);
+  const tocarPadMano = useCallback((lado, i, borrar, modo) => tocarPadDe(lado, i, borrar, modo, true), [tocarPadDe]);
   // DJ-TREN-3, bloque 2: IN, OUT y RELOOP, del raton, el teclado y la DDJ. Si algo cambia, el deck avisa y la consola se repinta.
   const tocarBucle = useCallback((lado, accion) => {
     const d = motorRef.current?.decks[lado];
@@ -211,7 +237,7 @@ function ConsolaDj({ diag, proveedor }) {
       alTransporte: (lado, accion) => { if (accionMidi(transportes[lado], accion)) setVersion((v) => v + 1); },
       alJog: (lado, grados, t) => { enSilencio(() => jogs[lado].girar(grados, t)); },
       alToque: (lado, si) => marcarPlato(vistasRef.current[lado]?.plato, 'tocado', si),
-      alPad: tocarPadDe,
+      alPad: (lado, i, borrar, modo) => tocarPadDe(lado, i, borrar, modo),
       alBoton: (accion, lado) => { if (accion.startsWith('bucle-')) tocarBucle(lado, accion.slice(6)); else if (accion.startsWith('modo-')) ponerModo(lado, accion.slice(5)); else accionDdjRef.current?.(accion, lado); },
       alIntensidad: (v) => { accionDdjRef.current?.('fx-cuanto', v); },
       alBrowse: (pasos) => { mandoRef.current?.mover(pasos); },
@@ -219,6 +245,7 @@ function ConsolaDj({ diag, proveedor }) {
     midiRef.current = conexion;
     setMidi(conexion.estado());
     conexion.autoConectar();
+    m.sampler.traer();
     const expuesto = diag ? { stats: () => conexion.stats(), reiniciar: () => conexion.reiniciar() } : null;
     if (expuesto) window.__djMidi = expuesto;
     // Sub-paso e2b: el cue a audífonos desde la consola, antes de que exista el selector. Envoltorios finos
@@ -543,7 +570,7 @@ function ConsolaDj({ diag, proveedor }) {
       cueActivo={!!cue?.activo[lado]} Insignia={Insignia} color={colores[lado]} diag={diag}
       colores={colores} onElegirColor={elegirColorDeck} menuAbierto={menuColor === lado} onMenuColor={setMenuColor}
       transporte={transportesRef.current[lado]} onPlay={tocarPlay} onGirar={girarPlato} refrescar={refrescar}
-      puntos={padsRef.current.de(motor?.decks[lado].estado().meta?.pista?.clave)} onPad={tocarPadDe} modo={modosPads[lado]} onModo={ponerModo} rejilla={rejillaDe(lado)} onBucle={tocarBucle}
+      puntos={padsRef.current.de(motor?.decks[lado].estado().meta?.pista?.clave)} onPad={tocarPadMano} sonidos={motor?.sampler.estado()} modo={modosPads[lado]} onModo={ponerModo} rejilla={rejillaDe(lado)} onBucle={tocarBucle}
       tempo={motor?.tempo(lado) ?? null} onTempo={moverTempo} onRango={cambiarRango} onSync={sincronizar} hayDos={LADOS.every((l) => motor?.decks[l].estado().cargado)} />
   );
   const ritmo = (lado) => {
@@ -557,6 +584,7 @@ function ConsolaDj({ diag, proveedor }) {
   return (
     <>
       <AvisoDdj aviso={avisoDdj} onFin={setAvisoDdj} />
+      <input ref={archivoRef} type="file" accept="audio/*,.flac" className="dj-archivo" hidden tabIndex={-1} aria-label="Sonido para el sampler" onChange={ponerSonido} />
       <div className="dj-panel-ondas">
         <div className="dj-ritmos">{ritmo('A')}{ritmo('B')}</div>
         <OndasDj ondas={ondasRef.current} />
@@ -777,7 +805,7 @@ function SelectorColor({ lado, colores, refLetra, punteroEnLetra, onElegir, onCe
   );
 }
 
-function Deck({ lado, deck, estado, ui, vistas, onCargar, onCancelar, cueActivo, Insignia, transporte, onPlay, onGirar, refrescar, color, diag, puntos, onPad, modo, onModo, rejilla, onBucle, tempo, onTempo, onRango, onSync, hayDos,
+function Deck({ lado, deck, estado, ui, vistas, onCargar, onCancelar, cueActivo, Insignia, transporte, onPlay, onGirar, refrescar, color, diag, puntos, onPad, sonidos, modo, onModo, rejilla, onBucle, tempo, onTempo, onRango, onSync, hayDos,
   colores, onElegirColor, menuAbierto, onMenuColor }) {
   const cargado = !!estado?.cargado;
   // 3a-3c-3: la letra abre y cierra el menu de colores de este deck. punteroEnLetra: un pointerdown en la letra con el
@@ -896,7 +924,7 @@ function Deck({ lado, deck, estado, ui, vistas, onCargar, onCancelar, cueActivo,
         {/* DJ-TREN-3: el bucle en la misma fila; el estado del deck paso al centro del plato para hacerle lugar. */}
         <BucleDj lado={lado} bucle={deck?.bucle() ?? null} cargado={cargado} color={color} onBucle={onBucle} />
       </div>
-      <PadsDj lado={lado} puntos={puntos} color={color} cargado={cargado} onPad={onPad} modo={modo} onModo={onModo} bucle={deck?.bucle() ?? null} rejilla={rejilla} />
+      <PadsDj lado={lado} puntos={puntos} color={color} cargado={cargado} onPad={onPad} modo={modo} onModo={onModo} bucle={deck?.bucle() ?? null} rejilla={rejilla} sonidos={sonidos} />
 
       {/* La linea tecnica es para diagnosticar: solo con ?diag=1. Los mismos datos van siempre en los data-* del deck. */}
       {diag && registro && (

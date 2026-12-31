@@ -94,7 +94,7 @@ const pads = (lado, borrar, medido) => Object.freeze({ lado, borrar, medido });
 export const MAPA_PADS = Object.freeze({ 8: pads('A', false, true), 9: pads('A', true, false), 10: pads('B', false, true), 11: pads('B', true, false) });
 // Rebanada 7, 7a: en otro modo, los mismos pads mandan otras notas: la primera de cada grupo de 8 (lista oficial, SIN medir, salvo la 0). Asi
 // el modo llega en cada pad, aunque el aparato haya cambiado el suyo antes de conectarse. Con SHIFT solo se usa el de hot cue.
-export const MODOS_PAD = Object.freeze({ 0: 'hotcue', 32: 'saltos', 96: 'bucles' });
+export const MODOS_PAD = Object.freeze({ 0: 'hotcue', 32: 'saltos', 48: 'sampler', 96: 'bucles' });
 // Los demas BOTONES, como DATOS (DJ-TREN-3): canal 1 = A, 2 = B. Solo cuenta apretar; se despacha alBoton(accion, lado). medido: false =
 // el numero se vio en el aparato, pero cual es cual sale de la lista oficial. Con SHIFT mandan otras notas, que no estan aca.
 const accionBoton = (accion, lado, medido) => Object.freeze({ accion, lado, medido });
@@ -103,8 +103,8 @@ export const MAPA_BOTONES = Object.freeze({
   '2:n16': accionBoton('bucle-in', 'B', false), '2:n17': accionBoton('bucle-out', 'B', false), '2:n77': accionBoton('bucle-reloop', 'B', false),
   '7:n70': accionBoton('cargar', 'A', false), '7:n71': accionBoton('cargar', 'B', false),
   '1:n84': accionBoton('audifonos', 'A', false), '2:n84': accionBoton('audifonos', 'B', false),
-  '1:n27': accionBoton('modo-hotcue', 'A', false), '1:n109': accionBoton('modo-bucles', 'A', false), '1:n32': accionBoton('modo-saltos', 'A', false),
-  '2:n27': accionBoton('modo-hotcue', 'B', false), '2:n109': accionBoton('modo-bucles', 'B', false), '2:n32': accionBoton('modo-saltos', 'B', false),
+  '1:n27': accionBoton('modo-hotcue', 'A', false), '1:n109': accionBoton('modo-bucles', 'A', false), '1:n32': accionBoton('modo-saltos', 'A', false), '1:n34': accionBoton('modo-sampler', 'A', false),
+  '2:n27': accionBoton('modo-hotcue', 'B', false), '2:n109': accionBoton('modo-bucles', 'B', false), '2:n32': accionBoton('modo-saltos', 'B', false), '2:n34': accionBoton('modo-sampler', 'B', false),
   '5:n71': accionBoton('fx-encender', null, false), '5:n74': accionBoton('fx-menos', null, false), '5:n75': accionBoton('fx-mas', null, false), '5:n99': accionBoton('fx-siguiente', null, false),
   '5:n16': accionBoton('fx-A', null, false), '5:n17': accionBoton('fx-B', null, false), '5:n20': accionBoton('fx-master', null, false),
   '1:n88': accionBoton('sync', 'A', false), '2:n88': accionBoton('sync', 'B', false),

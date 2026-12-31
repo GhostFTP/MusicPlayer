@@ -210,7 +210,7 @@ input.dj-deck-seek[type="range"], input.dj-control-rango[type="range"] { flex: n
 .dj-modo:focus-visible { outline: 2px solid var(--dj-accent, #a78bfa); outline-offset: -2px; }
 .dj-pads { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
 .dj-pad { min-width: 0; height: 36px; padding: 0 2px; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 12px; line-height: 14px; user-select: none; }
-.dj-pad-letra { font-size: 13px; font-weight: 700; }
+.dj-pad-letra { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 700; }
 .dj-pad-tiempo { font-variant-numeric: tabular-nums; }
 .dj-pad:focus-visible { outline: 2px solid var(--dj-accent, #a78bfa); outline-offset: 2px; }
 /* 3a-2: CUE de transporte, a la izquierda de Play y con su mismo minimo. Momentaneo: sin aria-pressed; apretado lleva

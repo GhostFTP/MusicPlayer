@@ -94,6 +94,7 @@ import { bloquesRestantes, enEmpuje, finEmpuje, programarEmpuje, GUARDA_EMPUJE }
 import { armarMedidor } from './medidor.js';
 import { armarPuntoEfecto } from './efectos.js';
 import { crearGrabadora } from './grabacion.js';
+import { crearSampler } from './sampler.js';
 import { BUCLE_MIN_S, adentro, darVuelta, enMuestra, envolver, envolverMuestra, gira } from './bucle.js';
 import { VOLUMEN_CUE_INICIAL, volumenCue, recortarDesfase, offsetRelojes, planCue, textoAviso, validarCanales } from './cue.js';
 
@@ -702,6 +703,8 @@ export function crearMotor({ sampleRate = TASA_DJ, latencyHint = 'interactive', 
     return { ok: true };
   }
 
+  const sampler = crearSampler({ avisar, destino: () => (nodos && ctx && ctx.state !== 'closed' ? { ctx, nodo: nodos.bus } : null) });
+
   const motor = {
     decks,
     // El AudioContext del motor, creándolo si hace falta. LLAMAR DENTRO DE UN GESTO. null si el motor
@@ -743,7 +746,7 @@ export function crearMotor({ sampleRate = TASA_DJ, latencyHint = 'interactive', 
     niveles() {
       if (!vivo() || ctx.state !== 'running') return null;
       const suena = decks.A.estado().sonando || decks.B.estado().sonando;
-      if (!suena && nodos.mudo) return null;
+      if (!suena && nodos.mudo && !sampler.suena()) return null;
       const n = { A: nodos.medir.A(), B: nodos.medir.B(), master: nodos.medir.master() };
       nodos.mudo = !Object.keys(puntos).length && [n.A, n.B, n.master].every((p) => p[0] < 1e-4 && p[1] < 1e-4);
       return n;
@@ -989,6 +992,8 @@ export function crearMotor({ sampleRate = TASA_DJ, latencyHint = 'interactive', 
       return puntos[o.destino].poner(o);
     },
     efecto() { for (const [destino, p] of Object.entries(puntos)) if (p.puesto()) return { ...p.puesto(), destino }; return null; },
+    // ── El sampler (7d; sampler.js): 8 sonidos que entran en el bus. Sus avisos son los del motor.
+    sampler,
     // ── Grabar la mezcla (7e; grabacion.js): lo que sale del master, efectos incluidos.
     async grabar() { return !!nodos && grabadora.iniciar(ctx, nodos.master); },
     dejarDeGrabar() { return grabadora.detener(); },
@@ -1005,6 +1010,7 @@ export function crearMotor({ sampleRate = TASA_DJ, latencyHint = 'interactive', 
       decks.A._soltar();
       decks.B._soltar();
       cerrarCtxCue();
+      sampler.cerrar();
       for (const d of Object.keys(puntos)) { puntos[d].soltar(); delete puntos[d]; }
       if (ctx) ctx.close().catch(() => {});
       ctx = null;
