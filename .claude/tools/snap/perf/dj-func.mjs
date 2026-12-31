@@ -1548,7 +1548,7 @@ if (soloBloque('principal')) try {   // A1: DJ_SOLO, ver el final
   const MIDI = { volA: [0xb0, 19], volB: [0xb1, 19], xf: [0xb6, 31], fil: [0xb6, 23], filB: [0xb6, 24] };
   // La marca «sin sincronizar» de las 10 perillas, en el orden de PERILLAS_K: '1' = marcada (aro punteado + coletilla).
   const PERILLAS_K = ['Trim A', 'Agudos A', 'Medios A', 'Graves A', 'Filtro A', 'Trim B', 'Agudos B', 'Medios B', 'Graves B', 'Filtro B'];
-  const COLETILLA = ', sin sincronizar con el DDJ-400';
+  const COLETILLA = ', sin sincronizar con la controladora';
   const marcasK = (pu) => PERILLAS_K.map((k) => (pu[k]?.marca && pu[k].t.endsWith(COLETILLA) ? '1' : !pu[k]?.marca && !pu[k]?.t.endsWith(COLETILLA) ? '0' : '?')).join('');
   const midi = (cual, v14) => par(MIDI[cual][0], MIDI[cual][1], v14);
   const enviarMidi = (lista) => p.evaluate((l) => window.__fm.enviar(l), lista);
@@ -1672,7 +1672,7 @@ if (soloBloque('principal')) try {   // A1: DJ_SOLO, ver el final
   const mk5 = marcasK(await perillasUi());
   await enviarMidi(midi('volA', 6000));
   const lk5 = await asentarYLeer();
-  ok('k5_desconecta_y_reconecta', tk5?.texto === 'DDJ-400 desconectado' && oy5.ddj === 0 && r5b === r5a && tk5b?.texto === 'Conectado: DDJ-400' && oy5b.ddj === 1 && oy5b.estado === 1
+  ok('k5_desconecta_y_reconecta', tk5?.texto === 'Controladora desconectada' && oy5.ddj === 0 && r5b === r5a && tk5b?.texto === 'Conectado: DDJ-400' && oy5b.ddj === 1 && oy5b.estado === 1
     && cercaAbs(lk5.volA, pos14(6000) ** 2) && mk5 === '1111111111', { tk5, oy5, rampasDesconectado: r5b - r5a, tk5b, oy5b, volA: lk5.volA, marcas: mk5 });
   await tocarAmbos(false);
 

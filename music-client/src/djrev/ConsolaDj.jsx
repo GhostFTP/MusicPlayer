@@ -1060,8 +1060,8 @@ const TEXTO_MIDI = {
   pidiendo: 'Pidiendo permiso de MIDI…',
   denegado: 'Permiso de MIDI denegado',
   error: 'No se pudo abrir MIDI',
-  esperando: 'Esperando el DDJ-400…',
-  desconectado: 'DDJ-400 desconectado',
+  esperando: 'Esperando la controladora…',
+  desconectado: 'Controladora desconectada',
 };
 const CON_BOTON = new Set(['inactivo', 'denegado', 'error']);
 
@@ -1086,7 +1086,7 @@ function MezclaDj({ motor, refrescar, enSilencio, midi, onConectarMidi, conexion
         <h2 className="dj-mezcla-titulo">Mezcla</h2>
         <div className="dj-midi" data-estado={midi.estado}>
           {CON_BOTON.has(midi.estado) && (
-            <button type="button" className="dj-btn dj-midi-conectar" onClick={onConectarMidi}>Conectar DDJ-400</button>
+            <button type="button" className="dj-btn dj-midi-conectar" onClick={onConectarMidi}>Conectar controladora</button>
           )}
           {textoMidi && <span className="dj-midi-estado" role="status">{textoMidi}</span>}
         </div>

@@ -1786,8 +1786,8 @@ const motorFalso = (log = []) => ({
     await c1.autoConectar(); await tic();
     F.ddj.enviar([0xb0, 4, 70]);
     const ta = [textoAccesible('trim', 'A', 0.5, 44100, true), textoAccesible('trim', 'A', 0.5, 44100, false), textoAccesible('filtro', 'B', 0.5, 48000, true)];
-    ok('midi_texto_accesible_con_la_marca', TEXTO_SIN_SYNC === 'sin sincronizar con el DDJ-400' && ta[0] === 'Trim A 0,0 dB, sin sincronizar con el DDJ-400'
-      && ta[1] === 'Trim A 0,0 dB' && ta[1] === textoPerillaT5('trim', 'A', 0.5, 44100) && ta[2] === 'Filtro B: plano, sin sincronizar con el DDJ-400', { ta });
+    ok('midi_texto_accesible_con_la_marca', TEXTO_SIN_SYNC === 'sin sincronizar con la controladora' && ta[0] === 'Trim A 0,0 dB, sin sincronizar con la controladora'
+      && ta[1] === 'Trim A 0,0 dB' && ta[1] === textoPerillaT5('trim', 'A', 0.5, 44100) && ta[2] === 'Filtro B: plano, sin sincronizar con la controladora', { ta });
     ok('midi_doble_montaje_un_mensaje_un_setter', log0.length === 0 && log1.length === 1 && log1[0][0] === 'fijarTrim' && F.ddj.oy.size === 1, { log0, log1, oy: F.ddj.oy.size });
     c1.cerrar();
   }

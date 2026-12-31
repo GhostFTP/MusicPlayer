@@ -4,7 +4,7 @@
 //   · instalarAudio: AudioContext que cuenta construcciones y vivos, y el setSinkId FALSO para los ids del
 //     mediaDevices falso (dj-func.mjs:107–114 y :119–134). NO se copió la instrumentación de la mezcla
 //     (dj-func.mjs:115–118 y :135–173: aristas, escrituras de .value, rampas, tipos, grafo): la matriz no la usa.
-//   · instalarMidi: lo mínimo para que /dj monte como en Edge con el permiso sin dar («Conectar DDJ-400» visible):
+//   · instalarMidi: lo mínimo para que /dj monte como en Edge con el permiso sin dar («Conectar controladora» visible):
 //     la config y el permiso (dj-func.mjs:183–187) y requestMIDIAccess + permissions.query (dj-func.mjs:227–239).
 //     ADAPTADO: el acceso no tiene entradas (dj-func arma dos puertos en :192–226); nadie hace clic en «Conectar».
 //   · instalarMediaDevices: el mediaDevices FALSO completo, con sus 9 dispositivos y __fdCfg (dj-func.mjs:241–299).
