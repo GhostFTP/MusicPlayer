@@ -3846,6 +3846,26 @@ const motorFalso = (log = []) => ({
   }
   // -- Rebanada 7, 7a: el bucle ya medido y el salto, en una muestra exacta.
   {
+    const A = await desde('music-client/src/djrev/motor/aguja.js'), J = await desde('music-client/src/djrev/jog.js'), fs2 = 44100, dichos = [], N = fs2 * 20;
+    const L = Float32Array.from({ length: N }, (_, i) => i / N), v = { ini: 0, fin: N, L, R: L }, a = A.crearAguja(fs2, (m) => dichos.push(m)); let f = 0, l = new Float32Array(128); const r0 = new Float32Array(128);
+    const correr = (s) => { let m = 0; for (let k = 0; k < Math.round((s * fs2) / 128); k++) { a.procesar(l, r0, f); f += 128; for (const x of l) m = Math.max(m, Math.abs(x)); } return m; }, ult = () => dichos[dichos.length - 1];
+    const callada = correr(0.05) === 0 && !dichos.length;
+    a.recibir({ que: 'tomar', n: 3, cuadro: f + 64, pos: fs2 * 5, vel: 1, fin: N, ventana: v }); a.procesar(l, r0, f); f += 128; const espera = l[63] === 0 && l[64] > 0.249;
+    correr(0.3); const para = Math.abs(ult().pos - fs2 * 5 - 294) < 1 && ult().n === 3, muda = correr(0.05) < 1e-4;
+    a.recibir({ que: 'mover', d: -fs2 }); const suena = correr(0.03) > 0.1; correr(0.3); const atras = Math.abs(ult().pos - fs2 * 4 - 294) < 1;
+    a.recibir({ que: 'mover', d: -99 * fs2 }); correr(0.5); const tope = Math.abs(ult().pos) < 1;
+    a.recibir({ que: 'soltar', vel: 1.05 }); correr(0.3); const p = dichos.filter((m) => m.lista), recta = p.length > 1 && Math.abs(p[1].pos - p[0].pos - (p[1].cuadro - p[0].cuadro) * 1.05) < 1e-3;
+    a.recibir({ que: 'callar', cuadro: f + 10, suave: false }); a.procesar(l, r0, f); f += 128; const calla = l[9] !== 0 && l[10] === 0 && l[127] === 0 && correr(0.05) === 0;
+    // Tomar otra vez durante el relevo: la aguja vieja suena hasta su cuadro y la nueva entra en el suyo, con lo que la mano movio mientras. Pausa
+    // recien soltada: se detiene sin volver atras.
+    a.recibir({ que: 'tomar', n: 4, cuadro: f, pos: fs2 * 5, vel: 1, fin: N, ventana: v }); a.recibir({ que: 'soltar', vel: 1 }); correr(0.3); a.recibir({ que: 'callar', cuadro: f + 40, suave: false });
+    a.recibir({ que: 'tomar', n: 5, cuadro: f + 80, pos: fs2 * 9, vel: 1, fin: N, ventana: v }); a.recibir({ que: 'mover', d: fs2 }); a.procesar(l, r0, f); f += 128; const relevo = l[39] > 0.2 && l[39] < 0.3 && l[40] === 0 && l[79] === 0 && l[80] > 0.44;
+    correr(0.4); const retoma = ult().n === 5 && Math.abs(ult().pos - fs2 * 10 - 294) < 1; a.recibir({ que: 'soltar', vel: 1 }); correr(0.1); const x0 = ult().pos; let minimo = Infinity; const desdeAca = dichos.length; a.recibir({ que: 'soltar', vel: 0 }); correr(0.3); for (const m of dichos.slice(desdeAca)) minimo = Math.min(minimo, m.pos); const sinVolver = minimo >= x0 && ult().vel === 0;
+    const pasos = [], dk = { r: false, estado: () => ({ cargado: true, sonando: true, duracion: 60 }), posicion: () => 5, rascando: () => dk.r, rascar() { dk.r = true; return true; }, soltarPlato() { dk.r = false; return true; }, mover(d) { pasos.push(d); return true; }, empujar(x) { pasos.push(['e', x]); return true; } };
+    const j = J.crearJog(dk); j.girar(9, 1); j.tomar(); j.girar(-90, 2); j.soltar(); j.girar(9, 3); const jog = pasos.length === 3 && pasos[0][0] === 'e' && casi(pasos[1], -0.45, 1e-9) && pasos[2][0] === 'e' && J.crearJog({ estado: dk.estado }).tomar() === false;
+    ok('aguja_del_scratch', callada && espera && para && muda && suena && atras && tope && recta && calla && jog && relevo && retoma && sinVolver && A.cortarVentana({ sampleRate: 10, length: 1000, numberOfChannels: 1, getChannelData: () => L }, 500).L.length === 200, { callada, espera, para, muda, suena, atras, tope, recta, calla, jog, relevo, retoma, sinVolver });
+  }
+  {
     const S = await desde('music-client/src/djrev/motor/sampler.js'), log = [], disco = new Map([[2, { nombre: 'Guardado', bytes: new ArrayBuffer(4) }]]);
     const param = { setValueAtTime() {}, linearRampToValueAtTime(v, t) { log.push(['calla', v, t]); } }, fuentes = [];
     const ctx = { currentTime: 5, createBufferSource() { const f = { connect() {}, disconnect() {}, start() { log.push(['suena', this.buffer.duration]); }, stop(t) { log.push(['para', t]); } }; fuentes.push(f); return f; }, createGain: () => ({ gain: param, connect() {}, disconnect() {} }) };

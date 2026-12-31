@@ -4,7 +4,7 @@
 // `deck` = la API del motor por deck: estado(), posicion(), seek(s) y empujar(v).
 //   · EN PAUSA: girar busca en la pista. El plato y la pista van 1 a 1: una vuelta son 60 / RPM segundos (1,8 s).
 //   · SONANDO: girar empuja (adelante) o frena (atras) un instante; la velocidad normal vuelve sola, la programa el motor
-//     (deck.empujar). Sin scratch: nunca se detiene ni va hacia atras.
+//     (deck.empujar): nunca se detiene ni va hacia atras. Eso lo hace el scratch (tomar).
 //   · La fuerza del empujon sale de la VELOCIDAD del giro: los grados de los ultimos VENTANA_MS (los mensajes del jog llegan
 //     en rafagas; con una ventana no importa como vengan repartidos). VUELTA_POR_S_MAX vueltas por segundo = el maximo.
 
@@ -24,11 +24,16 @@ export function difGrados(desde, hasta) {
 export function crearJog(deck, { rpm = 100 / 3 } = {}) {
   let giros = [];   // [{ t, g }] de los ultimos VENTANA_MS, solo sonando
   return {
+    // SCRATCH (rebanada 7, 7f): la mano en el centro del plato (raton o dedo) o tocando el de la DDJ. Desde ahi girar lleva la pista, 1 a 1,
+    // suene o no. false = el deck no puede rascar: girar sigue empujando o buscando.
+    tomar() { giros = []; return !!deck?.rascar?.(); },
+    soltar() { return !!deck?.soltarPlato?.(); },
     // `grados` > 0 = hacia adelante. `t` = el timeStamp (ms) del evento. true si movio algo.
     girar(grados, t) {
       if (!finito(grados) || grados === 0) return false;
       const e = deck?.estado?.();
       if (!e?.cargado) { giros = []; return false; }
+      if (deck.rascando?.()) return deck.mover((grados / 360) * (60 / rpm));
       if (!e.sonando) {
         giros = [];
         const antes = deck.posicion();

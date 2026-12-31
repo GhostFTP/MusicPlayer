@@ -153,6 +153,7 @@ function ConsolaDj({ diag, proveedor }) {
   // pausa avisa en cada movimiento y no debe costar un render; la posicion, la marca y el anillo los escribe el rAF.
   const jogsRef = useRef({ A: null, B: null });
   const girarPlato = useCallback((lado, grados, t) => enSilencio(() => !!jogsRef.current[lado]?.girar(grados, t)), [enSilencio]);
+  const tomarPlato = useCallback((lado, si) => (si ? jogsRef.current[lado]?.tomar() : jogsRef.current[lado]?.soltar()), []);
   // Rebanada 7, 7a: el modo de los pads de cada deck. No se guarda: al abrir, hot cue. Un pad de la DDJ trae el suyo y la pantalla lo sigue.
   const [modosPads, setModosPads] = useState({ A: 'hotcue', B: 'hotcue' });
   const ponerModo = useCallback((lado, modo) => setModosPads((m) => (m[lado] === modo ? m : { ...m, [lado]: modo })), []);
@@ -219,7 +220,7 @@ function ConsolaDj({ diag, proveedor }) {
     jogsRef.current = jogs;
     // Ventana sin foco o pestaña oculta con un CUE apretado: se suelta (el pointerup o el keyup pueden no llegar nunca).
     // La DDJ tambien olvida el suyo (olvidarCues): si no, sin su soltar, el toque siguiente se ignoraria.
-    const soltarTodos = () => { let hubo = false; midiRef.current?.olvidarCues(); for (const lado of LADOS) hubo = cortarCue(transportes[lado]) || hubo; if (hubo) setVersion((v) => v + 1); };
+    const soltarTodos = () => { let hubo = false; midiRef.current?.olvidarCues(); for (const lado of LADOS) { hubo = cortarCue(transportes[lado]) || hubo; jogs[lado].soltar(); } if (hubo) setVersion((v) => v + 1); };
     const alOcultar = () => { if (document.visibilityState === 'hidden') soltarTodos(); };
     window.addEventListener('blur', soltarTodos);
     document.addEventListener('visibilitychange', alOcultar);
@@ -236,7 +237,7 @@ function ConsolaDj({ diag, proveedor }) {
       // Sub-paso 4: los transportes LOCALES de este efecto (no el ref): con StrictMode cada conexion usa los suyos.
       alTransporte: (lado, accion) => { if (accionMidi(transportes[lado], accion)) setVersion((v) => v + 1); },
       alJog: (lado, grados, t) => { enSilencio(() => jogs[lado].girar(grados, t)); },
-      alToque: (lado, si) => marcarPlato(vistasRef.current[lado]?.plato, 'tocado', si),
+      alToque: (lado, si) => { marcarPlato(vistasRef.current[lado]?.plato, 'tocado', si); if (si) jogs[lado].tomar(); else jogs[lado].soltar(); },
       alPad: (lado, i, borrar, modo) => tocarPadDe(lado, i, borrar, modo),
       alBoton: (accion, lado) => { if (accion.startsWith('bucle-')) tocarBucle(lado, accion.slice(6)); else if (accion.startsWith('modo-')) ponerModo(lado, accion.slice(5)); else accionDdjRef.current?.(accion, lado); },
       alIntensidad: (v) => { accionDdjRef.current?.('fx-cuanto', v); },
@@ -409,7 +410,7 @@ function ConsolaDj({ diag, proveedor }) {
     setAvisoDdj(null);
     m.fijarTempo(lado, plan.pos, plan.rango);
     midiRef.current?.esperarTempo(lado);
-    const dos = LADOS.every((l) => m.decks[l].estado().sonando), bucle = m.decks[lado].bucle();
+    const dos = LADOS.every((l) => m.decks[l].estado().sonando && !m.decks[l].rascando()), bucle = m.decks[lado].bucle();
     if (dos && !m.acomodar(lado, (pos, posOtra) => posSync({ mia: mia.rejilla, otra: otra.rejilla, k: plan.k, pos, posOtra, bucle }))) setAvisoDdj({ texto: textoSync({ error: 'sinGolpes', cual: 'mia' }, lado) });
     refrescar();
   }, [refrescar]);
@@ -424,7 +425,7 @@ function ConsolaDj({ diag, proveedor }) {
     const x = m.mezcla(), oye = (l) => (m.decks[l].estado().sonando ? (l === 'A' ? 1 - x.crossfader : x.crossfader) * x.volumen[l] : -1);
     const lado = f.destino !== 'master' ? f.destino : oye('B') > oye('A') ? 'B' : 'A', o = ondasRef.current[lado];
     const r = ritmoEfecto({ rejilla: rejillasRef.current.de(o.clave) ?? o.auto, n: f.tiempos, tasa: m.tempo(lado).tasa, pos: m.decks[lado].posicion(), ahora: m.contexto()?.currentTime ?? 0 });
-    const b = m.decks[lado].bucle(), vueltas = b?.activo && b.b !== null ? (b.b - b.a) / (r.segundos * m.tempo(lado).tasa) : 1, libre = !m.decks[lado].estado().sonando || vueltas < 0.98 || Math.abs(vueltas - Math.round(vueltas)) > 0.02;
+    const b = m.decks[lado].bucle(), vueltas = b?.activo && b.b !== null ? (b.b - b.a) / (r.segundos * m.tempo(lado).tasa) : 1, libre = !m.decks[lado].estado().sonando || m.decks[lado].rascando() || vueltas < 0.98 || Math.abs(vueltas - Math.round(vueltas)) > 0.02;
     if (!siempre && f.puesto && !seCorrio(f.tipo, f.puesto, r, libre)) return;
     if (siempre !== 'intensidad' || !f.puesto) f.puesto = r;
     m.fijarEfecto({ tipo: f.tipo, destino: f.destino, intensidad: f.intensidad, ...f.puesto });
@@ -569,7 +570,7 @@ function ConsolaDj({ diag, proveedor }) {
       ui={ui[lado]} vistas={vistasRef.current} onCargar={cargar} onCancelar={cancelarAviso}
       cueActivo={!!cue?.activo[lado]} Insignia={Insignia} color={colores[lado]} diag={diag}
       colores={colores} onElegirColor={elegirColorDeck} menuAbierto={menuColor === lado} onMenuColor={setMenuColor}
-      transporte={transportesRef.current[lado]} onPlay={tocarPlay} onGirar={girarPlato} refrescar={refrescar}
+      transporte={transportesRef.current[lado]} onPlay={tocarPlay} onGirar={girarPlato} onTomar={tomarPlato} refrescar={refrescar}
       puntos={padsRef.current.de(motor?.decks[lado].estado().meta?.pista?.clave)} onPad={tocarPadMano} sonidos={motor?.sampler.estado()} modo={modosPads[lado]} onModo={ponerModo} rejilla={rejillaDe(lado)} onBucle={tocarBucle}
       tempo={motor?.tempo(lado) ?? null} onTempo={moverTempo} onRango={cambiarRango} onSync={sincronizar} hayDos={LADOS.every((l) => motor?.decks[l].estado().cargado)} />
   );
@@ -693,9 +694,11 @@ function CueTransporte({ lado, c, cargado, refrescar }) {
 // teclado se busca con la barra de posicion.
 const CENTRO_MUERTO = 0.12;   // del ancho del plato, desde el centro
 const marcarPlato = (el, cual, si) => { if (!el) return; if (si) el.dataset[cual] = '1'; else delete el.dataset[cual]; };
-function PlatoDj({ lado, vista, color, cargado, onGirar, children }) {
+const CENTRO_SCRATCH = 0.283;   // hasta la ranura de adentro: ahi se rasca; mas afuera, se empuja
+function PlatoDj({ lado, vista, color, cargado, onGirar, onTomar, children }) {
   const refPlato = useCallback((el) => { vista.plato = el; }, [vista]);
-  const giro = useRef(null);   // { id, ang } del arrastre en curso
+  const giro = useRef(null);   // { id, ang, rasca } del arrastre en curso
+  const enCentro = (e) => { const r = e.currentTarget.getBoundingClientRect(); return Math.hypot(e.clientX - (r.left + r.width / 2), e.clientY - (r.top + r.height / 2)) < r.width * CENTRO_SCRATCH; };
   const angulo = (e) => {
     const r = e.currentTarget.getBoundingClientRect();
     const x = e.clientX - (r.left + r.width / 2), y = e.clientY - (r.top + r.height / 2);
@@ -704,7 +707,7 @@ function PlatoDj({ lado, vista, color, cargado, onGirar, children }) {
   const alApretar = (e) => {
     if (!cargado || e.button !== 0 || giro.current) return;
     try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* sin un puntero activo con ese id */ }
-    giro.current = { id: e.pointerId, ang: angulo(e) };
+    giro.current = { id: e.pointerId, ang: angulo(e), rasca: enCentro(e) && !!onTomar(lado, true) };
     marcarPlato(e.currentTarget, 'girando', true);
   };
   const alMover = (e) => {
@@ -717,7 +720,9 @@ function PlatoDj({ lado, vista, color, cargado, onGirar, children }) {
   };
   const alSoltar = (e) => {
     if (giro.current?.id !== e.pointerId) return;
+    const { rasca } = giro.current;
     giro.current = null;
+    if (rasca) onTomar(lado, false);
     marcarPlato(e.currentTarget, 'girando', false);
   };
   const refAnillo = useCallback((el) => { vista.anillo = el; vista.ultimoOff = null; }, [vista]);
@@ -805,7 +810,7 @@ function SelectorColor({ lado, colores, refLetra, punteroEnLetra, onElegir, onCe
   );
 }
 
-function Deck({ lado, deck, estado, ui, vistas, onCargar, onCancelar, cueActivo, Insignia, transporte, onPlay, onGirar, refrescar, color, diag, puntos, onPad, sonidos, modo, onModo, rejilla, onBucle, tempo, onTempo, onRango, onSync, hayDos,
+function Deck({ lado, deck, estado, ui, vistas, onCargar, onCancelar, cueActivo, Insignia, transporte, onPlay, onGirar, onTomar, refrescar, color, diag, puntos, onPad, sonidos, modo, onModo, rejilla, onBucle, tempo, onTempo, onRango, onSync, hayDos,
   colores, onElegirColor, menuAbierto, onMenuColor }) {
   const cargado = !!estado?.cargado;
   // 3a-3c-3: la letra abre y cierra el menu de colores de este deck. punteroEnLetra: un pointerdown en la letra con el
@@ -895,7 +900,7 @@ function Deck({ lado, deck, estado, ui, vistas, onCargar, onCancelar, cueActivo,
       {/* DJ-TREN-2: el fader de tempo, del lado de afuera: a la izquierda en A y a la derecha en B (tambien en el orden del DOM). */}
       <div className="dj-plato-fila">
         {lado === 'A' && fader}
-        <PlatoDj lado={lado} vista={vista} color={color} cargado={cargado} onGirar={onGirar}>
+        <PlatoDj lado={lado} vista={vista} color={color} cargado={cargado} onGirar={onGirar} onTomar={onTomar}>
           <div className="dj-deck-tiempos">
             <span className="dj-deck-transcurrido" ref={refTiempo}>0:00</span>
             <span className="dj-deck-duracion">{mmss(duracion)}</span>

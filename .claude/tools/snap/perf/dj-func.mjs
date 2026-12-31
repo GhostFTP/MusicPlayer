@@ -209,7 +209,7 @@ await ctx.addInitScript(() => {
   reg.grafo = () => {
     const c = reg.master();
     if (!c) return null;
-    const ar = reg.aristas.filter(([s, d]) => s.context === c && !(s instanceof AudioBufferSourceNode) && !(d instanceof GainNode && d.channelCountMode === 'explicit'));   // sin las ramas de los medidores (DJ-TREN-3)
+    const ar = reg.aristas.filter(([s, d]) => s.context === c && !(s instanceof AudioBufferSourceNode || s instanceof AudioWorkletNode) && !(d instanceof GainNode && d.channelCountMode === 'explicit'));   // sin las ramas de los medidores (DJ-TREN-3)
     const entra = (n) => [...new Set(ar.filter(([, d]) => d === n).map(([s]) => s))];
     const sale = (n) => [...new Set(ar.filter(([s]) => s === n).map(([, d]) => d))];
     const uno = (n) => (n ? entra(n)[0] ?? null : null);
@@ -269,7 +269,7 @@ await ctx.addInitScript(() => {
     const cs = reg.lista.filter((c, i) => reg.opciones[i] && typeof reg.opciones[i] === 'object' && 'sinkId' in reg.opciones[i]);
     const c = cs.at(-1);
     if (!c) return null;
-    const ar = reg.aristas.filter(([s]) => s.context === c && !(s instanceof AudioBufferSourceNode));
+    const ar = reg.aristas.filter(([s]) => s.context === c && !(s instanceof AudioBufferSourceNode || s instanceof AudioWorkletNode));   // la aguja del scratch (7f) es otra fuente
     const entra = (n) => [...new Set(ar.filter(([, d]) => d === n).map(([s]) => s))];
     const sale = (n) => [...new Set(ar.filter(([s]) => s === n).map(([, d]) => d))];
     const uno = (n) => (n ? entra(n)[0] ?? null : null);
@@ -2122,10 +2122,11 @@ if (soloBloque('principal')) try {   // A1: DJ_SOLO, ver el final
   const j2t = await marcas('A');
   await enviarMidi(Array.from({ length: 18 }, () => [0xb0, 0x22, 74]));
   await enviarMidi(Array.from({ length: 18 }, () => [0xb1, 0x21, 54]));
-  const j2a = await platoTras('A'), j2b = await platoTras('B');
+  await sleep(200);   // el A esta tocado: es scratch (7f) y la aguja llega unos ms despues que la mano
+  const j2a = await platoTras('A'), j2b = await platoTras('B'), j2d = await p.evaluate(() => window.__commits);   // al soltar si hay uno, y esta bien
   await enviarMidi([[0x90, 0x36, 0]]);
   const j2t2 = await marcas('A');
-  ok('js2_jog_de_la_ddj_en_pausa_busca_en_su_lado', Math.abs(j2a?.pos - 40.45) < 0.01 && Math.abs(j2b?.pos - 19.55) < 0.01 && platoBien(j2a) && platoBien(j2b) && j2t?.[1] === '1' && j2t2?.[1] === null && (await p.evaluate(() => window.__commits)) === j2c,
+  ok('js2_jog_de_la_ddj_en_pausa_busca_en_su_lado', Math.abs(j2a?.pos - 40.45) < 0.01 && Math.abs(j2b?.pos - 19.55) < 0.01 && platoBien(j2a) && platoBien(j2b) && j2t?.[1] === '1' && j2t2?.[1] === null && j2d - j2c <= 1,   // 36 mensajes: uno por mensaje serian 36. Se tolera UNO porque el anfitrion (su Layout) a veces se repinta solo; medido con __quien
     { A: j2a?.pos, B: j2b?.pos, tocado: [j2t, j2t2], plato: [platoBien(j2a), platoBien(j2b)], commits: await p.evaluate(() => { const q = window.__quien; window.__quien = null; return q; }) });
   // js3/js4: sonando, el jog empuja (js3) o frena (js4); la fuente se releva UNA vez al parar, en una muestra entera; al dejar de girar la velocidad vuelve a 1 y la
   // posicion queda corrida esa ganancia, FIJA (dos lecturas separadas), con la marca y el anillo en su lugar.
@@ -2168,6 +2169,24 @@ if (soloBloque('principal')) try {   // A1: DJ_SOLO, ver el final
   const j6f = await esperar(() => p.evaluate(() => window.__js.fin), 4000, 50);
   const j6d = await esperarDeck('A', (d) => d.estado === 'pausa', 1000);
   ok('js6_tras_el_empujon_la_pista_termina_donde_dice_la_posicion', j6e.corrido[1] > 0.04 && !!j6f && Math.abs(j6f - j6p) < 0.035 && !!j6d, { corrido: j6e.corrido, predicho: j6p, real: j6f, dif: j6f - j6p });
+  // js8/js9: el SCRATCH (rebanada 7, 7f). Centro del plato con el raton, y tocar el de la DDJ: la pista sigue la mano, tambien hacia atras y en
+  // pausa; al soltar sigue sonando desde ahi, a su velocidad. Mas afuera, empuja como siempre (js5).
+  const centro = async (lado, de, a, alFinal) => {
+    const c = await p.locator(sel(lado, '.dj-plato')).boundingBox(), en = (g) => [c.x + c.width / 2 + c.width * 0.2 * Math.cos((g * Math.PI) / 180), c.y + c.height / 2 + c.width * 0.2 * Math.sin((g * Math.PI) / 180)];
+    await p.mouse.move(...en(de)); await p.mouse.down(); await sleep(200); const antes = await leerJs();
+    const n = Math.round(Math.abs(a - de) / 9); for (let i = 1; i <= n; i++) { await p.mouse.move(...en(de + ((a - de) * i) / n)); await sleep(6); }
+    await sleep(200); const r = [antes.pos, (await leerJs()).pos]; await alFinal?.(); await p.mouse.up(); return r;
+  };
+  await fijar('A', 60); await p.locator(sel('A', '.dj-play')).click(); await sleep(400);
+  const j8 = { n: (await leerJs()).n }; j8.raton = await centro('A', 0, -90); await sleep(500); const j8a = await leerJs(); await sleep(400); const j8b = await leerJs();
+  j8.arranques = j8b.n - j8.n; j8.sigue = [(j8b.pos - j8a.pos) - (j8b.t - j8a.t), j8b.tasa];
+  await fijar('A', 30); await p.locator(sel('A', '.dj-play')).click(); await dosCuadros(); j8.pausa = (await esperarDeck('A', (d) => d.estado === 'pausa', 1000))?.estado; await fijar('A', 30); j8.enPausa = await centro('A', 0, 90); await sleep(400); j8.queda = (await leerJs()).pos;
+  ok('js8_scratch_con_el_raton', Math.abs(j8.raton[1] - j8.raton[0] + 0.45) < 0.01 && j8.arranques === 1 && Math.abs(j8.sigue[0]) < 0.03 && j8.sigue[1] === 1 && Math.abs(j8.enPausa[1] - 30.45) < 0.01 && Math.abs(j8.queda - 30.45) < 0.01, j8);
+  const j9 = {}; await fijar('A', 70); await p.locator(sel('A', '.dj-play')).click(); await sleep(300); const j9n = (await leerJs()).n;
+  await enviarMidi([[0x90, 54, 127]]); await sleep(250); const j9a = await leerJs(); for (let i = 0; i < 20; i++) { await enviarMidi([[0xb0, 0x22, 55]]); await sleep(8); } await sleep(200); const j9b = await leerJs(); j9.movio = j9b.pos - j9a.pos; j9.marca = await marcas('A');
+  await enviarMidi([[0x90, 54, 0]]); await sleep(500); const j9c = await leerJs(); await sleep(300); const j9d = await leerJs(); j9.sigue = (j9d.pos - j9c.pos) - (j9d.t - j9c.t); j9.arranques = j9d.n - j9n;
+  await p.locator(sel('A', '.dj-play')).click(); await esperarDeck('A', (d) => d.estado === 'pausa', 1000);
+  ok('js9_scratch_con_el_plato_de_la_ddj', Math.abs(j9.movio + 0.45) < 0.01 && j9.marca[1] === '1' && j9.arranques === 1 && Math.abs(j9.sigue) < 0.03, j9);
   // ── on (DJ-TREN-1, bloque 4): las ondas. A y B cargadas, en pausa. Lo dibujado se lee de los pixeles del canvas.
   const onda = (lado) => p.evaluate((l) => {
     const c = document.querySelector(`.dj-onda[data-lado="${l}"]`);
@@ -3813,7 +3832,7 @@ if (soloBloque('principal')) try {   // A1: DJ_SOLO, ver el final
 
   ok('d7_sin_errores_de_pagina', errores.length === 0, { errores });
 } catch (e) {
-  ok('excepcion', false, { error: String(e.message).split('\n')[0].slice(0, 200) });
+  ok('excepcion', false, { pila: String(e.stack).split('\n').slice(1, 4), error: String(e.message).split('\n')[0].slice(0, 200) });
 }
 
 // ar (DJ-V2 0c3): el ARNES de DJRev (perf/djrev-arnes/). Monta SOLO djrev/index.js con un proveedor FALSO (WAV en memoria,

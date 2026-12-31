@@ -1,8 +1,7 @@
 // MODO DJ - grabar la mezcla (rebanada 7, 7e): lo que sale del master, sin volver a comprimir, en un WAV de 16 bits. Una rama lateral: un
 // AudioWorklet que copia las muestras y no suena; grabar no cambia el sonido. Los audifonos no se graban. No abre ningun contexto: usa el
 // del motor. Los trozos se guardan como Blob, que el navegador puede pasar a disco: una hora son unos 635 MB.
-//
-// El modulo va como texto en una URL de Blob: asi viaja en el mismo trozo diferido y no hace falta otro archivo.
+import { cargarModulo } from './modulo.js';
 
 export const CANALES = 2;
 export const TOPE_BYTES = 4_000_000_000;   // el tamaño de un WAV se escribe en 32 bits: un poco menos de 4 GiB (6 h a 44 100)
@@ -31,17 +30,6 @@ const MODULO = `registerProcessor('dj-grabadora', class extends AudioWorkletProc
     return true;
   }
 });`;
-const listos = new WeakMap();   // contexto → la promesa del modulo cargado
-function cargar(ctx) {
-  if (!listos.has(ctx)) {
-    const url = URL.createObjectURL(new Blob([MODULO], { type: 'text/javascript' }));
-    const p = ctx.audioWorklet.addModule(url).finally(() => URL.revokeObjectURL(url));
-    p.catch(() => listos.delete(ctx));   // se puede volver a intentar
-    listos.set(ctx, p);
-  }
-  return listos.get(ctx);
-}
-
 // `avisar`: cuando empieza o termina. Los numeros en vivo se leen con datos().
 export function crearGrabadora({ avisar = () => {} } = {}) {
   let va = null;   // { ctx, de, nodo, trozos, bytes, fin }
@@ -54,7 +42,7 @@ export function crearGrabadora({ avisar = () => {} } = {}) {
       if (va || abriendo || !ctx?.audioWorklet || ctx.state === 'closed') return false;
       abriendo = true;
       try {
-        await cargar(ctx);
+        await cargarModulo(ctx, 'dj-grabadora', MODULO);
         if (ctx.state === 'closed') return false;
         const nodo = new AudioWorkletNode(ctx, 'dj-grabadora', { numberOfInputs: 1, numberOfOutputs: 0, channelCount: CANALES, channelCountMode: 'explicit' });
         const g = { ctx, de, nodo, trozos: [], bytes: 0, fin: null };

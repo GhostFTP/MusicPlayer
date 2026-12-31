@@ -195,7 +195,58 @@ async function medirGrabacion(b) {
   } finally { await p.close(); }
 }
 
-let res = null, tempo = null, medidor = null, bucle = null, efectos = null, grabacion = null;
+// 7f: el scratch en vivo, con el motor de verdad. La cancion es una rampa (cada muestra dice su posicion): lo grabado antes del EQ cuenta donde
+// estaba la aguja. Un pellizco en cada cuerpo del empalme se veria como un salto de la rampa.
+async function medirScratch(b) {
+  const m = await esbuild.build({ entryPoints: [join(ROOT, 'music-client', 'src', 'djrev', 'motor', 'motor.js')], bundle: true, write: false, format: 'iife', globalName: 'DjMotor', logLevel: 'silent' });
+  const p = await b.newPage();
+  await p.route('https://djrev.test/', (r) => r.fulfill({ contentType: 'text/html', body: '<!doctype html>' })); await p.goto('https://djrev.test/');
+  await p.addScriptTag({ content: m.outputFiles[0].text });
+  try {
+    return await p.evaluate(async () => {
+      const fs = 44100, N = fs * 60, o = {}, espera = (ms) => new Promise((r) => setTimeout(r, ms));
+      const con = AudioWorkletNode.prototype.connect, st = AudioBufferSourceNode.prototype.start, trozos = [], arranques = []; let entrada = null;
+      AudioWorkletNode.prototype.connect = function (d, ...a) { entrada ??= d; return con.call(this, d, ...a); };
+      AudioBufferSourceNode.prototype.start = function (...a) { arranques.push(a); return st.apply(this, a); };
+      const mot = window.DjMotor.crearMotor(), c = mot.asegurarContexto(), dk = mot.decks.A, buf = c.createBuffer(1, N, fs), y = buf.getChannelData(0);
+      for (let i = 0; i < N; i++) y[i] = 0.1 + (0.8 * i) / N;
+      const posDe = (v) => ((v - 0.1) / 0.8) * N;
+      await c.resume(); dk.cargarBuffer(buf); o.sinPista = mot.decks.B.rascar();
+      for (let i = 0; i < 100 && !entrada; i++) await espera(20);
+      await c.audioWorklet.addModule(URL.createObjectURL(new Blob(["registerProcessor('tap', class extends AudioWorkletProcessor { process([e]) { this.port.postMessage([currentFrame, e[0] ? e[0].slice() : new Float32Array(128)]); return true; } })"], { type: 'text/javascript' })));
+      const tap = new AudioWorkletNode(c, 'tap'); tap.port.onmessage = (e) => trozos.push(e.data); const mudo = c.createGain(); mudo.gain.value = 0; entrada.connect(tap); con.call(tap, mudo); mudo.connect(c.destination);
+      const mano = async (seg, ms) => { const n = Math.round(ms / 10), t0 = performance.now(); let van = 0; for (;;) { const k = Math.min(1, (performance.now() - t0) / ms); dk.mover(seg * k - van); van = seg * k; if (k === 1) break; await espera(10); } return n; };
+      dk.seek(20); dk.play(); await espera(400);
+      const t0 = c.currentTime; o.toma = dk.rascar(); await espera(250); const quieto = [dk.posicion()]; await espera(100); quieto.push(dk.posicion()); o.quieto = quieto[1] - quieto[0];
+      const a = dk.posicion(), tAtras = c.currentTime; await mano(-0.6, 300); await espera(150); o.atras = dk.posicion() - a; const tFinAtras = c.currentTime;
+      await mano(12, 1500); await espera(150); o.lejos = dk.posicion() - a;   // mas alla de la primera ventana
+      const antes = arranques.length; o.suelta = dk.soltarPlato(); await espera(600); o.arranques = arranques.length - antes; o.rascando = dk.rascando(); o.sonando = dk.estado().sonando;
+      const [tr, desde] = arranques[arranques.length - 1]; o.entera = Math.abs(desde * fs - Math.round(desde * fs));
+      const ahora = c.currentTime, dice = dk.posicion(); await espera(120);
+      const f0 = trozos[0][0], z = new Float32Array(trozos.length * 128); for (const [f, d] of trozos) z.set(d, f - f0);
+      const en = (t) => Math.round(t * fs) - f0, paso = (i) => posDe(z[i + 1]) - posDe(z[i]);
+      o.real = (posDe(z[en(ahora)]) / fs - dice) * 1000;
+      const rango = (i, j, fn) => { let mal = 0; for (let k = i; k < j; k++) mal = Math.max(mal, fn(k)); return mal; };
+      o.empalme = rango(en(tr) - 400, en(tr) + 2000, (k) => Math.abs(paso(k) - 1));
+      let e0 = en(t0); while (Math.abs(paso(e0) - 1) < 0.2 && e0 < z.length) e0++; o.entra = [(e0 - en(t0)) / fs, rango(e0 - 1, e0 + 40, (k) => Math.abs(paso(k)))];
+      let atras = 0; for (let k = en(tAtras); k < en(tFinAtras); k++) if (z[k] > 0.1 && paso(k) < -0.5 && paso(k) > -8) atras++; o.haciaAtras = atras / fs;
+      // En pausa tambien suena, y al soltar se queda ahi. Un seek a medio rasco lo corta.
+      dk.pausa(); dk.seek(5); dk.rascar(); await mano(0.5, 200); dk.soltarPlato(); await espera(400); o.pausa = [dk.posicion(), dk.estado().sonando, dk.rascando()];
+      dk.play(); await espera(50); dk.rascar(); await espera(50); dk.seek(30); o.corte = [dk.rascando(), dk.posicion(), dk.estado().sonando]; await espera(100); o.sigue = dk.posicion();
+      // Al filo del final: soltar mas alla lo deja parado ahi.
+      dk.rascar(); dk.mover(100); await espera(300); dk.soltarPlato(); await espera(500); o.final = [dk.posicion(), dk.estado().sonando, dk.rascando()];
+      // Bordes: un bucle que gira (en pausa, la posicion queda dentro), tomar otra vez en pleno relevo y un seek en pleno relevo: una sola fuente viva.
+      dk.seek(10.5); dk.fijarBucle(10, 12); dk.rascar(); await espera(60); dk.mover(2); await espera(200); dk.soltarPlato(); await espera(300); o.bucle = [dk.posicion(), dk.bucle().activo]; dk.alternarBucle();
+      const relevo = async () => { dk.seek(20); if (!dk.estado().sonando) dk.play(); await espera(80); dk.rascar(); await espera(80); const n = arranques.length; dk.soltarPlato(); while (arranques.length === n) await espera(1); };
+      await relevo(); const tm = c.currentTime; o.retoma = dk.rascar(); await espera(200); const q = dk.posicion(); await espera(100); o.retomaQuieto = [dk.posicion() - q, dk.rascando()]; dk.soltarPlato(); await espera(400); o.retomaSigue = [dk.rascando(), dk.estado().sonando];
+      await relevo(); dk.seek(40); const ts = c.currentTime; await espera(200); const zz = new Float32Array(trozos.length * 128); for (const [f, d] of trozos) zz.set(d, f - f0);
+      let hueco = 0, seg = 0; for (let k = en(tm); k < en(tm + 0.05); k++) { seg = zz[k] === 0 ? seg + 1 : 0; hueco = Math.max(hueco, seg); } o.hueco = hueco; o.solo = [zz[en(ts + 0.1)], 0.1 + (0.8 * (40 + 0.1)) / 60];
+      mot.cerrar(); return o;
+    });
+  } finally { await p.close(); }
+}
+
+let res = null, scratch = null, tempo = null, medidor = null, bucle = null, efectos = null, grabacion = null;
 try {
   const p = await b.newPage();
   tempo = await medirTempo(p);
@@ -203,6 +254,7 @@ try {
   bucle = await medirBucle(p);
   efectos = await medirEfectos(p);
   grabacion = await medirGrabacion(b);
+  scratch = await medirScratch(b);
   await p.addScriptTag({ content: paquete.outputFiles[0].text });
   res = await p.evaluate(async ({ TASAS, CRUCE }) => {
     const { armarCanal, objetivosCanal, CANAL_INICIAL, Q_CFX } = window.DjCadena;
@@ -380,6 +432,14 @@ if (efectos) {
   ok('efecto_corte_abre_y_cierra_con_el_tiempo', e.corte.abierto.every((x) => Math.abs(db(x / 0.3536)) < 0.3) && e.corte.cerrado.every((x) => db(x) < -60) && e.corte.nuevo.abierto > 0.3 && e.corte.nuevo.cerrado < 0.001, e.corte);
   ok('efecto_filtro_barre_y_vuelve', db(e.filtro.abierto) - db(e.filtro.cerrado) > 25, e.filtro);
   ok('efecto_ninguno_se_dispara_ni_deja_clic', Object.values(e.sanos).every((x) => x.finito && x.pico < 2.2 && x.fin < 1e-3 && x.clic < 6), e.sanos);
+}
+
+if (scratch) {
+  const c = scratch;
+  ok('scratch_sigue_la_mano_y_suena_hacia_atras', c.sinPista === false && c.toma && Math.abs(c.quieto) < 1e-4 && Math.abs(c.atras + 0.6) < 0.002 && c.haciaAtras > 0.15 && Math.abs(c.lejos - 11.4) < 0.002, c);
+  ok('scratch_entra_y_sale_sin_salto', c.suelta && c.arranques === 1 && !c.rascando && c.sonando && c.entera < 1e-3 && c.empalme < 1.6 && c.entra[1] < 3 && Math.abs(c.real) < 3, c);
+  ok('scratch_en_los_bordes', Math.abs(c.bucle[0] - 10.5) < 0.001 && c.bucle[1] && c.retoma && Math.abs(c.retomaQuieto[0]) < 1e-4 && c.retomaQuieto[1] && !c.retomaSigue[0] && c.retomaSigue[1] && c.hueco < 4 && Math.abs(c.solo[0] - c.solo[1]) < 0.001, c);
+  ok('scratch_en_pausa_corte_y_final', Math.abs(c.pausa[0] - 5.5) < 1e-4 && !c.pausa[1] && !c.pausa[2] && !c.corte[0] && Math.abs(c.corte[1] - 30) < 0.01 && c.corte[2] && c.sigue > 30.05 && c.final.join() === '60,false,false', c);
 }
 
 if (grabacion) {

@@ -95,6 +95,7 @@ import { armarMedidor } from './medidor.js';
 import { armarPuntoEfecto } from './efectos.js';
 import { crearGrabadora } from './grabacion.js';
 import { crearSampler } from './sampler.js';
+import { MARGEN_S, cortarVentana, ponerAguja } from './aguja.js';
 import { BUCLE_MIN_S, adentro, darVuelta, enMuestra, envolver, envolverMuestra, gira } from './bucle.js';
 import { VOLUMEN_CUE_INICIAL, volumenCue, recortarDesfase, offsetRelojes, planCue, textoAviso, validarCanales } from './cue.js';
 
@@ -150,6 +151,10 @@ function crearDeck(avisar, alFuente = () => {}) {
   const viejas = new Set();   // las fuentes relevadas, hasta que se paran (dos saltos muy seguidos dejan dos)
   let relevo = 0;    // el temporizador del relevo
   let bucle = null;  // { a, b, activo } de bucle.js o null. Es de la pista: cargar otra o descargar lo borra
+  let aguja = null;  // la del scratch (aguja.js), mientras hay contexto
+  let rasco = null;  // { n, t, pos, vel, ventana: [ini, fin], suelta } mientras se rasca: lo ultimo que dijo la aguja (s y s/s, reloj de ctx)
+  let turno = 0;
+  let callaEn = 0;   // hasta cuando (cuadro) suena la aguja de un rasco ya relevado
 
   // La posición sin recortar en el instante t, mientras suena. Un empujón que ya terminó se pasa a `cero` y se olvida.
   function posicionEn(t) {
@@ -159,8 +164,37 @@ function crearDeck(avisar, alFuente = () => {}) {
     return pos;
   }
 
+  // ── Scratch (7f). Mientras se rasca no hay fuente: suena la aguja, y `sonando` dice si la pista sigue al soltar. Lo que mueva la pista
+  // (un pad, seek, un bucle, cargar, descargar) pasa por soltarFuente y corta el rasco ahi. Los audifonos llevan los mismos mensajes.
+  function aLaAguja(m, transferir) { avisarCue('aguja', m); aguja.decir(m, transferir); }
+  function mandarVentana(m, pos) {
+    const ventana = cortarVentana(buffer, pos);
+    rasco.ventana = [ventana.ini, ventana.fin];
+    aLaAguja({ ...m, ventana }, [ventana.L.buffer, ventana.R.buffer]);
+  }
+  function dejarDeRascar(cuadro, suave) { aLaAguja({ que: 'callar', cuadro, suave }); rasco = null; callaEn = cuadro; }
+  // Respuesta de la aguja. `lista`: va pareja desde ese cuadro; la fuente del deck la releva en una muestra exacta.
+  function oirAguja(m) {
+    if (!rasco || m.n !== rasco.n || !buffer || !ctx) return;
+    const fs = ctx.sampleRate;
+    Object.assign(rasco, { t: m.cuadro / fs, pos: m.pos / fs, vel: m.vel });
+    const [ini, fin] = rasco.ventana, borde = MARGEN_S * fs;
+    if ((ini > 0 && m.pos - ini < borde) || (fin < buffer.length && fin - m.pos < borde)) mandarVentana({ que: 'ventana' }, m.pos);
+    if (!m.lista || !rasco.suelta) return;
+    const meta = sonando ? tasa : 0;
+    if (m.vel !== meta && m.pos < buffer.length) { aLaAguja({ que: 'soltar', vel: meta }); return; }   // cambio el tempo, o se puso o quito la pausa
+    const t = Math.ceil((ctx.currentTime + GUARDA_RELEVO) * fs) / fs, p = rasco.pos + (t - rasco.t) * m.vel;
+    if (!sonando || (p >= buffer.duration && !gira(bucle))) { dejarDeRascar(0, true); parado = envolverMuestra(recortar(p, 0, buffer.duration), sonando ? null : bucle, fs); sonando = false; avisar(); return; }
+    const desde = envolverMuestra(enMuestra(p, fs), bucle, fs), f = nuevaFuente();
+    try { f.start(t, desde); } catch { return; }
+    fuente = f; inicio = t; emp = null; cero = t - desde / tasa;
+    dejarDeRascar(Math.round(t * fs), false);
+    avisarCue('arranco'); avisar();
+  }
+
   function soltarFuente() {
     clearTimeout(relevo);
+    if (rasco || (ctx && callaEn > ctx.currentTime * ctx.sampleRate)) dejarDeRascar(0, true);
     for (const v of viejas) { v.onended = null; try { v.stop(); } catch { /* ya parada */ } v.disconnect(); }
     viejas.clear();
     if (!fuente) return;
@@ -235,7 +269,8 @@ function crearDeck(avisar, alFuente = () => {}) {
   function ponerEn(p, nuevo) {
     const s = envolverMuestra(recortar(p, 0, buffer.duration), nuevo, buffer.sampleRate);
     bucle = nuevo;
-    if (sonando) { soltarFuente(); arrancar(s); } else parado = s;
+    soltarFuente();
+    if (sonando) arrancar(s); else parado = s;
     avisar();
     return true;
   }
@@ -243,6 +278,7 @@ function crearDeck(avisar, alFuente = () => {}) {
   function ponerBucle(nuevo) {
     if (sonando && !relevar(nuevo)) return ponerEn(deck.posicion(), nuevo);
     bucle = nuevo;
+    if (rasco) return ponerEn(deck.posicion(), nuevo);
     if (!sonando && gira(nuevo)) parado = envolverMuestra(parado, nuevo, buffer.sampleRate);
     avisar();
     return true;
@@ -266,13 +302,15 @@ function crearDeck(avisar, alFuente = () => {}) {
     _conectar(c, nodoEntrada) {
       ctx = c;
       entrada = nodoEntrada;
+      aguja = ponerAguja(c, nodoEntrada, oirAguja);
     },
-    _soltar() { soltarFuente(); sonando = false; buffer = null; bucle = null; meta = null; parado = 0; ctx = null; entrada = null; },
+    _soltar() { soltarFuente(); aguja?.soltar(); aguja = null; sonando = false; buffer = null; bucle = null; meta = null; parado = 0; ctx = null; entrada = null; },
     // Para el cue: el buffer (el MISMO que suena en el master), si suena y su `cero` (el currentTime DEL
     // MASTER que corresponde a la posición 0 mientras suena). Con un empujón en curso, el `cero` que queda AL TERMINAR: una
     // fuente de cue creada en ese momento nace a la velocidad del deck y coincide cuando el empujón acaba. Si se sigue girando
     // queda corrida unos ms hasta el relevo, que la vuelve a alinear.
     _reloj() {
+      if (rasco) return { buffer, sonando: false, cero, tasa, bucle };
       if (!emp) return { buffer, sonando, cero, tasa, bucle };
       const fin = finEmpuje(emp, TAU);
       return { buffer, sonando, cero: fin - enEmpuje(emp, fin, TAU).pos / tasa, tasa, bucle };
@@ -291,12 +329,14 @@ function crearDeck(avisar, alFuente = () => {}) {
     play() {
       if (!buffer || !ctx || sonando || ctx.state === 'closed') return false;
       if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+      if (rasco) { sonando = true; if (rasco.suelta) aLaAguja({ que: 'soltar', vel: tasa }); avisar(); return true; }
       arrancar(parado >= buffer.duration ? 0 : parado);
       avisar();
       return true;
     },
     pausa() {
       if (!sonando) return;
+      if (rasco) { sonando = false; if (rasco.suelta) aLaAguja({ que: 'soltar', vel: 0 }); avisar(); return; }
       parado = deck.posicion();
       soltarFuente();
       sonando = false;
@@ -308,8 +348,8 @@ function crearDeck(avisar, alFuente = () => {}) {
       if (!buffer) return;
       const t = recortar(Number(segundos) || 0, 0, buffer.duration);
       if (gira(bucle) && !adentro(enMuestra(t, buffer.sampleRate), bucle)) bucle = { ...bucle, activo: false };
+      soltarFuente();
       if (sonando) {
-        soltarFuente();
         if (t >= buffer.duration) { sonando = false; parado = buffer.duration; }
         else arrancar(t);
       } else {
@@ -321,6 +361,7 @@ function crearDeck(avisar, alFuente = () => {}) {
     alInicio() { deck.seek(0); },
     posicion() {
       if (!buffer) return 0;
+      if (rasco && ctx) return recortar(rasco.pos + (ctx.currentTime - rasco.t) * rasco.vel, 0, buffer.duration);
       if (!sonando || !ctx) return parado;
       return recortar(envolver(posicionEn(ctx.currentTime), bucle), 0, buffer.duration);
     },
@@ -375,6 +416,39 @@ function crearDeck(avisar, alFuente = () => {}) {
       if (!fuente || !sonando || !ctx || !finito(v)) return false;
       return cambiarVelocidad(tasa + recortar(v, -0.5, 0.5), tasa, undefined);
     },
+    // SCRATCH: la mano toma el plato. Suene o no la pista. false = no se puede (sin pista, contexto suspendido, la aguja aun no carga): que
+    // el que llama empuje, como siempre.
+    rascar() {
+      if (!buffer || !ctx || ctx.state !== 'running' || !aguja?.lista()) return false;
+      if (rasco) { rasco.suelta = false; aLaAguja({ que: 'agarrar' }); return true; }
+      const fs = ctx.sampleRate, cuadro = Math.ceil((ctx.currentTime + GUARDA_RELEVO) * fs), t = cuadro / fs, v = fuente;
+      const pos = v ? envolver(posicionEn(t), bucle) : parado, vel = v ? (emp ? enEmpuje(emp, t, TAU).tasa : tasa) : 0;
+      if (v && pos >= buffer.duration) return false;
+      clearTimeout(relevo);
+      rasco = { n: ++turno, t, pos, vel, ventana: null, suelta: false };
+      mandarVentana({ que: 'tomar', n: turno, cuadro, pos: pos * fs, vel, fin: buffer.length }, pos * fs);
+      if (v) {
+        v.onended = () => { viejas.delete(v); v.disconnect(); };
+        try { v.stop(t); } catch { /* contexto cerrandose */ }
+        viejas.add(v); fuente = null; emp = null;
+        avisarCue('solto');
+      }
+      return true;
+    },
+    // `ds` segundos de pista, con signo. false = no se esta rascando.
+    mover(ds) {
+      if (!rasco || !finito(ds)) return false;
+      aLaAguja({ que: 'mover', d: ds * ctx.sampleRate });
+      return true;
+    },
+    // La mano suelta: la pista vuelve a su velocidad y sigue desde ahi; en pausa, se queda ahi.
+    soltarPlato() {
+      if (!rasco || rasco.suelta) return false;
+      rasco.suelta = true;
+      aLaAguja({ que: 'soltar', vel: sonando ? tasa : 0 });
+      return true;
+    },
+    rascando() { return !!rasco; },
     // La velocidad base del deck (tempo.js). Sonando va con rampa; en pausa sólo se guarda y la usa la próxima fuente.
     _fijarTasa(t) {
       if (t === tasa) return;
@@ -517,9 +591,21 @@ export function crearMotor({ sampleRate = TASA_DJ, latencyHint = 'interactive', 
     sincronizarCue(lado);
     try { vieja.stop(cue.fuentes[lado] ? cue.cuando[lado] : 0); } catch { /* ya parada */ }
   }
+  // El scratch en los audifonos: otra aguja en su contexto, con los mismos mensajes (sin esperar al cuadro del master: es otro reloj). Se
+  // arma la primera vez que hace falta, asi que el primer rasco puede no oirse ahi. Encenderlos a medio rasco: se oyen al soltar.
+  function agujaCue(lado, m) {
+    const c = cue.nodos?.canal[lado];
+    if (m.que === 'callar') { c?.aguja?.decir({ ...m, cuadro: 0, suave: true }); return; }   // siempre: apagados a medio rasco, si no seguiria sola
+    if (!cue.activo[lado] || !cueListo()) return;
+    c.aguja ??= ponerAguja(cue.ctx, c.entrada);
+    const { ventana } = m, r = cue.ctx.sampleRate / ctx.sampleRate;
+    if (r !== 1) return;   // los dos contextos nacen a la misma tasa; si no, la ventana no serviria
+    c.aguja.decir({ ...m, cuadro: 0, suave: true, ...(ventana ? { ventana: { ...ventana, L: ventana.L.slice(), R: ventana.R.slice() } } : null) });
+  }
   function alFuenteDeck(lado, evento, dato) {
     if (cerrado) return;
-    if (evento === 'arranco') sincronizarCue(lado);
+    if (evento === 'aguja') agujaCue(lado, dato);
+    else if (evento === 'arranco') sincronizarCue(lado);
     else if (evento === 'empuje') {   // la MISMA rampa en el reloj del cue: al terminar, los dos avanzaron lo mismo
       // Con desfase, el cue toca lo que el master tocó hace `desfase`: su rampa también va `desfase` después. Con uno negativo no se
       // puede adelantar: queda corrido desfase · cambio de velocidad hasta el relevo.
@@ -745,7 +831,7 @@ export function crearMotor({ sampleRate = TASA_DJ, latencyHint = 'interactive', 
     // ya se midio el silencio.
     niveles() {
       if (!vivo() || ctx.state !== 'running') return null;
-      const suena = decks.A.estado().sonando || decks.B.estado().sonando;
+      const suena = ['A', 'B'].some((l) => decks[l].estado().sonando || decks[l].rascando());
       if (!suena && nodos.mudo && !sampler.suena()) return null;
       const n = { A: nodos.medir.A(), B: nodos.medir.B(), master: nodos.medir.master() };
       nodos.mudo = !Object.keys(puntos).length && [n.A, n.B, n.master].every((p) => p[0] < 1e-4 && p[1] < 1e-4);
@@ -822,7 +908,7 @@ export function crearMotor({ sampleRate = TASA_DJ, latencyHint = 'interactive', 
     // Los dos sonando: mueve `lado` a cuenta(su posición, la del otro), las dos en el mismo instante. Si no, false y no cambia nada.
     acomodar(lado, cuenta) {
       const otro = decks[lado === 'A' ? 'B' : 'A'];
-      if (!(lado in decks) || !decks[lado].estado().sonando || !otro.estado().sonando) return false;
+      if (!(lado in decks) || !decks[lado].estado().sonando || !otro.estado().sonando || decks[lado].rascando() || otro.rascando()) return false;
       return decks[lado]._mover((pos, t) => cuenta(pos, otro._posicionEn(t)));
     },
     tempo(lado) { return { ...tempos[lado], tasa: tasaTempo(tempos[lado].pos, tempos[lado].rango) }; },

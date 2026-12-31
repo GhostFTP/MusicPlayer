@@ -87,6 +87,7 @@ export const SENTIDO_JOG = 1;
 export const PASOS_POR_VUELTA = 720;
 export const MAPA_JOG = Object.freeze({ '1:33': 'A', '1:34': 'A', '2:33': 'B', '2:34': 'B' });
 export const MAPA_TOQUE = Object.freeze({ '1:n54': 'A', '2:n54': 'B' });
+export const SUELTA_CON_SHIFT = Object.freeze({ '1:n103': 'A', '2:n103': 'B' });   // tocar con SHIFT (lista oficial, SIN medir): solo cuenta soltar, para no dejar la pista retenida
 // Los PADS (DJ-TREN-2), como DATOS: notas 0 a 7 en el canal 8 (0x97, deck A) y 10 (0x99, deck B), medidas. Con SHIFT llegan por
 // el canal 9 (0x98) y el 11 (0x9A), segun la lista oficial, SIN medir: borran. Tampoco esta medido que el orden fisico 0-7 sea
 // A-H. Solo cuenta apretar. Se despacha alPad(lado, indice, borrar); sus LEDs no se tocan.
@@ -283,6 +284,8 @@ export function crearConexionMidi({ motor, diag = false, alCambiar = () => {}, a
   function alNota(n) {
     const plato = MAPA_TOQUE[claveNota(n.canal, n.nota)];
     if (plato) { tocar(plato, n.apretar); return; }
+    const conShift = SUELTA_CON_SHIFT[claveNota(n.canal, n.nota)];
+    if (conShift) { if (!n.apretar) tocar(conShift, false); return; }
     const modo = MODOS_PAD[n.nota & ~7], pad = modo ? MAPA_PADS[n.canal] : null;
     if (pad) { if (n.apretar && (!pad.borrar || modo === 'hotcue')) { try { alPad(pad.lado, n.nota & 7, pad.borrar, modo); } catch { /* sigue */ } } return; }
     const b = MAPA_BOTONES[claveNota(n.canal, n.nota)];
