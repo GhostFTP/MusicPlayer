@@ -118,24 +118,25 @@ export const pasosBrowse = (valor) => (valor < 64 ? valor : valor - 128) * SENTI
 export const gradosJog = (valor) => ((valor - 64) * SENTIDO_JOG * 360) / PASOS_POR_VUELTA || 0;
 
 // LOS MODELOS (rebanada 8), como DATOS. Toda la familia manda lo mismo en la mezcla, el tempo, el plato, PLAY, CUE, los audifonos, SYNC, LOAD,
-// BROWSE y los pads de hot cue; aca va solo lo que cambia. `busca` = lo que tiene que decir el nombre de la entrada MIDI. `fuente`:
+// BROWSE y las notas de los pads de hot cue; aca va solo lo que cambia. `busca` = lo que tiene que decir el nombre de la entrada MIDI. `fuente`:
 //   'aparato' = usada por el dueño en la suya (lo SIN medir de arriba sigue sin medir) · 'documentacion' = los numeros salen de mapas publicos de
 //   otros programas, nadie de aca la probo.
 const enLosDos = (numeros) => Object.fromEntries(Object.entries(numeros).flatMap(([nota, accion]) => [[`1:n${nota}`, accionBoton(accion, 'A', false)], [`2:n${nota}`, accionBoton(accion, 'B', false)]]));
 const elegir = (...claves) => Object.fromEntries(Object.entries(MAPA_BOTONES).filter(([, b]) => claves.includes(b.accion)));
 const COMUNES = elegir('cargar', 'audifonos', 'sync');
-// `faltan`: las perillas que no trae (no se marcan «sin sincronizar»).
-const modelo = (busca, fuente, botones, modos, faltan = []) => Object.freeze({ busca, fuente, botones: Object.freeze(botones), modos: Object.freeze(modos), faltan });
+// `faltan`: las perillas que no trae (no se marcan «sin sincronizar»). `canales`: el deck de cada canal de pads.
+const PADS_SEGUIDOS = Object.freeze({ 8: pads('A', false, false), 9: pads('B', false, false) });   // un canal por deck: el 9 es el deck B, no el SHIFT de A
+const modelo = (busca, fuente, botones, modos, { faltan = [], canales = MAPA_PADS } = {}) => Object.freeze({ busca, fuente, botones: Object.freeze(botones), modos: Object.freeze(modos), faltan, canales });
 export const MODELOS = Object.freeze([
   modelo('DDJ-400', 'aparato', MAPA_BOTONES, MODOS_PAD),
   modelo('DDJ-FLX4', 'documentacion', { ...MAPA_BOTONES, '6:n17': accionBoton('fx-B', null, false), '6:n71': accionBoton('fx-encender', null, false) }, MODOS_PAD),
   modelo('DDJ-REV1', 'documentacion', { ...COMUNES, ...enLosDos({ 16: 'bucle-in', 17: 'bucle-out', 80: 'bucle-reloop' }) }, { 0: 'hotcue', 16: 'bucles', 48: 'sampler', 64: 'saltos' }),
   modelo('DDJ-SB3', 'documentacion', { ...COMUNES, ...enLosDos({ 97: 'bucle-in', 98: 'bucle-out', 80: 'bucle-reloop', 26: 'tono', 27: 'modo-hotcue', 34: 'modo-sampler', 105: 'modo-saltos', 107: 'modo-bucles' }) },
-    { 0: 'hotcue', 8: 'hotcue-borrar', 48: 'sampler', 64: 'saltos', 80: 'bucles' }),
+    { 0: 'hotcue', 8: 'hotcue-borrar', 48: 'sampler', 64: 'saltos', 80: 'bucles' }, { canales: PADS_SEGUIDOS }),
   // Sus bucles van en los pads: 32 = entrada, 33 = salida, 34 = salir.
   modelo('DDJ-SB2', 'documentacion', { ...COMUNES, ...enLosDos({ 26: 'tono' }), '8:n32': accionBoton('bucle-in', 'A', false), '8:n33': accionBoton('bucle-out', 'A', false), '8:n34': accionBoton('bucle-reloop', 'A', false),
-    '10:n32': accionBoton('bucle-in', 'B', false), '10:n33': accionBoton('bucle-out', 'B', false), '10:n34': accionBoton('bucle-reloop', 'B', false) }, { 0: 'hotcue', 8: 'hotcue-borrar', 48: 'sampler' }),
-  modelo('DDJ-200', 'documentacion', elegir('audifonos', 'sync'), { 0: 'hotcue' }, ['trim']),   // sin LOAD, BROWSE ni botones de bucle
+    '9:n32': accionBoton('bucle-in', 'B', false), '9:n33': accionBoton('bucle-out', 'B', false), '9:n34': accionBoton('bucle-reloop', 'B', false) }, { 0: 'hotcue', 8: 'hotcue-borrar', 48: 'sampler' }, { canales: PADS_SEGUIDOS }),
+  modelo('DDJ-200', 'documentacion', elegir('audifonos', 'sync'), { 0: 'hotcue' }, { faltan: ['trim'] }),   // sin LOAD, BROWSE ni botones de bucle
 ]);
 export const modeloDe = (nombre) => MODELOS.find((m) => String(nombre ?? '').toUpperCase().includes(m.busca)) ?? null;
 
@@ -308,7 +309,7 @@ export function crearConexionMidi({ motor, diag = false, alCambiar = () => {}, a
     if (plato) { tocar(plato, n.apretar); return; }
     const conShift = SUELTA_CON_SHIFT[claveNota(n.canal, n.nota)];
     if (conShift) { if (!n.apretar) tocar(conShift, false); return; }
-    let modo = delModelo.modos[n.nota & ~7], pad = modo ? MAPA_PADS[n.canal] : null;
+    let modo = delModelo.modos[n.nota & ~7], pad = modo ? delModelo.canales[n.canal] : null;
     if (pad && modo === 'hotcue-borrar') { modo = 'hotcue'; pad = { ...pad, borrar: true }; }   // el SHIFT de estos no cambia de canal: suma 8
     if (pad) { if (n.apretar && (!pad.borrar || modo === 'hotcue')) { try { alPad(pad.lado, n.nota & 7, pad.borrar, modo); } catch { /* sigue */ } } return; }
     const b = delModelo.botones[claveNota(n.canal, n.nota)];

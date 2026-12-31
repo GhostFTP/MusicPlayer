@@ -3953,8 +3953,8 @@ const motorFalso = (log = []) => ({
     };
     const mod = {
       rev1: await deModelo('2- PIONEER DDJ-REV1', [0x90, 16], [0x91, 17], [0x90, 80], [0x90, 77], [0x91, 11], [0x91, 88], [0x97, 0], [0x98, 0], [0x99, 18], [0x97, 49], [0x97, 65], [0x97, 96]),
-      sb3: await deModelo('DDJ-SB3', [0x90, 97], [0x91, 98], [0x90, 26], [0x91, 105], [0x97, 9], [0x99, 81], [0x90, 16]),
-      sb2: await deModelo('DDJ-SB2', [0x97, 32], [0x99, 33], [0x97, 34], [0x99, 8]),
+      sb3: await deModelo('DDJ-SB3', [0x90, 97], [0x91, 98], [0x90, 26], [0x91, 105], [0x97, 9], [0x98, 2], [0x98, 10], [0x98, 81], [0x99, 1], [0x90, 16]),
+      sb2: await deModelo('DDJ-SB2', [0x97, 32], [0x98, 33], [0x97, 34], [0x98, 3], [0x98, 8], [0x99, 33]),
       flx4: await deModelo('DDJ-FLX4', [0x95, 71], [0x95, 17], [0x90, 77], [0x97, 96]),
       d200: await deModelo('DDJ-200', [0x90, 84], [0x96, 70], [0x97, 3]),
       d400: await deModelo('DDJ-400', [0x90, 77], [0x90, 80], [0x97, 16]),
@@ -3962,8 +3962,8 @@ const motorFalso = (log = []) => ({
     };
     ok('midi_modelos_cada_uno_con_lo_suyo', JSON.stringify(mod) === JSON.stringify({
       rev1: ['DDJ-REV1', 'bucle-in A,bucle-out B,bucle-reloop A,play B,sync B,A0hotcue,A0-hotcue,B2bucles,A1sampler,A1saltos', true],
-      sb3: ['DDJ-SB3', 'bucle-in A,bucle-out B,tono A,modo-saltos B,A1-hotcue,B1bucles', true],
-      sb2: ['DDJ-SB2', 'bucle-in A,bucle-out B,bucle-reloop A,B0-hotcue', true],
+      sb3: ['DDJ-SB3', 'bucle-in A,bucle-out B,tono A,modo-saltos B,A1-hotcue,B2hotcue,B2-hotcue,B1bucles', true],
+      sb2: ['DDJ-SB2', 'bucle-in A,bucle-out B,bucle-reloop A,B3hotcue,B0-hotcue', true],
       flx4: ['DDJ-FLX4', 'fx-encender null,fx-B null,bucle-reloop A,A0bucles', true],
       d200: ['DDJ-200', 'audifonos A,A3hotcue', false],
       d400: ['DDJ-400', 'bucle-reloop A', true],
