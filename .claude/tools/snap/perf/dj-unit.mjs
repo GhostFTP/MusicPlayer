@@ -21,7 +21,7 @@ const { antesDeBajar, cargarPista, MAX_SEG, MEMORIA_AVISO_B, TASA_PEOR_CASO } = 
 const { clasificarRespuesta, crearBajarSonoraRev, aPistaDj, aPistasDj, crearAlmacenSonoraRev, claveReal, crearProveedorSonoraRev, CLAVES_GUARDADAS, PREFIJO_CLAVES, crearAlmacenLocal } = await desde('music-client/src/dj/proveedorSonoraRev.js');
 const { validarProveedor, almacenSeguro, llamarGancho } = await desde('music-client/src/djrev/proveedor.js');
 const { crearMotor, TASA_DJ, TAU, Q_FILTRO, GUARDA_CUE, MEZCLA_INICIAL } = await desde('music-client/src/djrev/motor/motor.js');
-const { interpretar, crearCombinador, crearDeduplicador, valorParaMotor, aplicar, crearColector, crearConexionMidi, MAPA_DDJ400, controlesActivos, PERILLAS_MIDI, SENTIDO_TEMPO } = await desde('music-client/src/djrev/motor/midi.js');
+const { interpretar, crearCombinador, crearDeduplicador, valorParaMotor, aplicar, crearColector, crearConexionMidi, MAPA_DDJ400, controlesActivos, PERILLAS_MIDI, SENTIDO_TEMPO, MODELOS, modeloDe } = await desde('music-client/src/djrev/motor/midi.js');
 // DJ-V2 1a T5: el texto accesible con la marca «sin sincronizar» (y textoPerilla, con otro nombre: el bloque de perilla.js
 // de más abajo tiene el suyo).
 const { textoPerilla: textoPerillaT5, textoAccesible, TEXTO_SIN_SYNC } = await desde('music-client/src/djrev/perilla.js');
@@ -3594,16 +3594,21 @@ const motorFalso = (log = []) => ({
     resume() { return Promise.resolve(); }
     close() { this.state = 'closed'; return Promise.resolve(); }
   }
-  const conMotor = async (fn) => {
+  const conMotor = async (fn, op) => {
     const AC0 = globalThis.AudioContext;
     globalThis.AudioContext = ACJog; ACJog.lista = [];
     let m = null;
     try {
-      m = crearMotor(); m.asegurarContexto();
+      m = crearMotor(op); m.asegurarContexto();
       m.decks.A.cargarBuffer({ duration: 100, length: 4410000, numberOfChannels: 2, sampleRate: 44100 });
       return await fn(m, m.decks.A, ACJog.lista[0]);
     } catch (e) { return { lanzo: String(e?.stack ?? e) }; } finally { m?.cerrar(); globalThis.AudioContext = AC0; }
   };
+  // TONO que no carga (aca no hay libreria ni worklet): queda apagado, avisa el lado una vez y el deck sigue sonando directo.
+  {
+    const fallo = [], r = await conMotor(async (m, dk) => { dk.play(); const p = m.fijarTono('A', true), a = m.tono('A'), bien = await p; await new Promise((z) => setTimeout(z, 20)); return { a, bien, b: m.tono('A'), suena: dk.estado().sonando, nodo: dk._reloj().tono }; }, { alFallarTono: (l) => fallo.push(l) });
+    ok('tono_que_no_carga_se_apaga_y_avisa', r.a === true && r.bien === false && r.b === false && r.suena && !r.nodo && fallo.join() === 'A', { r, fallo });
+  }
 
   {
     const r = await conMotor(async (m, dk, c) => {
@@ -3937,6 +3942,34 @@ const motorFalso = (log = []) => ({
     manda(0x90, 16, 127); manda(0x90, 16, 0); manda(0x81, 17, 0); manda(0x91, 77, 127); manda(0x96, 70, 127); manda(0x96, 70, 0); manda(0x96, 71, 127); manda(0x90, 84, 127); manda(0x91, 84, 127);
     manda(0xb6, 64, 1); manda(0xb6, 64, 1); manda(0xb6, 64, 126); manda(0xb6, 64, 0); manda(0xb6, 100, 1); manda(0xb0, 64, 1); manda(0x97, 70, 127); manda(0x90, 80, 127); manda(0x90, 104, 127);
     cx.cerrar();
+    // Rebanada 8: cada modelo con lo suyo, elegido por el nombre de la entrada. Los numeros son los de la documentacion, no de un aparato.
+    const deModelo = async (name, ...bs) => {
+      const oy = new Set(), sale = [], puerto = { name, state: 'connected', addEventListener: (t, f) => oy.add(f), removeEventListener: (t, f) => oy.delete(f), open: () => Promise.resolve() };
+      const cx = crearConexionMidi({ motor: motorFalso([]), nav: { requestMIDIAccess: () => Promise.resolve({ inputs: new Map([['1', puerto]]), addEventListener() {}, removeEventListener() {} }) }, ahora: () => 0,
+        alBoton: (a, l) => sale.push(`${a} ${l}`), alPad: (l, i, b, m) => sale.push(`${l}${i}${b ? '-' : ''}${m}`), alTransporte: (l, a) => sale.push(`${a} ${l}`) });
+      await cx.conectar();
+      for (const b of bs) for (const f of oy) f({ data: Uint8Array.from([...b, 127]), timeStamp: 0 });
+      const r = [cx.modelo()?.busca ?? null, sale.join(), cx.sinSincronizar('A', 'trim')]; cx.cerrar(); return r;
+    };
+    const mod = {
+      rev1: await deModelo('2- PIONEER DDJ-REV1', [0x90, 16], [0x91, 17], [0x90, 80], [0x90, 77], [0x91, 11], [0x91, 88], [0x97, 0], [0x98, 0], [0x99, 18], [0x97, 49], [0x97, 65], [0x97, 96]),
+      sb3: await deModelo('DDJ-SB3', [0x90, 97], [0x91, 98], [0x90, 26], [0x91, 105], [0x97, 9], [0x99, 81], [0x90, 16]),
+      sb2: await deModelo('DDJ-SB2', [0x97, 32], [0x99, 33], [0x97, 34], [0x99, 8]),
+      flx4: await deModelo('DDJ-FLX4', [0x95, 71], [0x95, 17], [0x90, 77], [0x97, 96]),
+      d200: await deModelo('DDJ-200', [0x90, 84], [0x96, 70], [0x97, 3]),
+      d400: await deModelo('DDJ-400', [0x90, 77], [0x90, 80], [0x97, 16]),
+      otra: await deModelo('Teclado 49', [0x90, 11]),
+    };
+    ok('midi_modelos_cada_uno_con_lo_suyo', JSON.stringify(mod) === JSON.stringify({
+      rev1: ['DDJ-REV1', 'bucle-in A,bucle-out B,bucle-reloop A,play B,sync B,A0hotcue,A0-hotcue,B2bucles,A1sampler,A1saltos', true],
+      sb3: ['DDJ-SB3', 'bucle-in A,bucle-out B,tono A,modo-saltos B,A1-hotcue,B1bucles', true],
+      sb2: ['DDJ-SB2', 'bucle-in A,bucle-out B,bucle-reloop A,B0-hotcue', true],
+      flx4: ['DDJ-FLX4', 'fx-encender null,fx-B null,bucle-reloop A,A0bucles', true],
+      d200: ['DDJ-200', 'audifonos A,A3hotcue', false],
+      d400: ['DDJ-400', 'bucle-reloop A', true],
+      otra: [null, '', false],
+    }), mod);
+    ok('midi_modelos_dicen_de_donde_salen', MODELOS.filter((m) => m.fuente === 'aparato').map((m) => m.busca).join() === 'DDJ-400' && MODELOS.every((m) => ['aparato', 'documentacion'].includes(m.fuente)) && modeloDe(null) === null && modeloDe('ddj-rev1')?.busca === 'DDJ-REV1');
     ok('midi_botones_y_browse_se_despachan_una_vez', visto.join() === 'bucle-in A,bucle-reloop B,cargar A,cargar B,audifonos A,audifonos B,1,1,-2' && otros.length === 0, { visto, otros });
   }
   // ── DJ-TREN-3, bloque 2: los bucles. La posicion REAL de una fuente = su arranque mas la integral de su velocidad, dando la vuelta

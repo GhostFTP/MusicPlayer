@@ -54,7 +54,6 @@
 // giros iguales seguidos son dos giros). Tocar la cara de arriba es la nota 54 (0x36). El MIDI no sabe qué hace el giro:
 // despacha alJog(lado, grados, timeStamp) y alToque(lado, tocando); la consola los lleva a jog.js.
 
-export const NOMBRE_DDJ = 'DDJ-400';
 const ctl = (funcion, lado, verificado, invertir = false) => Object.freeze({ funcion, lado, verificado, invertir });
 // El fader de TEMPO (DJ-TREN-2): CC 0 y 32 (MSB y LSB), canal 1 = A, 2 = B, medidos. El SENTIDO no esta medido: 1 = un valor mayor es
 // mas rapido (se supone que crece al bajarlo). Si bajar el fader frena, se cambia a -1 aca y nada mas.
@@ -117,6 +116,28 @@ export const SENTIDO_BROWSE = 1;
 export const CLAVE_INTENSIDAD = '5:2';   // la perilla de los efectos (lista oficial, SIN medir); su byte fino (5:34) no se usa
 export const pasosBrowse = (valor) => (valor < 64 ? valor : valor - 128) * SENTIDO_BROWSE || 0;
 export const gradosJog = (valor) => ((valor - 64) * SENTIDO_JOG * 360) / PASOS_POR_VUELTA || 0;
+
+// LOS MODELOS (rebanada 8), como DATOS. Toda la familia manda lo mismo en la mezcla, el tempo, el plato, PLAY, CUE, los audifonos, SYNC, LOAD,
+// BROWSE y los pads de hot cue; aca va solo lo que cambia. `busca` = lo que tiene que decir el nombre de la entrada MIDI. `fuente`:
+//   'aparato' = usada por el dueño en la suya (lo SIN medir de arriba sigue sin medir) · 'documentacion' = los numeros salen de mapas publicos de
+//   otros programas, nadie de aca la probo.
+const enLosDos = (numeros) => Object.fromEntries(Object.entries(numeros).flatMap(([nota, accion]) => [[`1:n${nota}`, accionBoton(accion, 'A', false)], [`2:n${nota}`, accionBoton(accion, 'B', false)]]));
+const elegir = (...claves) => Object.fromEntries(Object.entries(MAPA_BOTONES).filter(([, b]) => claves.includes(b.accion)));
+const COMUNES = elegir('cargar', 'audifonos', 'sync');
+// `faltan`: las perillas que no trae (no se marcan «sin sincronizar»).
+const modelo = (busca, fuente, botones, modos, faltan = []) => Object.freeze({ busca, fuente, botones: Object.freeze(botones), modos: Object.freeze(modos), faltan });
+export const MODELOS = Object.freeze([
+  modelo('DDJ-400', 'aparato', MAPA_BOTONES, MODOS_PAD),
+  modelo('DDJ-FLX4', 'documentacion', { ...MAPA_BOTONES, '6:n17': accionBoton('fx-B', null, false), '6:n71': accionBoton('fx-encender', null, false) }, MODOS_PAD),
+  modelo('DDJ-REV1', 'documentacion', { ...COMUNES, ...enLosDos({ 16: 'bucle-in', 17: 'bucle-out', 80: 'bucle-reloop' }) }, { 0: 'hotcue', 16: 'bucles', 48: 'sampler', 64: 'saltos' }),
+  modelo('DDJ-SB3', 'documentacion', { ...COMUNES, ...enLosDos({ 97: 'bucle-in', 98: 'bucle-out', 80: 'bucle-reloop', 26: 'tono', 27: 'modo-hotcue', 34: 'modo-sampler', 105: 'modo-saltos', 107: 'modo-bucles' }) },
+    { 0: 'hotcue', 8: 'hotcue-borrar', 48: 'sampler', 64: 'saltos', 80: 'bucles' }),
+  // Sus bucles van en los pads: 32 = entrada, 33 = salida, 34 = salir.
+  modelo('DDJ-SB2', 'documentacion', { ...COMUNES, ...enLosDos({ 26: 'tono' }), '8:n32': accionBoton('bucle-in', 'A', false), '8:n33': accionBoton('bucle-out', 'A', false), '8:n34': accionBoton('bucle-reloop', 'A', false),
+    '10:n32': accionBoton('bucle-in', 'B', false), '10:n33': accionBoton('bucle-out', 'B', false), '10:n34': accionBoton('bucle-reloop', 'B', false) }, { 0: 'hotcue', 8: 'hotcue-borrar', 48: 'sampler' }),
+  modelo('DDJ-200', 'documentacion', elegir('audifonos', 'sync'), { 0: 'hotcue' }, ['trim']),   // sin LOAD, BROWSE ni botones de bucle
+]);
+export const modeloDe = (nombre) => MODELOS.find((m) => String(nombre ?? '').toUpperCase().includes(m.busca)) ?? null;
 
 // Los controles que se escuchan: los verificados; con diag, todos.
 export function controlesActivos(diag = false, mapa = MAPA_DDJ400) {
@@ -219,14 +240,14 @@ export function crearColector(tope = 5000) {
   };
 }
 
-const esDdj = (p) => !!p && p.state !== 'disconnected' && String(p.name ?? '').toLowerCase().includes(NOMBRE_DDJ.toLowerCase());
+const esDdj = (p) => !!p && p.state !== 'disconnected' && !!modeloDe(p.name);
 
 // LA CONEXIÓN. Estados: 'sin-soporte' · 'inactivo' (falta el clic) · 'pidiendo' · 'denegado' · 'error' ·
-// 'esperando' (hay permiso, no hay DDJ-400) · 'conectado' (con el nombre) · 'desconectado'.
+// 'esperando' (hay permiso, no hay ninguna de MODELOS) · 'conectado' (con el nombre) · 'desconectado'.
 //   · conectar(): requestMIDIAccess({ sysex: false }), llamado DENTRO del clic (es el gesto que pide
 //     permiso). autoConectar(): sólo si navigator.permissions dice 'granted' (no pide nada).
-//   · Engancha UN oyente 'midimessage' a la primera entrada conectada cuyo nombre contenga «DDJ-400»
-//     (sin mayúsculas) y UN 'statechange' al acceso: si la entrada se va → 'desconectado' (se suelta);
+//   · Engancha UN oyente 'midimessage' a la primera entrada conectada cuyo nombre diga uno de
+//     MODELOS (sin mirar mayúsculas) y UN 'statechange' al acceso: si la entrada se va → 'desconectado' (se suelta);
 //     si vuelve → se engancha otra vez.
 //   · cerrar(): quita los dos oyentes. Se llama también al cerrar el motor (motor.alCerrar). Si se
 //     cierra con el permiso pedido en vuelo, al llegar no se engancha nada (doble montaje de StrictMode).
@@ -240,6 +261,7 @@ export function crearConexionMidi({ motor, diag = false, alCambiar = () => {}, a
   let nombre = null;
   let acceso = null;
   let entrada = null;
+  let delModelo = MODELOS[0];
   let pidiendo = null;
   let cerrado = false;
   const combinador = crearCombinador();
@@ -286,9 +308,10 @@ export function crearConexionMidi({ motor, diag = false, alCambiar = () => {}, a
     if (plato) { tocar(plato, n.apretar); return; }
     const conShift = SUELTA_CON_SHIFT[claveNota(n.canal, n.nota)];
     if (conShift) { if (!n.apretar) tocar(conShift, false); return; }
-    const modo = MODOS_PAD[n.nota & ~7], pad = modo ? MAPA_PADS[n.canal] : null;
+    let modo = delModelo.modos[n.nota & ~7], pad = modo ? MAPA_PADS[n.canal] : null;
+    if (pad && modo === 'hotcue-borrar') { modo = 'hotcue'; pad = { ...pad, borrar: true }; }   // el SHIFT de estos no cambia de canal: suma 8
     if (pad) { if (n.apretar && (!pad.borrar || modo === 'hotcue')) { try { alPad(pad.lado, n.nota & 7, pad.borrar, modo); } catch { /* sigue */ } } return; }
-    const b = MAPA_BOTONES[claveNota(n.canal, n.nota)];
+    const b = delModelo.botones[claveNota(n.canal, n.nota)];
     if (b) { if (n.apretar) { try { alBoton(b.accion, b.lado); } catch { /* sigue */ } } return; }
     const c = notasActivas[claveNota(n.canal, n.nota)];
     if (!c || (c.lado !== 'A' && c.lado !== 'B')) return;
@@ -350,6 +373,7 @@ export function crearConexionMidi({ motor, diag = false, alCambiar = () => {}, a
     soltarCues();   // cambio de puerto: lo apretado en la entrada vieja ya no va a soltarse
     soltarEntrada();
     entrada = i;
+    delModelo = modeloDe(i.name) ?? MODELOS[0];
     i.addEventListener('midimessage', alMensaje);
     try { Promise.resolve(i.open?.()).catch(() => {}); } catch { /* el oyente igual la abre */ }
     // Entrada nueva (o la misma que volvió): sin estado viejo de 14 bits ni de duplicados.
@@ -420,7 +444,8 @@ export function crearConexionMidi({ motor, diag = false, alCambiar = () => {}, a
     // SYNC movio el tempo de ese lado: el fader fisico espera a pasar por ahi.
     esperarTempo(lado) { espera[lado] = fisico[lado] === null || Math.abs(fisico[lado] - motor.tempo(lado).pos) > CERCA_TEMPO; },
     estado: () => ({ estado, nombre }),
-    sinSincronizar: (lado, funcion) => estado === 'conectado' && perillasActivas.has(`${lado}:${funcion}`) && !sincronizadas.has(`${lado}:${funcion}`),
+    modelo: () => (estado === 'conectado' ? delModelo : null),
+    sinSincronizar: (lado, funcion) => estado === 'conectado' && !delModelo.faltan.includes(funcion) && perillasActivas.has(`${lado}:${funcion}`) && !sincronizadas.has(`${lado}:${funcion}`),
   };
   if (colector) {
     conexion.stats = () => {

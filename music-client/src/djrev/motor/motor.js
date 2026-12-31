@@ -42,6 +42,9 @@
 // leyendo ENTRE dos muestras y desde ahí el navegador interpola (medido en Chromium: hasta −4,4 dB a 16 kHz, −1,7 a 10 kHz).
 // Por eso, ESPERA_RELEVO_MS después del último giro, otra fuente toma su lugar en una muestra entera, en el mismo instante en
 // que la vieja se para; y la del cue se vuelve a alinear.
+// TONO (7g, tono.js): con el encendido, la fuente pasa por un nodo que le devuelve la nota y la atrasa 120 ms. Se la alimenta esos 120 ms antes
+// (`atraso`): todo lo de la fuente (cero, inicio, emp) va en SU reloj y la posicion es siempre la que se oye. Play y seek arrancan directo, sin
+// esperar, y el relevo la pasa al nodo unos 170 ms despues.
 // BUCLE (DJ-TREN-3, bucle.js): la fuente repite sola (loop, loopStart y loopEnd) y la posición sigue contándose lineal; se envuelve
 // al leerla. Esos tres valores se ponen SÓLO en una fuente que todavía no arrancó: sonando, entrar, salir o acortarlo es un RELEVO
 // (30 ms después, en una muestra entera), porque el navegador, si se le cambian en vivo, vuelve a la entrada sin guardar el resto.
@@ -96,6 +99,7 @@ import { armarPuntoEfecto } from './efectos.js';
 import { crearGrabadora } from './grabacion.js';
 import { crearSampler } from './sampler.js';
 import { MARGEN_S, cortarVentana, ponerAguja } from './aguja.js';
+import { CRUCE_S, ponerTono } from './tono.js';
 import { BUCLE_MIN_S, adentro, darVuelta, enMuestra, envolver, envolverMuestra, gira } from './bucle.js';
 import { VOLUMEN_CUE_INICIAL, volumenCue, recortarDesfase, offsetRelojes, planCue, textoAviso, validarCanales } from './cue.js';
 
@@ -135,7 +139,7 @@ const finito = (v) => typeof v === 'number' && Number.isFinite(v);
 // `alFuente(evento)`: el cue se entera cuando el deck arranca una fuente ('arranco': play, seek sonando)
 // y cuando la suelta o termina ('solto': pausa, seek, cargar, descargar, fin), o con un empujón o un cambio de tempo
 // ('empuje', con { v, base, bloques } de programarEmpuje) y su relevo ('relevo'). No cambia nada del master.
-function crearDeck(avisar, alFuente = () => {}) {
+function crearDeck(avisar, alFuente = () => {}, alFallarTono = () => {}) {
   const avisarCue = (evento, dato) => { try { alFuente(evento, dato); } catch { /* el cue nunca frena al master */ } };
   let ctx = null;
   let entrada = null;   // la entrada del canal del deck (el trim, 1a T2): cada fuente nueva se conecta acá
@@ -148,16 +152,39 @@ function crearDeck(avisar, alFuente = () => {}) {
   let tasa = 1;      // la velocidad del deck: 1 + el tempo (DJ-TREN-2). Es del deck, no de la pista: cargar otra la conserva
   let emp = null;    // el empujón o el cambio de tempo en curso ({ t0, dur, p0, r0, v, base } de empuje.js) o null
   let inicio = 0;    // el instante en que arranca la fuente (0 = ya)
-  const viejas = new Set();   // las fuentes relevadas, hasta que se paran (dos saltos muy seguidos dejan dos)
+  const viejas = new Map();   // las fuentes relevadas, hasta que se paran → { hasta, alNodo } (dos saltos muy seguidos dejan dos)
   let relevo = 0;    // el temporizador del relevo
   let bucle = null;  // { a, b, activo } de bucle.js o null. Es de la pista: cargar otra o descargar lo borra
   let aguja = null;  // la del scratch (aguja.js), mientras hay contexto
   let rasco = null;  // { n, t, pos, vel, ventana: [ini, fin], suelta } mientras se rasca: lo ultimo que dijo la aguja (s y s/s, reloj de ctx)
   let turno = 0;
   let callaEn = 0;   // hasta cuando (cuadro) suena la aguja de un rasco ya relevado
+  let tono = false;  // TONO encendido. Es del deck, como el tempo
+  let tn = null;     // su nodo (tono.js), desde la primera vez que se enciende
+  let atraso = 0;    // cuanto despues de salir de la fuente se oye: la latencia del nodo, o 0 si va directo
+
+  const conTono = () => tono && !!tn?.lista();
+  // Desde `t` ese camino es de otra: las viejas que iban a seguir por ahi (esperando un cruce que ya no va) se paran en esa muestra.
+  function cortarViejas(alNodo, t) { for (const [v, d] of viejas) if (d.alNodo === alNodo && d.hasta > t) { d.hasta = t; try { v.stop(t); } catch { /* ya parada */ } } }
+  // Que se oiga el camino directo ya. Calla tambien la cola que le queda al nodo.
+  function alSeco(t = ctx.currentTime) { if (atraso) tn.cambiar(false, t); atraso = 0; }
+  // Un relevo dentro de poco, si lo que suena no va por donde tiene que ir.
+  function pedirTono(ms = 20) {
+    clearTimeout(relevo);
+    relevo = setTimeout(() => { if (fuente && conTono() !== atraso > 0 && !relevar() && ctx && ctx.state !== 'running') pedirTono(200); }, ms);
+  }
+  function crearTono() {
+    tn = ponerTono(ctx, entrada, () => {
+      if (fuente) { fuente.disconnect(); fuente.connect(tn.seco); }
+      pedirTono(0);
+    });
+    const este = tn;
+    este.cargado.then((bien) => { if (!bien && tn === este) { tn = null; tono = false; este.soltar(); alFallarTono(); } });
+  }
 
   // La posición sin recortar en el instante t, mientras suena. Un empujón que ya terminó se pasa a `cero` y se olvida.
-  function posicionEn(t) {
+  function posicionEn(cuando) {
+    const t = cuando - atraso;
     if (!emp) return (t - cero) * tasa;
     const { pos } = enEmpuje(emp, t, TAU);
     if (t >= finEmpuje(emp, TAU)) { cero = t - pos / tasa; emp = null; }
@@ -189,13 +216,14 @@ function crearDeck(avisar, alFuente = () => {}) {
     try { f.start(t, desde); } catch { return; }
     fuente = f; inicio = t; emp = null; cero = t - desde / tasa;
     dejarDeRascar(Math.round(t * fs), false);
+    if (conTono()) pedirTono();
     avisarCue('arranco'); avisar();
   }
 
   function soltarFuente() {
     clearTimeout(relevo);
     if (rasco || (ctx && callaEn > ctx.currentTime * ctx.sampleRate)) dejarDeRascar(0, true);
-    for (const v of viejas) { v.onended = null; try { v.stop(); } catch { /* ya parada */ } v.disconnect(); }
+    for (const v of viejas.keys()) { v.onended = null; try { v.stop(); } catch { /* ya parada */ } v.disconnect(); }
     viejas.clear();
     if (!fuente) return;
     const f = fuente;
@@ -204,15 +232,16 @@ function crearDeck(avisar, alFuente = () => {}) {
     f.onended = null;
     try { f.stop(); } catch { /* ya parada */ }
     f.disconnect();
+    alSeco();
     avisarCue('solto');
   }
 
-  function nuevaFuente(b = bucle) {
+  function nuevaFuente(b = bucle, alNodo = false) {
     const f = ctx.createBufferSource();
     f.buffer = buffer;
     if (gira(b)) { f.loop = true; f.loopStart = b.a; f.loopEnd = b.b; }
     if (tasa !== 1) f.playbackRate.value = tasa;   // el valor INICIAL de un nodo que todavía no suena; después, sólo rampas
-    f.connect(entrada);
+    f.connect(alNodo ? tn.entrada : tn?.lista() ? tn.seco : entrada);
     // Llega al final: queda parado AL FINAL (play de nuevo arranca desde 0, ver play()).
     f.onended = () => {
       if (fuente !== f) return;
@@ -229,12 +258,14 @@ function crearDeck(avisar, alFuente = () => {}) {
   // En una muestra ENTERA: con el arranque entre dos, el navegador interpola toda la pista y pierde agudos (como el relevo).
   function arrancar(pedido) {
     const desde = Math.round(pedido * ctx.sampleRate) / ctx.sampleRate;
+    alSeco();   // si la anterior llego sola al final, el nodo quedo puesto
     const f = nuevaFuente();
     f.start(0, desde);
     fuente = f;
     inicio = 0;
     cero = ctx.currentTime - desde / tasa;
     sonando = true;
+    if (conTono()) pedirTono();
     avisarCue('arranco');
   }
 
@@ -245,21 +276,26 @@ function crearDeck(avisar, alFuente = () => {}) {
     clearTimeout(relevo);
     if (!fuente || !sonando || !ctx || ctx.state !== 'running') return false;
     const fs = ctx.sampleRate;
-    const t = Math.ceil((ctx.currentTime + GUARDA_RELEVO) * fs) / fs;
+    const alNodo = conTono(), cambia = alNodo !== atraso > 0, antes = alNodo ? tn.latencia : 0;
+    const t = Math.ceil((ctx.currentTime + GUARDA_RELEVO + antes) * fs) / fs, sale = Math.round((t - antes) * fs) / fs;   // cuando se oye y cuando arranca la fuente
     const lineal = enMuestra(mover ? mover(envolver(posicionEn(t), bucle), t) : posicionEn(t), fs), base = nuevo === bucle || mover ? lineal : envolverMuestra(lineal, bucle, fs);
     const desde = envolverMuestra(base, nuevo, fs);
     if (desde >= buffer.duration - 0.05 && !gira(nuevo)) return false;
-    const v = fuente, f = nuevaFuente(nuevo);
+    const v = fuente, f = nuevaFuente(nuevo, alNodo), hasta = cambia ? t + CRUCE_S : sale;
     try {
-      f.start(t, desde);
+      f.start(sale, desde);
       v.onended = () => { viejas.delete(v); v.disconnect(); };
-      v.stop(t);
+      v.stop(hasta);
     } catch { return false; }   // contexto cerrándose
-    viejas.add(v);
+    cortarViejas(alNodo, sale);
+    viejas.set(v, { hasta, alNodo: atraso > 0 });
+    if (cambia) tn.cambiar(alNodo, t);
+    if (alNodo) tn.fijar(tasa);
     fuente = f;
-    inicio = t;
+    inicio = sale;
     bucle = nuevo;
-    cero = t - base / tasa;
+    cero = sale - base / tasa;
+    atraso = antes;
     emp = null;
     avisarCue('relevo');
     return true;
@@ -303,17 +339,18 @@ function crearDeck(avisar, alFuente = () => {}) {
       ctx = c;
       entrada = nodoEntrada;
       aguja = ponerAguja(c, nodoEntrada, oirAguja);
+      if (tono) crearTono();
     },
-    _soltar() { soltarFuente(); aguja?.soltar(); aguja = null; sonando = false; buffer = null; bucle = null; meta = null; parado = 0; ctx = null; entrada = null; },
+    _soltar() { soltarFuente(); aguja?.soltar(); aguja = null; tn?.soltar(); tn = null; sonando = false; buffer = null; bucle = null; meta = null; parado = 0; ctx = null; entrada = null; },
     // Para el cue: el buffer (el MISMO que suena en el master), si suena y su `cero` (el currentTime DEL
     // MASTER que corresponde a la posición 0 mientras suena). Con un empujón en curso, el `cero` que queda AL TERMINAR: una
     // fuente de cue creada en ese momento nace a la velocidad del deck y coincide cuando el empujón acaba. Si se sigue girando
-    // queda corrida unos ms hasta el relevo, que la vuelve a alinear.
+    // queda corrida unos ms hasta el relevo, que la vuelve a alinear. `cero` es el de lo que se OYE; `tono`: va por el nodo de TONO.
     _reloj() {
       if (rasco) return { buffer, sonando: false, cero, tasa, bucle };
-      if (!emp) return { buffer, sonando, cero, tasa, bucle };
+      if (!emp) return { buffer, sonando, cero: cero + atraso, tasa, bucle, tono: atraso > 0 };
       const fin = finEmpuje(emp, TAU);
-      return { buffer, sonando, cero: fin - enEmpuje(emp, fin, TAU).pos / tasa, tasa, bucle };
+      return { buffer, sonando, cero: fin - enEmpuje(emp, fin, TAU).pos / tasa + atraso, tasa, bucle, tono: atraso > 0 };
     },
 
     // Reemplaza lo cargado (lo que sonaba se para). `meta`: lo que la página quiera guardar (pista, registro).
@@ -422,17 +459,19 @@ function crearDeck(avisar, alFuente = () => {}) {
       if (!buffer || !ctx || ctx.state !== 'running' || !aguja?.lista()) return false;
       if (rasco) { rasco.suelta = false; aLaAguja({ que: 'agarrar' }); return true; }
       const fs = ctx.sampleRate, cuadro = Math.ceil((ctx.currentTime + GUARDA_RELEVO) * fs), t = cuadro / fs, v = fuente;
-      const pos = v ? envolver(posicionEn(t), bucle) : parado, vel = v ? (emp ? enEmpuje(emp, t, TAU).tasa : tasa) : 0;
+      const pos = v ? envolver(posicionEn(t), bucle) : parado, vel = v ? (emp ? enEmpuje(emp, t - atraso, TAU).tasa : tasa) : 0, suave = atraso > 0;   // del nodo de TONO no se sale en una muestra exacta: la aguja entra en 3 ms
       if (v && pos >= buffer.duration) return false;
       clearTimeout(relevo);
       rasco = { n: ++turno, t, pos, vel, ventana: null, suelta: false };
-      mandarVentana({ que: 'tomar', n: turno, cuadro, pos: pos * fs, vel, fin: buffer.length }, pos * fs);
+      mandarVentana({ que: 'tomar', n: turno, cuadro, pos: pos * fs, vel, fin: buffer.length, suave }, pos * fs);
       if (v) {
         v.onended = () => { viejas.delete(v); v.disconnect(); };
         try { v.stop(t); } catch { /* contexto cerrandose */ }
-        viejas.add(v); fuente = null; emp = null;
+        viejas.set(v, { hasta: t, alNodo: suave }); fuente = null; emp = null;
         avisarCue('solto');
       }
+      cortarViejas(false, t);
+      alSeco(t);   // tambien sin fuente: si la pista llego sola al final por el nodo, sigue puesto
       return true;
     },
     // `ds` segundos de pista, con signo. false = no se esta rascando.
@@ -455,7 +494,17 @@ function crearDeck(avisar, alFuente = () => {}) {
       // Un empujón a medias sigue, sumado a la velocidad nueva, los bloques que le faltaban.
       const n = ctx ? bloquesRestantes(emp, ctx.currentTime + GUARDA_EMPUJE, ctx.sampleRate) : 0;
       if (!fuente || !sonando || !ctx || !cambiarVelocidad(n ? t + emp.v - emp.base : t, t, n)) tasa = t;
+      else if (atraso) tn.fijar(t, atraso / 2);
     },
+    // TONO: promesa de false si se pidio y no se pudo cargar (queda apagado).
+    async _fijarTono(on) {
+      tono = on;
+      if (!ctx) return true;
+      if (on && !tn) crearTono();
+      else pedirTono(0);
+      return !on || tn.cargado;
+    },
+    _tono() { return tono; },
     // Libera el buffer (y la memoria decodificada, cuando el GC lo recoja).
     descargar() {
       soltarFuente();
@@ -476,7 +525,7 @@ function crearDeck(avisar, alFuente = () => {}) {
 // `sampleRate`: TASA_DJ si no se pasa. Para volver a la nativa de la salida, pasar null o 0 (el
 // AudioContext se crea sin sampleRate). `esperaCueMs`: el tope para que el contexto de cue vuelva a
 // 'running' después de setSinkId (ESPERA_CUE_MS; las pruebas lo bajan).
-export function crearMotor({ sampleRate = TASA_DJ, latencyHint = 'interactive', esperaCueMs = ESPERA_CUE_MS } = {}) {
+export function crearMotor({ sampleRate = TASA_DJ, latencyHint = 'interactive', esperaCueMs = ESPERA_CUE_MS, alFallarTono = () => {} } = {}) {
   let ctx = null;
   let nodos = null;   // { A: { canal, vol, xf }, B: { canal, vol, xf }, bus, master } mientras hay contexto
   let cerrado = false;
@@ -495,13 +544,16 @@ export function crearMotor({ sampleRate = TASA_DJ, latencyHint = 'interactive', 
     volumen: VOLUMEN_CUE_INICIAL, desfaseMs: 0,
     fuentes: { A: null, B: null },
     cuando: { A: 0, B: 0 },   // el instante en que arranca cada fuente
+    viejas: { A: new Map(), B: new Map() },   // las relevadas, como en el deck
+    tonal: { A: false, B: false },   // va por el nodo de TONO de su canal
     gen: 0, quitarOyentes: null, cortarEspera: null,
     ultimaSync: null,   // { K, t (performance.now) } de la última fuente de cue creada; sólo lo lee diagCue
     canales: '1-2',     // los elegidos (e2c)
     etapa: null,        // { canales, nodos } = la salida armada entre cueVol y el destination
   };
   const ahora = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
-  const decks = { A: crearDeck(avisar, (ev, dato) => alFuenteDeck('A', ev, dato)), B: crearDeck(avisar, (ev, dato) => alFuenteDeck('B', ev, dato)) };
+  const falloTono = (lado) => () => { if (cerrado) return; avisar(); alFallarTono(lado); };   // ya quedo apagado
+  const decks = { A: crearDeck(avisar, (ev, dato) => alFuenteDeck('A', ev, dato), falloTono('A')), B: crearDeck(avisar, (ev, dato) => alFuenteDeck('B', ev, dato), falloTono('B')) };
   // Valores OBJETIVO de la mezcla (los del control, no lo que vale el AudioParam en este instante).
   const mezcla = { volumen: { ...MEZCLA_INICIAL.volumen }, crossfader: MEZCLA_INICIAL.crossfader,
     canal: { A: { ...CANAL_INICIAL }, B: { ...CANAL_INICIAL } } };
@@ -538,45 +590,68 @@ export function crearMotor({ sampleRate = TASA_DJ, latencyHint = 'interactive', 
   // se para en 6·TAU, cuando ya no se oye). Si no, de golpe (resincronizar, pausa, fin, cierre).
   function pararFuenteCue(lado, enRampa = false) {
     const f = cue.fuentes[lado];
+    if (!enRampa || !cue.ctx) callarViejasCue(lado);
     if (!f) return;
     if (enRampa && cue.ctx) {
       try { f.stop(cue.ctx.currentTime + 6 * TAU); } catch { /* ya parada */ }
       return;   // sigue en cue.fuentes hasta su onended (o hasta que se pare de golpe)
     }
     cue.fuentes[lado] = null;
+    cueAlSeco(lado);
     f.onended = null;
     try { f.stop(); } catch { /* ya parada */ }
     try { f.disconnect(); } catch { /* ya desconectada */ }
   }
+  function callarViejasCue(lado) {
+    for (const v of cue.viejas[lado].keys()) { v.onended = null; try { v.stop(); } catch { /* ya parada */ } v.disconnect(); }
+    cue.viejas[lado].clear();
+  }
+  function cueAlSeco(lado) {
+    if (cue.tonal[lado]) cue.nodos?.canal[lado].tono?.cambiar(false, cue.ctx.currentTime);
+    cue.tonal[lado] = false;
+  }
   // Crea la fuente de cue de un deck en la posición que el deck tiene en el master (planCue). Sólo con el
   // cue de ese deck activo, el contexto de cue en 'running' y el deck sonando.
-  function sincronizarCue(lado) {
-    pararFuenteCue(lado);
+  // Como en el master, con TONO arranca directa y enseguida un relevo la pasa al nodo (`alNodo`, lo pide relevarCue).
+  function sincronizarCue(lado, alNodo = false, relevo = false) {
+    if (!relevo) pararFuenteCue(lado);
+    if (!alNodo) cueAlSeco(lado);
     if (cerrado || !cue.activo[lado] || !cueListo() || !ctx || ctx.state === 'closed') return;
     const r = decks[lado]._reloj();
     if (!r.sonando || !r.buffer) return;
     const cc = cue.ctx;
     const salida = (c) => { try { return c.getOutputTimestamp?.() ?? null; } catch { return null; } };
+    const canal = cue.nodos.canal[lado], tnc = canal.tono, antes = alNodo ? tnc.latencia : 0;
     // Los dos relojes en la MISMA tarea.
     const k = offsetRelojes({ salidaMaster: salida(ctx), salidaCue: salida(cc), tiempoMaster: ctx.currentTime, tiempoCue: cc.currentTime });
     if (!k) return;
-    const plan = planCue({ cero: r.cero, K: k.K, desfaseMs: cue.desfaseMs, cuandoCue: cc.currentTime + GUARDA_CUE, duracion: r.buffer.duration, tasa: r.tasa, bucle: r.bucle });
+    const plan = planCue({ cero: r.cero, K: k.K, desfaseMs: cue.desfaseMs, cuandoCue: cc.currentTime + GUARDA_CUE + antes, duracion: r.buffer.duration, tasa: r.tasa, bucle: r.bucle });
     if (!plan.crear) return;
     try {
       const f = cc.createBufferSource();
       f.buffer = r.buffer;
       if (gira(r.bucle)) { f.loop = true; f.loopStart = r.bucle.a; f.loopEnd = r.bucle.b; }
       if (r.tasa !== 1) f.playbackRate.value = r.tasa;   // valor inicial, como en el master
-      f.connect(cue.nodos.canal[lado].entrada);
+      f.connect(alNodo ? tnc.entrada : tnc?.lista() ? tnc.seco : canal.entrada);
       f.onended = () => {
         if (cue.fuentes[lado] !== f) return;
         cue.fuentes[lado] = null;
         try { f.disconnect(); } catch { /* ya desconectada */ }
       };
-      f.start(plan.cuando, plan.offset);
+      f.start(plan.cuando - antes, plan.offset);
       cue.fuentes[lado] = f;
-      cue.cuando[lado] = plan.cuando;
+      cue.cuando[lado] = plan.cuando - antes;
       cue.ultimaSync = { K: k.K, t: ahora() };   // sólo para diagCue
+      if (alNodo) tnc.fijar(r.tasa);
+      else if (r.tono && tnc?.lista()) relevarCue(lado);
+      else if (r.tono && !tnc) {
+        const este = canal.tono = ponerTono(cc, canal.entrada, () => {
+          if (cue.ctx !== cc) return;
+          const g = cue.fuentes[lado];
+          if (g) { g.disconnect(); g.connect(este.seco); if (decks[lado]._reloj().tono) relevarCue(lado); }
+        });
+        este.cargado.then((bien) => { if (!bien && canal.tono === este) { canal.tono = null; este.soltar(); } });   // la fuente siguiente lo intenta otra vez
+      }
     } catch { /* contexto cerrándose */ }
   }
   const sincronizarCues = () => { for (const lado of ['A', 'B']) sincronizarCue(lado); };
@@ -587,9 +662,19 @@ export function crearMotor({ sampleRate = TASA_DJ, latencyHint = 'interactive', 
     if (!cue.activo[lado]) return;
     if (!vieja) { sincronizarCue(lado); return; }   // se le había terminado la pista (va adelantado) y el salto fue para atrás
     cue.fuentes[lado] = null;
-    vieja.onended = () => { try { vieja.disconnect(); } catch { /* ya desconectada */ } };
-    sincronizarCue(lado);
-    try { vieja.stop(cue.fuentes[lado] ? cue.cuando[lado] : 0); } catch { /* ya parada */ }
+    const viejas = cue.viejas[lado];
+    vieja.onended = () => { viejas.delete(vieja); try { vieja.disconnect(); } catch { /* ya desconectada */ } };
+    const tnc = cue.nodos?.canal[lado].tono, era = cue.tonal[lado], va = !!decks[lado]._reloj().tono && !!tnc?.lista();
+    cue.tonal[lado] = false;   // la cola del nodo la apaga el cruce, no cueAlSeco
+    sincronizarCue(lado, va, true);
+    const hay = !!cue.fuentes[lado], oye = cue.cuando[lado] + (va ? tnc.latencia : 0);
+    if (hay && va !== era) tnc.cambiar(va, oye);
+    cue.tonal[lado] = hay ? va : era;
+    const hasta = va !== era ? oye + CRUCE_S : cue.cuando[lado];
+    viejas.set(vieja, { hasta, alNodo: era });
+    if (!hay) { cueAlSeco(lado); callarViejasCue(lado); return; }
+    try { vieja.stop(hasta); } catch { /* ya parada */ }
+    for (const [v, d] of viejas) if (v !== vieja && d.alNodo === va && d.hasta > cue.cuando[lado]) { d.hasta = cue.cuando[lado]; try { v.stop(d.hasta); } catch { /* ya parada */ } }
   }
   // El scratch en los audifonos: otra aguja en su contexto, con los mismos mensajes (sin esperar al cuadro del master: es otro reloj). Se
   // arma la primera vez que hace falta, asi que el primer rasco puede no oirse ahi. Encenderlos a medio rasco: se oyen al soltar.
@@ -611,6 +696,7 @@ export function crearMotor({ sampleRate = TASA_DJ, latencyHint = 'interactive', 
       // puede adelantar: queda corrido desfase · cambio de velocidad hasta el relevo.
       const f = cue.fuentes[lado], d = Math.max(0, cue.desfaseMs / 1000);
       if (f && cue.ctx) programarEmpuje(f.playbackRate, Math.max(cue.ctx.currentTime + GUARDA_EMPUJE + d, cue.cuando[lado]), dato.v, TAU, cue.ctx.sampleRate, dato.base, dato.bloques);
+      if (cue.tonal[lado]) { const c = cue.nodos.canal[lado].tono; c.fijar(dato.base, c.latencia / 2 + d); }
     } else if (evento === 'relevo') relevarCue(lado);
     else pararFuenteCue(lado);
   }
@@ -628,6 +714,7 @@ export function crearMotor({ sampleRate = TASA_DJ, latencyHint = 'interactive', 
     cue.quitarOyentes?.();
     cue.quitarOyentes = null;
     const c = cue.ctx;
+    for (const lado of ['A', 'B']) cue.nodos?.canal[lado].tono?.soltar();
     cue.ctx = null;
     cue.nodos = null;
     cue.etapa = null;
@@ -904,6 +991,14 @@ export function crearMotor({ sampleRate = TASA_DJ, latencyHint = 'interactive', 
       avisar();
       return true;
     },
+    // TONO (7g): la nota no cambia con el tempo. → Promise<boolean>, false = no se pudo y quedo apagado. Nunca rechaza.
+    async fijarTono(lado, on) {
+      if (cerrado || !(lado in decks)) return false;
+      const p = decks[lado]._fijarTono(!!on);
+      avisar();
+      return p;
+    },
+    tono(lado) { return decks[lado]._tono(); },
     fijarRangoTempo(lado, rango) { return lado in decks && rango !== undefined && motor.fijarTempo(lado, tempos[lado].pos, rango); },
     // Los dos sonando: mueve `lado` a cuenta(su posición, la del otro), las dos en el mismo instante. Si no, false y no cambia nada.
     acomodar(lado, cuenta) {

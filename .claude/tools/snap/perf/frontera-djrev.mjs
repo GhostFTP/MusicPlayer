@@ -3,7 +3,7 @@
 // Dos reglas, las dos fallan CERRADAS (lo que no se puede leer o clasificar es FALLA, nunca "ok"):
 //   1. djrev/ es un producto aparte: cada import, export ... from, import() y new URL(..., import.meta.url) de
 //      music-client/src/djrev/ es relativo y resuelve a un archivo que EXISTE dentro de djrev/, o es exactamente
-//      'react' o 'react-dom'. Ademas, en su codigo (sin comentarios) no aparece nada del anfitrion ni red propia:
+//      'react', 'react-dom' o 'signalsmith-stretch?raw' (tono.js). Ademas, en su codigo (sin comentarios) no aparece nada del anfitrion ni red propia:
 //      /api/, /stream/, location, localStorage, sessionStorage, fetch(, XMLHttpRequest, WebSocket, EventSource,
 //      sendBeacon, sonorarev, Bearer ni djCue (salvo la puerta de diagnostico window.__djCue).
 //      Sin excepciones desde DJ-V2 1a T6: se quito el getter por defecto de crearAlmacen (cue.js) y el almacen lo da
@@ -23,7 +23,7 @@ import { join, dirname, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
 
-export const LISTA_BLANCA = Object.freeze(['react', 'react-dom']);
+export const LISTA_BLANCA = Object.freeze(['react', 'react-dom', 'signalsmith-stretch?raw'])   // la ultima, desde 7g: TONO, con permiso del usuario (2026-12-31);
 export const MINIMO_DJREV = 17;   // archivos de djrev/ hoy (0a C4: 16 + dj.css); menos es FALLA (carpeta vacia o mal apuntada)
 export const EXTENSIONES = /\.(?:js|jsx)$/;
 // DJ-V2 0a C3: LA hoja de DJRev. [importador relativo a djrev/, especificador EXACTO, archivo relativo a djrev/]. Es la

@@ -27,6 +27,7 @@
 //     CFX movido a la izquierda la curva del lowpass está anclada al Nyquist de cada contexto: ahí master y cue difieren a
 //     propósito si las tasas difieren (informativo: lpIzq).
 // Uso: node dj-render.mjs   (exit 0 sólo si todo pasa; última línea «dj-render: ok/total»)
+import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { join, dirname } from 'node:path';
@@ -38,6 +39,12 @@ const CLIC_MAX = 1.25;
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..');
 const esbuild = await import(pathToFileURL(join(ROOT, 'music-client', 'node_modules', 'esbuild', 'lib', 'main.js')).href);
 const { chromium } = createRequire(join(ROOT, '.claude', 'tools', 'snap', 'package.json'))('playwright');
+
+// La libreria de TONO se importa como texto (`?raw` de vite): el mismo archivo, con un cargador de esbuild.
+const RAW = { name: 'raw', setup(b) {
+  b.onResolve({ filter: /\?raw$/ }, (a) => ({ path: join(ROOT, 'music-client', 'node_modules', 'signalsmith-stretch', 'SignalsmithStretch.mjs'), namespace: 'raw', pluginData: a.path }));
+  b.onLoad({ filter: /.*/, namespace: 'raw' }, (a) => ({ contents: readFileSync(a.path, 'utf8'), loader: 'text' }));
+} };
 
 const R = {};
 const ok = (k, v, extra) => { R[k] = extra === undefined ? !!v : { ...extra, ok: !!v }; };
@@ -103,7 +110,7 @@ async function medirMedidor(p) {
 // graba lo que da cada fuente, antes de la mezcla: el valor de cada muestra ES la posicion que suena, y se compara con la que dice
 // el deck en ese instante. (Fuera de los 30 ms de cada relevo.) Los relevos por empujon esperan 400 ms de reloj de verdad.
 async function medirBucle(p) {
-  const mot = await esbuild.build({ entryPoints: [join(ROOT, 'music-client', 'src', 'djrev', 'motor', 'motor.js')], bundle: true, write: false, format: 'iife', globalName: 'DjMotor', logLevel: 'silent' });
+  const mot = await esbuild.build({ entryPoints: [join(ROOT, 'music-client', 'src', 'djrev', 'motor', 'motor.js')], bundle: true, write: false, format: 'iife', globalName: 'DjMotor', logLevel: 'silent', plugins: [RAW] });
   await p.addScriptTag({ content: mot.outputFiles[0].text });
   return p.evaluate(async () => {
     const fs = 44100, DUR = 14, N = fs * 20, AC = window.AudioContext;
@@ -198,7 +205,7 @@ async function medirGrabacion(b) {
 // 7f: el scratch en vivo, con el motor de verdad. La cancion es una rampa (cada muestra dice su posicion): lo grabado antes del EQ cuenta donde
 // estaba la aguja. Un pellizco en cada cuerpo del empalme se veria como un salto de la rampa.
 async function medirScratch(b) {
-  const m = await esbuild.build({ entryPoints: [join(ROOT, 'music-client', 'src', 'djrev', 'motor', 'motor.js')], bundle: true, write: false, format: 'iife', globalName: 'DjMotor', logLevel: 'silent' });
+  const m = await esbuild.build({ entryPoints: [join(ROOT, 'music-client', 'src', 'djrev', 'motor', 'motor.js')], bundle: true, write: false, format: 'iife', globalName: 'DjMotor', logLevel: 'silent', plugins: [RAW] });
   const p = await b.newPage();
   await p.route('https://djrev.test/', (r) => r.fulfill({ contentType: 'text/html', body: '<!doctype html>' })); await p.goto('https://djrev.test/');
   await p.addScriptTag({ content: m.outputFiles[0].text });
@@ -214,7 +221,7 @@ async function medirScratch(b) {
       await c.resume(); dk.cargarBuffer(buf); o.sinPista = mot.decks.B.rascar();
       for (let i = 0; i < 100 && !entrada; i++) await espera(20);
       await c.audioWorklet.addModule(URL.createObjectURL(new Blob(["registerProcessor('tap', class extends AudioWorkletProcessor { process([e]) { this.port.postMessage([currentFrame, e[0] ? e[0].slice() : new Float32Array(128)]); return true; } })"], { type: 'text/javascript' })));
-      const tap = new AudioWorkletNode(c, 'tap'); tap.port.onmessage = (e) => trozos.push(e.data); const mudo = c.createGain(); mudo.gain.value = 0; entrada.connect(tap); con.call(tap, mudo); mudo.connect(c.destination);
+      const tap = new AudioWorkletNode(c, 'tap'); tap.port.onmessage = ({ data: [f, d] }) => trozos.push([f === trozos[trozos.length - 1]?.[0] ? f + 128 : f, d]); const mudo = c.createGain(); mudo.gain.value = 0; entrada.connect(tap); con.call(tap, mudo); mudo.connect(c.destination);
       const mano = async (seg, ms) => { const n = Math.round(ms / 10), t0 = performance.now(); let van = 0; for (;;) { const k = Math.min(1, (performance.now() - t0) / ms); dk.mover(seg * k - van); van = seg * k; if (k === 1) break; await espera(10); } return n; };
       dk.seek(20); dk.play(); await espera(400);
       const t0 = c.currentTime; o.toma = dk.rascar(); await espera(250); const quieto = [dk.posicion()]; await espera(100); quieto.push(dk.posicion()); o.quieto = quieto[1] - quieto[0];
@@ -246,7 +253,68 @@ async function medirScratch(b) {
   } finally { await p.close(); }
 }
 
-let res = null, scratch = null, tempo = null, medidor = null, bucle = null, efectos = null, grabacion = null;
+// 7g: TONO en vivo, con el motor de verdad. A velocidad normal el nodo es transparente: con la cancion hecha rampa cada muestra dice su posicion,
+// asi que se ve si lo que se oye es lo que dice posicion() y si el cruce, un salto o la pausa pellizcan. Con tempo, la nota de un tono y los golpes.
+async function medirTono(b) {
+  const m = await esbuild.build({ entryPoints: [join(ROOT, 'music-client', 'src', 'djrev', 'motor', 'motor.js')], bundle: true, write: false, format: 'iife', globalName: 'DjMotor', logLevel: 'silent', plugins: [RAW] });
+  const p = await b.newPage();
+  await p.route('https://djrev.test/', (r) => r.fulfill({ contentType: 'text/html', body: '<!doctype html>' })); await p.goto('https://djrev.test/');
+  await p.addScriptTag({ content: m.outputFiles[0].text });
+  try {
+    return await p.evaluate(async () => {
+      const fs = 44100, N = fs * 60, o = {}, espera = (ms) => new Promise((r) => setTimeout(r, ms)), trozos = [];
+      const mot = window.DjMotor.crearMotor(), c = mot.asegurarContexto(), dk = mot.decks.A;
+      const hacer = (fn) => { const b = c.createBuffer(1, N, fs), y = b.getChannelData(0); for (let i = 0; i < N; i++) y[i] = fn(i); return b; };
+      const rampa = hacer((i) => 0.1 + (0.8 * i) / N), seno = hacer((i) => 0.4 * Math.sin((2 * Math.PI * 440 * i) / fs)), golpes = hacer((i) => { const k = i % (fs / 2); return k < 2000 ? 0.8 * Math.exp(-k / 300) * Math.sin((2 * Math.PI * 180 * k) / fs) : 0; });
+      const con = AudioNode.prototype.connect, salidas = new Set(), entradas = new Set(); AudioNode.prototype.connect = function (d, ...a) { if (this instanceof AudioBufferSourceNode && !(d instanceof AudioWorkletNode)) entradas.add(d); return con.call(this, d, ...a); };
+      await c.resume(); await c.audioWorklet.addModule(URL.createObjectURL(new Blob(["registerProcessor('tap', class extends AudioWorkletProcessor { process([e]) { this.port.postMessage([currentFrame, e[0] ? e[0].slice() : new Float32Array(128)]); return true; } })"], { type: 'text/javascript' })));
+      const tap = new AudioWorkletNode(c, 'tap'); tap.port.onmessage = ({ data: [f, d] }) => trozos.push([f === trozos[trozos.length - 1]?.[0] ? f + 128 : f, d]);   // a veces Chromium repite el numero de cuadro en dos bloques seguidos
+      const mudo = c.createGain(); mudo.gain.value = 0; con.call(tap, mudo); mudo.connect(c.destination);
+      dk.cargarBuffer(rampa); dk.play(); await espera(50); con.call([...entradas][0], tap); dk.pausa();   // la entrada del canal
+      const oido = (t0, t1) => { const a = Math.round(t0 * fs), n = Math.round((t1 - t0) * fs), x = new Float32Array(n); for (const [f, d] of trozos) for (let i = 0; i < 128; i++) if (f + i >= a && f + i < a + n) x[f + i - a] = d[i]; return x; };
+      const paso = (x) => { let z = 0; for (let i = 1; i < x.length; i++) z = Math.max(z, Math.abs(x[i] - x[i - 1])); return z; };
+      const posDe = (v) => ((v - 0.1) / 0.8) * 60, real = async () => { const t = c.currentTime, q = dk.posicion(); await espera(120); return (posDe(oido(t, t + 0.001)[0]) - q) * 1000; };
+      o.carga = await mot.fijarTono('A', true); o.puesto = mot.tono('A');
+      dk.seek(10); const t0 = c.currentTime; dk.play(); await espera(60); o.directo = await real(); await espera(400); const t1 = c.currentTime; o.enNodo = [dk._reloj().tono, await real()];
+      o.cruce = paso(oido(t0 + 0.03, t1)); await espera(100);
+      const t2 = c.currentTime; dk.saltar(4); await espera(500); o.salto = [dk._reloj().tono, await real()]; o.hueco = Math.min(...oido(t2, t2 + 0.5));
+      dk.fijarBucle(dk.posicion() - 0.5, dk.posicion() + 0.5); await espera(1600); o.bucle = [dk.bucle().activo, await real()]; dk.alternarBucle(); await espera(400);
+      dk.pausa(); const t3 = c.currentTime; await espera(200); o.pausa = Math.max(...oido(t3 + 0.03, t3 + 0.15).map(Math.abs));
+      dk.play(); await espera(500); dk.rascar(); await espera(300); const q = dk.posicion(); dk.mover(-1); await espera(300); o.scratch = dk.posicion() - q; dk.soltarPlato(); await espera(600); o.trasScratch = [dk._reloj().tono, dk.rascando(), await real()];
+      const t4 = c.currentTime; await mot.fijarTono('A', false); await espera(300); o.apagado = [dk._reloj().tono, await real()]; o.apagar = paso(oido(t4, t4 + 0.3));
+      // Lo que se toca MIENTRAS pasa al nodo (170 ms) no deja la fuente de antes sonando debajo; y la pista que llego sola al final vuelve a oirse tras un scratch.
+      const enDirecto = async (p) => { await mot.fijarTono('A', false); dk.pausa(); await espera(200); dk.seek(p); dk.play(); await espera(300); };
+      await enDirecto(10); { const ta = c.currentTime; mot.fijarTono('A', true); await espera(60); mot.fijarTono('A', false); await espera(300); o.doble = [Math.max(...oido(ta, ta + 0.3)) / Math.max(...oido(ta - 0.05, ta)), await real()]; }
+      o.debajo = []; for (const on of [false, true]) { await mot.fijarTono('A', on); dk.pausa(); await espera(200); dk.seek(10); dk.play(); await espera(60); dk.rascar(); const ta = c.currentTime; await espera(500); o.debajo.push(oido(ta, ta + 0.4).findLastIndex((z) => Math.abs(z) > 0.01) / fs); dk.soltarPlato(); await espera(600); }   // cuanto tarda en callarse la aguja quieta, sin TONO y con el
+      dk.seek(59.3); await espera(1300); o.acabo = dk.estado().sonando; dk.rascar(); await espera(100); dk.mover(-5); await espera(200); dk.play(); dk.soltarPlato(); await espera(100); o.trasFinDirecto = await real(); await espera(600); o.trasFin = [dk._reloj().tono, await real()]; dk.pausa(); await mot.fijarTono('A', false);
+      // Con tempo: +6 % y -8 %. La nota (440) y donde caen los golpes segun posicion().
+      const nota = (x) => { let g = 0, h = 0; for (let f = 380; f < 500; f += 0.5) { let a = 0, b = 0; for (let i = 0; i < x.length; i++) { const w = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / x.length); a += w * x[i] * Math.cos((2 * Math.PI * f * i) / fs); b += w * x[i] * Math.sin((2 * Math.PI * f * i) / fs); } const z = Math.hypot(a, b); if (z > g) { g = z; h = f; } } return h; };
+      const probar = async (v, on) => {
+        await mot.fijarTono('A', on); mot.fijarTempo('A', v, 10); dk.cargarBuffer(seno); dk.play(); await espera(1200); let t = c.currentTime; await espera(50); const n = nota(oido(t - 0.6, t)); dk.pausa();
+        dk.cargarBuffer(golpes); dk.play(); await espera(1500); t = c.currentTime; const q = dk.posicion(), r = mot.tempo('A').tasa; await espera(800); const mal = []; for (let g = Math.ceil(q * 2) / 2; g < q + 0.6 * r; g += 0.5) { const e = t + (g - q) / r, x = oido(e - 0.05, e + 0.05); let mx = 0; for (const z of x) mx = Math.max(mx, Math.abs(z)); mal.push((x.findIndex((z) => Math.abs(z) > mx * 0.4) / fs - 0.05) * 1000); } dk.pausa(); return [n, r, mal];
+      };
+      o.mas = await probar(0.8, true); o.menos = await probar(0.1, true); o.sin = await probar(0.8, false);
+      // Mover el fader sonando con TONO: la nota vuelve a ser la misma. Y los dos decks, uno con TONO y el otro sin: SYNC los deja juntos.
+      await mot.fijarTono('A', true); mot.fijarTempo('A', 0.5, 10); dk.cargarBuffer(seno); dk.play(); await espera(600); for (let k = 0; k < 20; k++) { mot.fijarTempo('A', 0.5 + k * 0.02, 10); await espera(16); } await espera(1300); { const t = c.currentTime; await espera(50); o.fader = nota(oido(t - 0.6, t)); }
+      dk.cargarBuffer(golpes); const db = mot.decks.B; db.cargarBuffer(golpes); mot.fijarTempo('B', mot.tempo('A').pos, 10); dk.play(); await espera(230); db.play(); await espera(500); o.acomoda = mot.acomodar('A', (x, y) => Math.round(x * 2) / 2 + (y * 2 - Math.floor(y * 2)) / 2); await espera(500); const dd = (dk.posicion() - db.posicion()) * 2; o.juntos = Math.abs(dd - Math.round(dd)) / 2;
+      // Los audifonos (otro contexto, con una salida que no existe): la misma nota y, contra el master, a la misma distancia con TONO y sin el.
+      db.pausa(); dk.pausa(); await mot.fijarTono('A', false); mot.fijarTempo('A', 0.5, 10); AudioContext.prototype.setSinkId = async () => {};
+      dk.cargarBuffer(rampa); dk.seek(5); dk.play(); entradas.clear(); await mot.fijarSalidaCue('x', 'x', { abrir: true }); mot.fijarCue('A', true); await espera(300);
+      const cc = mot.contextoCue(), oidos = []; await cc.audioWorklet.addModule(URL.createObjectURL(new Blob(["registerProcessor('tap', class extends AudioWorkletProcessor { process([e]) { this.port.postMessage([currentFrame, e[0] ? e[0].slice() : new Float32Array(128)]); return true; } })"], { type: 'text/javascript' })));
+      const tc = new AudioWorkletNode(cc, 'tap'), mc = cc.createGain(); mc.gain.value = 0; tc.port.onmessage = (e) => oidos.push(e.data); con.call(tc, mc); mc.connect(cc.destination);
+      const ec = [...entradas].find((n) => n.context === cc); con.call(ec, tc);
+      const ultimo = (n) => { const x = []; for (const [, d] of oidos.slice(-Math.ceil(n / 128))) x.push(...d); return Float32Array.from(x); };
+      const lejos = async () => { const v = []; for (let k = 0; k < 9; k++) { await espera(60); const u = oidos[oidos.length - 1]; v.push(posDe(u[1][0]) + ((cc.currentTime * fs - u[0]) / fs) - dk.posicion()); } return v.sort((a, b) => a - b)[4] * 1000; };
+      await espera(700); mot.fijarDesfaseCue(0); await espera(200); const l0 = await lejos();   // realineado aca: al abrir, los relojes de los dos contextos todavia se acomodan
+      await mot.fijarTono('A', true); await espera(900); const l1 = await lejos(); o.cueCorre = [l0, l1];   // a velocidad normal: con tempo la libreria toca apenas una rampa, que es la regla de medir
+      mot.fijarTempo('A', 0.8, 10); dk.cargarBuffer(seno); dk.play(); await espera(1300); o.cueNota = nota(ultimo(0.6 * fs)); dk.pausa(); await espera(200); o.cueCalla = Math.max(...ultimo(2000).map(Math.abs)); o.cueEstado = mot.cue().estado;
+      mot.fijarTempo('A', 0.5, 10); dk.cargarBuffer(rampa); dk.seek(10); dk.play(); await espera(90); dk.pausa(); await espera(110); o.cueCallaYa = Math.max(...ultimo(0.05 * fs).map(Math.abs));
+      mot.cerrar(); return o;
+    });
+  } finally { await p.close(); }
+}
+
+let res = null, scratch, tono = null, tempo = null, medidor = null, bucle = null, efectos = null, grabacion = null;
 try {
   const p = await b.newPage();
   tempo = await medirTempo(p);
@@ -255,6 +323,7 @@ try {
   efectos = await medirEfectos(p);
   grabacion = await medirGrabacion(b);
   scratch = await medirScratch(b);
+  tono = await medirTono(b);
   await p.addScriptTag({ content: paquete.outputFiles[0].text });
   res = await p.evaluate(async ({ TASAS, CRUCE }) => {
     const { armarCanal, objetivosCanal, CANAL_INICIAL, Q_CFX } = window.DjCadena;
@@ -434,6 +503,16 @@ if (efectos) {
   ok('efecto_ninguno_se_dispara_ni_deja_clic', Object.values(e.sanos).every((x) => x.finito && x.pico < 2.2 && x.fin < 1e-3 && x.clic < 6), e.sanos);
 }
 
+if (tono) {
+  const c = tono, junto = (x) => Math.abs(x) < 0.05, golpe = (l) => l.length > 0 && l.every((x) => Math.abs(x) < 4), cerca = (f) => Math.abs(f - 440) <= 1.5;
+  ok('tono_la_nota_no_cambia_con_el_tempo', c.carga && c.puesto && cerca(c.mas[0]) && cerca(c.menos[0]) && cerca(c.fader) && Math.abs(c.sin[0] - 440 * c.sin[1]) <= 1.5, c);
+  ok('tono_se_oye_donde_dice_la_posicion', junto(c.directo) && c.enNodo[0] && junto(c.enNodo[1]) && c.salto[0] && junto(c.salto[1]) && c.bucle[0] && junto(c.bucle[1]) && !c.apagado[0] && junto(c.apagado[1]) && golpe(c.mas[2]) && golpe(c.menos[2]) && c.acomoda && c.juntos < 0.001, c);
+  ok('tono_entra_y_sale_sin_pellizco', c.cruce < 2e-3 && c.apagar < 2e-3 && c.hueco > 0.2 && c.pausa < 2e-3, c);
+  ok('tono_con_scratch', Math.abs(c.scratch + 1) < 0.002 && c.trasScratch[0] && !c.trasScratch[1] && junto(c.trasScratch[2]), c);
+  ok('tono_tocar_a_medio_paso_no_dobla', c.doble[0] < 1.05 && junto(c.doble[1]) && Math.abs(c.debajo[0] - c.debajo[1]) < 0.02 && c.cueCallaYa < 2e-3, c);
+  ok('tono_tras_llegar_al_final_vuelve_a_oirse', !c.acabo && junto(c.trasFinDirecto) && c.trasFin[0] && junto(c.trasFin[1]), c);
+  ok('tono_en_los_audifonos', c.cueEstado === 'lista' && cerca(c.cueNota) && Math.abs(c.cueCorre[0] - c.cueCorre[1]) < 15 && c.cueCalla < 2e-3, c);
+}
 if (scratch) {
   const c = scratch;
   ok('scratch_sigue_la_mano_y_suena_hacia_atras', c.sinPista === false && c.toma && Math.abs(c.quieto) < 1e-4 && Math.abs(c.atras + 0.6) < 0.002 && c.haciaAtras > 0.15 && Math.abs(c.lejos - 11.4) < 0.002, c);

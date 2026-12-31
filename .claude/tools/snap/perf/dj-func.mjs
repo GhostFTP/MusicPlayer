@@ -2117,6 +2117,7 @@ if (soloBloque('principal')) try {   // A1: DJ_SOLO, ver el final
     && j1a.estado === 'pausa' && j1m?.[0] === '1' && j1m2?.[0] === null && (await p.evaluate(() => window.__js.n)) === j1n, { derecha: j1a, izquierda: j1b, otro: j1c?.pos, girando: [j1m, j1m2] });
   // js2: en pausa, el jog de la DDJ: 18 mensajes de +10 pasos = 90 grados (720 pasos por vuelta) = +0,45 s; el B, hacia atras.
   // La nota 0x36 marca el plato tocado y soltarla (velocidad 0) la quita.
+  await sleep(300);   // el repintado de soltar el plato en js1 llega cuando la aguja se para: que no caiga en esta cuenta
   const j2c = await p.evaluate(() => { window.__quien = []; return window.__commits; });   // girar no pasa por React
   await enviarMidi([[0x90, 0x36, 127]]);
   const j2t = await marcas('A');
@@ -3403,6 +3404,12 @@ if (soloBloque('principal')) try {   // A1: DJ_SOLO, ver el final
   const sy3b = {};
   await p.locator(sel('B', '.dj-bucle-in')).click(); await sleep(1250); await p.locator(sel('B', '.dj-bucle-out')).click(); await sleep(200); await sy('B').click(); await sy('B').click(); await sleep(120); sy3b.fase = await faseSy(); sy3b.gira = await p.locator(sel('B', '.dj-bucle-reloop')).getAttribute('aria-pressed'); await p.locator(sel('B', '.dj-bucle-reloop')).click();
   ok('sy3b_con_un_bucle_girando', Math.abs(sy3b.fase) < 0.02 && sy3b.gira === 'true', sy3b);
+  // 7g: TONO con el bundle de verdad (la libreria viaja en su trozo). B sonando y ya igualado: los golpes siguen juntos y Espacio no lo activa.
+  const sy13 = {}, tonoB = p.locator(sel('B', '.dj-tono')), puestoB = () => tonoB.getAttribute('aria-pressed'), nodosSy = () => p.evaluate(() => performance.getEntriesByType('resource').filter((r) => /SignalsmithStretch/.test(r.name)).length);
+  await sy('B').click(); await sleep(200); await tonoB.focus(); await p.keyboard.press('Space'); await dosCuadros(); sy13.espacio = [await puestoB(), await nodosSy()];
+  await tonoB.click(); await dosCuadros(); sy13.pone = [await puestoB(), await p.locator(sel('A', '.dj-tono')).getAttribute('aria-pressed')]; await sleep(1200); sy13.fases = [await faseSy()]; sy13.baja = await nodosSy();
+  await sy('B').click(); await sleep(500); sy13.fases.push(await faseSy()); sy13.estado = (await deck('B')).estado; sy13.aviso = await avisoSy(); await tonoB.click(); await sleep(400); sy13.quita = await puestoB(); sy13.fases.push(await faseSy());
+  ok('sy13_tono_se_enciende_y_no_corre_los_golpes', sy13.espacio.join() === 'false,0' && sy13.pone.join() === 'true,false' && sy13.baja >= 1 && sy13.fases.every((x) => Math.abs(x) < 0.02) && sy13.estado === 'sonando' && sy13.quita === 'false', sy13);
   const sy4 = {};
   await enviarMidi([[0xb1, 0, 100]]); await dosCuadros(); sy4.lejos = await bpmSy('B'); await enviarMidi([[0xb1, 0, 90]]); await dosCuadros(); sy4.baja = await bpmSy('B'); await enviarMidi([[0xb1, 0, 10]]); await dosCuadros(); sy4.paso = await bpmSy('B');
   ok('sy4_el_fader_fisico_no_brinca_tras_sync', sy4.lejos === '120,0' && sy4.baja === '120,0' && sy4.paso !== '120,0', sy4);

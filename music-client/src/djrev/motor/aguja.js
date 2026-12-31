@@ -10,7 +10,7 @@ import { cargarModulo } from './modulo.js';
 //     normal en una muestra exacta, como un relevo.
 //   · Casi quieta, se calla: una muestra sostenida seria un golpe de continua en los parlantes.
 // Mensajes (posiciones en muestras del buffer, `cuadro` en muestras del contexto, `n` = el turno, que vuelve en cada respuesta):
-//   → tomar { n, cuadro, pos, vel, fin, ventana } · mover { d } · agarrar · soltar { vel } · ventana { ventana } · callar { cuadro, suave }
+//   → tomar { n, cuadro, pos, vel, fin, ventana, suave } · mover { d } · agarrar · soltar { vel } · ventana { ventana } · callar { cuadro, suave }
 //   ← { n, cuadro, pos, vel, lista }   lista = ya va a la velocidad del deck (o llego a una punta)
 
 export const VENTANA_S = 10;
@@ -23,7 +23,7 @@ export function crearAguja(fs, decir) {
   const contar = (cuadro, lista) => decir({ n, cuadro, pos, vel, lista });
   const frenar = () => { obj = Math.min(fin, Math.max(0, pos + vel / (RIGIDEZ * dt))); };   // el objetivo donde el resorte se detiene sin volver atras
   const empezar = (m) => {
-    modo = 'mano'; n = m.n; v = m.ventana; pos = m.pos; vel = m.vel; fin = m.fin; desde = m.cuadro; hasta = Infinity; suave = false; g = vel ? 1 : 0; van = 0; frenar();
+    modo = 'mano'; n = m.n; v = m.ventana; pos = m.pos; vel = m.vel; fin = m.fin; desde = m.cuadro; hasta = Infinity; suave = false; g = vel && !m.suave ? 1 : 0; van = 0; frenar();
     for (const x of m.luego) recibir(x);
   };
   // `tomar` espera su cuadro: si la aguja aun suena (el relevo de un rasco anterior), termina antes. Lo que llegue mientras tanto es del nuevo.
