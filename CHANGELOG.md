@@ -3,6 +3,27 @@
 Novedades destacables de **SonoraRev**. El formato sigue
 [Keep a Changelog](https://keepachangelog.com/es/1.1.0/).
 
+## [1.52.0] - 2026-12-31
+
+### Nuevo
+- **SYNC empareja las dos canciones por ti.** Un toque iguala la velocidad de un deck con la del otro y, si las dos
+  están sonando, junta sus golpes.
+- **Ves el ritmo de cada canción.** La página calcula sus BPM y marca los golpes con rayas sobre la onda. Si el cálculo
+  no quedó bien, lo puedes corregir ahí mismo.
+- **Diez formas de ver la onda.** En el menú «Onda» eliges la que más te guste: barras, puntos, por frecuencias y más.
+- **TONO: cambia la velocidad sin cambiar la nota.** Con el botón encendido, la canción va más rápido o más lento sin
+  oírse más aguda ni más grave. La primera vez necesita internet.
+- **Los pads hacen más cosas.** Además de saltar a tus puntos, repiten un pedazo justo al ritmo, saltan hacia adelante
+  o hacia atrás por tiempos y tocan tus propios sonidos: hasta ocho, que se guardan en ese navegador.
+- **Efectos al ritmo de la canción:** eco, reverb, flanger, corte y filtro. Van en un deck o en toda la mezcla.
+- **Graba tu mezcla.** Toca «Grabar» y, al terminar, se descarga en un archivo WAV.
+- **Scratch.** Con el ratón, agarra el disco por el centro y muévelo: la canción suena con tu mano, como en un tocadiscos.
+- **Más controladoras.** Además de la DDJ-400, ahora se reconocen la DDJ-REV1, la DDJ-FLX4, la DDJ-SB3, la DDJ-SB2 y la
+  DDJ-200. Todavía no las probamos con el aparato real: si un botón no responde, avísanos.
+
+### Mejorado
+- El botón para conectar tu controladora ahora se llama «Conectar controladora», porque sirve para varios modelos.
+
 ## [1.51.0] - 2026-12-28
 
 ### Nuevo
