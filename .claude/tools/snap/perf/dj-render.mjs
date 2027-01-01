@@ -273,7 +273,7 @@ async function medirTono(b) {
       dk.cargarBuffer(rampa); dk.play(); await espera(50); con.call([...entradas][0], tap); dk.pausa();   // la entrada del canal
       const oido = (t0, t1) => { const a = Math.round(t0 * fs), n = Math.round((t1 - t0) * fs), x = new Float32Array(n); for (const [f, d] of trozos) for (let i = 0; i < 128; i++) if (f + i >= a && f + i < a + n) x[f + i - a] = d[i]; return x; };
       const paso = (x) => { let z = 0; for (let i = 1; i < x.length; i++) z = Math.max(z, Math.abs(x[i] - x[i - 1])); return z; };
-      const posDe = (v) => ((v - 0.1) / 0.8) * 60, real = async () => { const t = c.currentTime, q = dk.posicion(); await espera(120); return (posDe(oido(t, t + 0.001)[0]) - q) * 1000; };
+      const posDe = (v) => ((v - 0.1) / 0.8) * 60, real = async () => { let t, q; do { t = c.currentTime; q = dk.posicion(); } while (c.currentTime !== t); await espera(120); return (posDe(oido(t, t + 0.001)[0]) - q) * 1000; };
       o.carga = await mot.fijarTono('A', true); o.puesto = mot.tono('A');
       dk.seek(10); const t0 = c.currentTime; dk.play(); await espera(60); o.directo = await real(); await espera(400); const t1 = c.currentTime; o.enNodo = [dk._reloj().tono, await real()];
       o.cruce = paso(oido(t0 + 0.03, t1)); await espera(100);
