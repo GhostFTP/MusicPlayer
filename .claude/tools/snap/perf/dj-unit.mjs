@@ -3943,10 +3943,10 @@ const motorFalso = (log = []) => ({
     manda(0xb6, 64, 1); manda(0xb6, 64, 1); manda(0xb6, 64, 126); manda(0xb6, 64, 0); manda(0xb6, 100, 1); manda(0xb0, 64, 1); manda(0x97, 70, 127); manda(0x90, 80, 127); manda(0x90, 104, 127);
     cx.cerrar();
     // Rebanada 8: cada modelo con lo suyo, elegido por el nombre de la entrada. Los numeros son los de la documentacion, no de un aparato.
-    const deModelo = async (name, ...bs) => {
+    const mueve = [], deModelo = async (name, ...bs) => {
       const oy = new Set(), sale = [], puerto = { name, state: 'connected', addEventListener: (t, f) => oy.add(f), removeEventListener: (t, f) => oy.delete(f), open: () => Promise.resolve() };
-      const cx = crearConexionMidi({ motor: motorFalso([]), nav: { requestMIDIAccess: () => Promise.resolve({ inputs: new Map([['1', puerto]]), addEventListener() {}, removeEventListener() {} }) }, ahora: () => 0,
-        alBoton: (a, l) => sale.push(`${a} ${l}`), alPad: (l, i, b, m) => sale.push(`${l}${i}${b ? '-' : ''}${m}`), alTransporte: (l, a) => sale.push(`${a} ${l}`) });
+      const cx = crearConexionMidi({ motor: motorFalso(mueve), nav: { requestMIDIAccess: () => Promise.resolve({ inputs: new Map([['1', puerto]]), addEventListener() {}, removeEventListener() {} }) }, ahora: () => 0,
+        alBoton: (a, l) => sale.push(`${a} ${l}`), alIntensidad: (v) => sale.push(`cuanto ${Math.round(v * 100) / 100}`), alJog: (l) => sale.push(`plato ${l}`), alBrowse: (n) => sale.push(`lista ${n}`), alToque: (l, si) => si && sale.push(`toca ${l}`), alPad: (l, i, b, m) => sale.push(`${l}${i}${b ? '-' : ''}${m}`), alTransporte: (l, a) => sale.push(`${a} ${l}`) });
       await cx.conectar();
       for (const b of bs) for (const f of oy) f({ data: Uint8Array.from([...b, 127]), timeStamp: 0 });
       const r = [cx.modelo()?.busca ?? null, sale.join(), cx.sinSincronizar('A', 'trim')]; cx.cerrar(); return r;
@@ -3962,13 +3962,44 @@ const motorFalso = (log = []) => ({
     };
     ok('midi_modelos_cada_uno_con_lo_suyo', JSON.stringify(mod) === JSON.stringify({
       rev1: ['DDJ-REV1', 'bucle-in A,bucle-out B,bucle-reloop A,play B,sync B,A0hotcue,A0-hotcue,B2bucles,A1sampler,A1saltos', true],
-      sb3: ['DDJ-SB3', 'bucle-in A,bucle-out B,tono A,modo-saltos B,A1-hotcue,B2hotcue,B2-hotcue,B1bucles', true],
-      sb2: ['DDJ-SB2', 'bucle-in A,bucle-out B,bucle-reloop A,B3hotcue,B0-hotcue', true],
+      sb3: ['DDJ-SB3', 'bucle-in A,bucle-out B,tono A,modo-saltos B,A1-hotcue,B2hotcue,B2-hotcue,B1bucles,A1hotcue', true],
+      sb2: ['DDJ-SB2', 'bucle-in A,bucle-out B,bucle-reloop A,B3hotcue,B0-hotcue,bucle-out A', true],
       flx4: ['DDJ-FLX4', 'fx-encender null,fx-B null,bucle-reloop A,A0bucles', true],
       d200: ['DDJ-200', 'audifonos A,A3hotcue', false],
       d400: ['DDJ-400', 'bucle-reloop A', true],
       otra: [null, '', false],
     }), mod);
+    // Las capas de deck 3 y 4: los mismos controles fisicos por otros canales, asi que van a los decks A y B. La 400 no tiene capas: por ahi no entra nada.
+    const deCapas = [[0x92, 11], [0x93, 11], [0x92, 16], [0x93, 54], [0xb2, 34], [0x96, 72], [0x96, 73], [0x9b, 1], [0x9c, 1], [0x9d, 1], [0x9e, 1], [0xb2, 19], [0xb3, 7], [0xb6, 25], [0xb6, 26]], deFx = [[0x94, 112], [0x95, 114], [0x94, 99], [0xb4, 2], [0xb5, 2]];
+    const capas = {}; for (const [k, name, ...bs] of [['rev1', 'DDJ-REV1', ...deCapas, ...deFx], ['sb3', 'DDJ-SB3', [0x93, 11], [0x99, 1], [0x9a, 9], [0x94, 71], [0x95, 73], [0xb3, 19], [0xb6, 26]], ['d400', 'DDJ-400', ...deCapas.filter(([c]) => c !== 0x99 && c !== 0x9a), [0xb5, 2], [0x94, 112]]]) { mueve.length = 0; const r = await deModelo(name, ...bs); capas[k] = [r[1], JSON.stringify(mueve)]; }
+    ok('midi_modelos_decks_3_y_4_y_efectos', capas.rev1[0] === 'play A,play B,bucle-in A,toca B,plato A,cargar A,cargar B,A1hotcue,A1-hotcue,B1hotcue,B1-hotcue,fx-tocar-eco A,fx-tocar-flanger B,fx-siguiente null,cuanto 1,cuanto 1'
+      && capas.sb3[0] === 'play B,A1hotcue,B1-hotcue,fx-tocar-eco A,fx-tocar-flanger B' && capas.d400[0] === '' && capas.d400[1] === '[]' && (capas.rev1[1].match(/\[/g) ?? []).length === 5 && (capas.sb3[1].match(/\[/g) ?? []).length === 3, capas);
+    // Las otras familias: toda la mezcla por otros numeros, el plato en complemento a dos y, en una, pads cuyo modo lo dice el ultimo boton de modo.
+    const fam = {}; for (const [k, name, ...bs] of [
+      ['i200', 'DJControl Inpulse 200 MK2', [0x91, 7], [0x92, 6], [0x91, 8], [0x91, 5], [0x92, 12], [0x92, 13], [0x91, 10], [0x96, 1], [0x97, 9], [0x97, 17], [0x96, 33], [0xb1, 9], [0xb2, 10], [0xb0, 1], [0xb0, 0], [0xb1, 0], [0xb2, 2], [0xb1, 3], [0xb1, 8], [0x90, 11], [0xb6, 31]],
+      ['i500', 'DJControl Inpulse 500', [0x91, 9], [0x92, 10], [0x91, 16], [0x92, 22], [0x96, 113], [0x97, 50], [0xb2, 3], [0xb1, 9]],
+      ['mfx', 'MixTrack Pro FX', [0x90, 0], [0x91, 1], [0x91, 6], [0x90, 2], [0x91, 27], [0x9f, 3], [0x94, 20], [0x94, 29], [0x95, 13], [0x95, 22], [0x95, 30], [0x94, 21], [0x95, 11], [0x95, 27], [0x94, 54], [0x95, 65], [0x99, 3], [0xb0, 6], [0xbf, 0], [0xbf, 8], [0xb0, 28], [0xb1, 23], [0xb0, 9], [0x92, 0]],
+      ['mpla', 'Mixtrack Platinum FX', [0x92, 0], [0x97, 13], [0x95, 20], [0x9f, 5], [0xb3, 28]],
+      ['fiesta', 'Party Mix', [0x90, 0], [0x94, 11], [0x94, 23], [0x94, 24], [0x95, 21], [0xb1, 24], [0xb0, 9]]]) { mueve.length = 0; const r = await deModelo(name, ...bs); fam[k] = [r[0], r[1], mueve.map((x) => x.join('-')).join()]; }
+    ok('midi_modelos_otras_familias', JSON.stringify(fam) === JSON.stringify({
+      i200: ['INPULSE 200', 'play A,cue-apretar B,toca A,sync A,audifonos B,cargar B,bucle-reloop A,A1hotcue,B1-hotcue,B1bucles,fx-tocar-reverb A,plato A,plato B,lista -1', 'fijarCrossfader-1,fijarVolumen-A-1,fijarEq-B-graves-1,fijarTempo-A-0'],
+      i500: ['INPULSE 500', 'bucle-in A,bucle-out B,modo-bucles A,modo-saltos B,A1saltos,B2sampler,plato A', 'fijarEq-B-medios-1'],
+      mfx: ['MIXTRACK PRO FX', 'play A,cue-apretar B,toca B,sync A,audifonos B,cargar B,A0null,A1-null,modo-bucles B,B2bucles,A1null,modo-sampler B,B7sampler,bucle-in A,bucle-reloop B,fx-tocar-eco master,plato A,lista -1', 'fijarCrossfader-1,fijarVolumen-A-1,fijarEq-B-agudos-1,fijarTempo-A-1'],
+      mpla: ['MIXTRACK PLATINUM FX', 'play A,modo-bucles B,B0null,cargar B', 'fijarVolumen-B-1'],
+      fiesta: ['PARTY MIX', 'play A,modo-bucles A,A3bucles,B1null', 'fijarEq-B-agudos-1,fijarTempo-A-0'],
+    }), fam);
+    // En la misma conexion, pasar de una familia a otra: el CUE apretado en una se suelta, lo que no trae no queda «sin sincronizar», el modo de pad se olvida
+    // y la 400 vuelve a lo suyo. Soltar el CUE con SHIFT tambien lo suelta.
+    {
+      const oy = new Set(), ve = [], puerto = { name: 'DJControl Inpulse 200', state: 'connected', addEventListener: (t, f) => oy.add(f), removeEventListener: (t, f) => oy.delete(f), open: () => Promise.resolve() };
+      let avisa; const acc = { inputs: new Map([['1', puerto]]), addEventListener: (t, f) => { avisa = f; }, removeEventListener() {} }, cx = crearConexionMidi({ motor: motorFalso([]), nav: { requestMIDIAccess: () => Promise.resolve(acc) }, ahora: () => 0, alPad: (l, i, b, m) => ve.push(`${l}${i}${m}`), alTransporte: (l, a) => ve.push(`${a} ${l}`), alBoton: (a, l) => ve.push(`${a} ${l}`) });
+      const manda = (...bs) => { for (const b of bs) for (const f of [...oy]) f({ data: Uint8Array.from(b), timeStamp: 0 }); }, pasa = (name) => { puerto.state = 'disconnected'; avisa(); puerto.name = name; puerto.state = 'connected'; avisa(); };
+      await cx.conectar(); manda([0x91, 6, 127], [0x94, 6, 0], [0x92, 6, 127]); const sinI = ['medios', 'trim'].map((f) => cx.sinSincronizar('A', f)).join();
+      pasa('Party Mix'); const sinP = ['medios', 'filtro', 'trim'].map((f) => cx.sinSincronizar('A', f)).join(); manda([0x94, 11, 127], [0x94, 20, 127]); pasa('Party Mix'); manda([0x94, 20, 127]);
+      pasa('DDJ-400'); manda([0x90, 0, 127], [0x90, 11, 127], [0x97, 2, 127]); const sin4 = cx.sinSincronizar('A', 'medios'); cx.cerrar();
+      ok('midi_cambiar_de_familia_no_deja_nada_pegado', ve.join() === 'cue-apretar A,cue-soltar A,cue-apretar B,cue-soltar B,modo-bucles A,A0bucles,A0null,play A,A2hotcue' && sinI === 'false,true' && sinP === 'false,false,true' && sin4, { ve, sinI, sinP, sin4 });
+    }
+    { const uno = (n) => MODELOS.find((m) => m.busca === n).propio; ok('midi_plato_de_otras_familias', Math.abs(gradosJog(1, uno('INPULSE 200')) - 360 / 248) < 1e-9 && Math.abs(gradosJog(127, uno('MIXTRACK PRO FX')) + 360 / 1024) < 1e-9 && gradosJog(0, uno('PARTY MIX')) === 0 && gradosJog(64) === 0); }
     ok('midi_modelos_dicen_de_donde_salen', MODELOS.filter((m) => m.fuente === 'aparato').map((m) => m.busca).join() === 'DDJ-400' && MODELOS.every((m) => ['aparato', 'documentacion'].includes(m.fuente)) && modeloDe(null) === null && modeloDe('ddj-rev1')?.busca === 'DDJ-REV1');
     ok('midi_botones_y_browse_se_despachan_una_vez', visto.join() === 'bucle-in A,bucle-reloop B,cargar A,cargar B,audifonos A,audifonos B,1,1,-2' && otros.length === 0, { visto, otros });
   }

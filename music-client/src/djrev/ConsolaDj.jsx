@@ -156,6 +156,8 @@ function ConsolaDj({ diag, proveedor }) {
   const tomarPlato = useCallback((lado, si) => (si ? jogsRef.current[lado]?.tomar() : jogsRef.current[lado]?.soltar()), []);
   // Rebanada 7, 7a: el modo de los pads de cada deck. No se guarda: al abrir, hot cue. Un pad de la DDJ trae el suyo y la pantalla lo sigue.
   const [modosPads, setModosPads] = useState({ A: 'hotcue', B: 'hotcue' });
+  const modosPadsRef = useRef(modosPads);
+  modosPadsRef.current = modosPads;
   const ponerModo = useCallback((lado, modo) => setModosPads((m) => (m[lado] === modo ? m : { ...m, [lado]: modo })), []);
   const rejillaDe = (lado) => { const o = ondasRef.current[lado]; return rejillasRef.current.de(o.clave) ?? o.auto; };   // solo lee refs
   // Rebanada 7, 7d: un pad del sampler. `mano` = del raton o el teclado: solo ahi hay gesto para crear el contexto o abrir el selector.
@@ -238,7 +240,7 @@ function ConsolaDj({ diag, proveedor }) {
       alTransporte: (lado, accion) => { if (accionMidi(transportes[lado], accion)) setVersion((v) => v + 1); },
       alJog: (lado, grados, t) => { enSilencio(() => jogs[lado].girar(grados, t)); },
       alToque: (lado, si) => { marcarPlato(vistasRef.current[lado]?.plato, 'tocado', si); if (si) jogs[lado].tomar(); else jogs[lado].soltar(); },
-      alPad: (lado, i, borrar, modo) => tocarPadDe(lado, i, borrar, modo),
+      alPad: (lado, i, borrar, modo) => { const m = modo ?? modosPadsRef.current[lado]; if (!borrar || m === 'hotcue') tocarPadDe(lado, i, borrar, m); },   // null = la controladora no dijo en que modo esta: vale el de la pantalla
       alBoton: (accion, lado) => { if (accion.startsWith('bucle-')) tocarBucle(lado, accion.slice(6)); else if (accion.startsWith('modo-')) ponerModo(lado, accion.slice(5)); else accionDdjRef.current?.(accion, lado); },
       alIntensidad: (v) => { accionDdjRef.current?.('fx-cuanto', v); },
       alBrowse: (pasos) => { mandoRef.current?.mover(pasos); },
@@ -545,6 +547,7 @@ function ConsolaDj({ diag, proveedor }) {
       const que = accion.slice(3), f = efectoRef.current, paso = (n) => TIEMPOS_EFECTO[TIEMPOS_EFECTO.indexOf(f.tiempos) + n];
       if (que === 'cuanto') { fijarIntensidad(lado); if (rangoFxRef.current) rangoFxRef.current.value = String(lado); }   // aca `lado` es el valor
       else if (que === 'encender') cambiarEfecto({ encendido: !f.encendido });
+      else if (que.startsWith('tocar-')) { const tipo = que.slice(6), ya = f.encendido && f.tipo === tipo && f.destino === lado; cambiarEfecto(ya ? { encendido: false } : { tipo, destino: lado, encendido: true }); }
       else if (que === 'siguiente') cambiarEfecto({ tipo: EFECTOS[(EFECTOS.indexOf(f.tipo) + 1) % EFECTOS.length] });
       else if (que === 'menos' || que === 'mas') { const n = paso(que === 'mas' ? 1 : -1); if (n) cambiarEfecto({ tiempos: n }); }
       else cambiarEfecto({ destino: que });

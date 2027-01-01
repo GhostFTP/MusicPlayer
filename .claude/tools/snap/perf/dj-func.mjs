@@ -389,6 +389,7 @@ await ctx.addInitScript(() => {
   fm.oyentes = () => ({ ddj: ddj.oyentes, otro: otro.oyentes, estado: oyEstado.size });
   fm.desconectar = () => { ddj.state = 'disconnected'; cambio(ddj); };
   fm.reconectar = () => { ddj.state = 'connected'; cambio(ddj); };
+  fm.modelo = (name) => { fm.desconectar(); ddj.name = name; fm.reconectar(); };
   fm.enviar = (lista) => { for (const b of lista) ddj.enviar(b); };
   // Cada mensaje en SU tarea (como llegan del driver), todos programados de una vez.
   fm.enviarEnTareas = (lista) => new Promise((res) => { let k = 0; for (const b of lista) setTimeout(() => { ddj.enviar(b); if (++k === lista.length) res(); }, 0); });
@@ -3445,6 +3446,12 @@ if (soloBloque('principal')) try {   // A1: DJ_SOLO, ver el final
   await son('A', 0).click(); await dosCuadros(); sy11.suena = await son('A', 0).textContent(); sy11.decks = await p.evaluate(() => [...document.querySelectorAll('.dj-deck')].map((d) => d.dataset.estado)); await sleep(2300); sy11.termina = await son('A', 0).textContent();
   await modoS('B'); sy11.enB = await son('B', 0).textContent(); await enviarMidi([[0x99, 48, 127]]); await dosCuadros(); sy11.ddj = await son('B', 0).textContent(); await enviarMidi([[0x99, 49, 127]]); await dosCuadros(); sy11.vacioDdj = await p.locator('.dj-ddj-aviso').textContent().catch(() => null);
   ok('sy11_sampler_carga_suena_y_se_ve_en_los_dos', sy11.vacio === '+' && sy11.suena === 'Bocina de airesonando' && !sy11.decks.includes('sonando') && sy11.termina === 'Bocina de aire' && sy11.enB === 'Bocina de aire' && sy11.ddj === 'Bocina de airesonando' && /pad 2 del sampler/.test(sy11.vacioDdj ?? ''), sy11);
+  // Otro modelo enchufado en la misma entrada: la capa de deck 3 mueve el deck A y cada boton de efecto enciende el suyo en su deck; el mismo, otra vez, lo apaga.
+  const sy20 = {}, estadoFx = async () => [await p.locator('.dj-fx-encender').textContent(), ...(await p.locator('.dj-fx [aria-pressed="true"]:not(.dj-fx-encender)').allTextContents()), await p.locator('.dj-fx-cuanto input').inputValue()].join();
+  await p.evaluate(() => window.__fm.modelo('DDJ-REV1')); await dosCuadros(); await enviarMidi([[0x94, 112, 127], [0x94, 112, 0], [0xb5, 2, 0]]); await dosCuadros(); sy20.eco = await estadoFx(); await enviarMidi([[0x95, 114, 127]]); await dosCuadros(); sy20.flanger = await estadoFx(); await enviarMidi([[0x95, 114, 127]]); await dosCuadros(); sy20.apaga = await estadoFx();
+  await enviarMidi([[0x92, 11, 127]]); await dosCuadros(); sy20.play = (await deck('A')).estado; await enviarMidi([[0x92, 11, 127]]); await dosCuadros(); sy20.pausa = (await deck('A')).estado;
+  await p.evaluate(() => window.__fm.modelo('Mixtrack Pro FX')); await modoA('saltos').click(); await dosCuadros(); await enviarMidi([[0x94, 20, 127], [0x95, 11, 127]]); await dosCuadros(); sy20.modos = [await modoDe('A'), await modoDe('B')].join(); await p.evaluate(() => window.__fm.modelo('DDJ-400')); await dosCuadros();
+  ok('sy20_otro_modelo_decks_3_y_4_y_efectos', sy20.eco === 'Encendido,Eco,A,0' && sy20.flanger === 'Encendido,Flanger,B,0' && sy20.apaga === 'Apagado,Flanger,B,0' && sy20.play === 'sonando' && sy20.pausa === 'pausa' && sy20.modos === 'saltos,sampler', sy20);
   // Salir del Modo DJ grabando no pierde lo grabado: baja solo.
   const sy10 = {}; await grab.click(); await sleep(1600);
   { const [b] = await Promise.all([p.waitForEvent('download', { timeout: 5000 }), irA('Biblioteca')]); sy10.nombre = b.suggestedFilename(); sy10.bytes = readFileSync(await b.path()).length; await irA('Modo DJ'); sy10.vuelve = await p.locator('.dj-grabar-datos').textContent(); }

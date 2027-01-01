@@ -8,7 +8,7 @@ export const TEXTOS_DDJ = Object.freeze({
   otraVez: (lado) => `Esta canción pesa más de lo normal. Pulsa LOAD ${lado} otra vez para cargarla igual.`,
   sinElegida: 'Gira BROWSE para elegir una canción y vuelve a pulsar LOAD.',
   sinAudio: 'La primera canción se carga en pantalla: pulsa A o B en la biblioteca. Después ya puedes usar LOAD.',
-  sinAudifonos: (lado) => `La primera vez, pulsa «Audífonos ${lado}» en pantalla. Después ya puedes usar el botón de la DDJ.`,
+  sinAudifonos: (lado) => `La primera vez, pulsa «Audífonos ${lado}» en pantalla. Después ya puedes usar el botón de la controladora.`,
 });
 
 export default function AvisoDdj({ aviso, onFin }) {

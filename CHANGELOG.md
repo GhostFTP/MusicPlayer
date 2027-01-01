@@ -18,13 +18,16 @@ Novedades destacables de **SonoraRev**. El formato sigue
 - **Efectos al ritmo de la canción:** eco, reverb, flanger, corte y filtro. Van en un deck o en toda la mezcla.
 - **Graba tu mezcla.** Toca «Grabar» y, al terminar, se descarga en un archivo WAV.
 - **Scratch.** Agarra el disco por el centro y muévelo: la canción suena con tu mano, como en un tocadiscos. En la
-  controladora, toca la cara de arriba del plato.
-- **Más controladoras.** Además de la DDJ-400, ahora se reconocen la DDJ-REV1, la DDJ-FLX4, la DDJ-SB3, la DDJ-SB2 y la
-  DDJ-200. No todas mueven todo: depende de los botones que traiga cada una.
+  controladora, toca la cara de arriba del plato (la Party Mix no lo detecta: ahí solo empareja).
+- **Más controladoras.** Además de la DDJ-400, ahora se reconocen la DDJ-REV1, la DDJ-FLX4, la DDJ-SB3, la DDJ-SB2, la
+  DDJ-200, las Inpulse 200, 300 y 500, las Mixtrack Pro FX y Platinum FX y la Party Mix. No todas mueven todo: depende
+  de los botones que traiga cada una.
+- **Los decks 3 y 4** de la DDJ-REV1, la DDJ-SB3, la DDJ-SB2 y la Mixtrack Platinum FX mueven los mismos dos decks: el 3
+  es el A y el 4 es el B.
 
 ### Mejorado
 - El botón para conectar tu controladora ahora se llama «Conectar controladora», porque sirve para varios modelos.
-- SYNC, los pads y, en la DDJ-400 y la DDJ-FLX4, los efectos también se manejan desde la controladora.
+- SYNC y los pads también se manejan desde la controladora. En varias, también los efectos.
 
 ### Para tener en cuenta
 - **Para emparejar a mano, gira el disco por la orilla.** Antes servía cualquier parte; ahora el centro es para el scratch.

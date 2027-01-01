@@ -114,8 +114,9 @@ export const MAPA_BOTONES = Object.freeze({
 export const CLAVE_BROWSE = '7:64';
 export const SENTIDO_BROWSE = 1;
 export const CLAVE_INTENSIDAD = '5:2';   // la perilla de los efectos (lista oficial, SIN medir); su byte fino (5:34) no se usa
-export const pasosBrowse = (valor) => (valor < 64 ? valor : valor - 128) * SENTIDO_BROWSE || 0;
-export const gradosJog = (valor) => ((valor - 64) * SENTIDO_JOG * 360) / PASOS_POR_VUELTA || 0;
+const conSigno = (valor) => (valor < 64 ? valor : valor - 128);
+export const pasosBrowse = (valor) => conSigno(valor) * SENTIDO_BROWSE || 0;
+export const gradosJog = (valor, propio = null) => (propio ? (conSigno(valor) * 360) / propio.pasos : ((valor - 64) * SENTIDO_JOG * 360) / PASOS_POR_VUELTA) || 0;
 
 // LOS MODELOS (rebanada 8), como DATOS. Toda la familia manda lo mismo en la mezcla, el tempo, el plato, PLAY, CUE, los audifonos, SYNC, LOAD,
 // BROWSE y las notas de los pads de hot cue; aca va solo lo que cambia. `busca` = lo que tiene que decir el nombre de la entrada MIDI. `fuente`:
@@ -124,19 +125,61 @@ export const gradosJog = (valor) => ((valor - 64) * SENTIDO_JOG * 360) / PASOS_P
 const enLosDos = (numeros) => Object.fromEntries(Object.entries(numeros).flatMap(([nota, accion]) => [[`1:n${nota}`, accionBoton(accion, 'A', false)], [`2:n${nota}`, accionBoton(accion, 'B', false)]]));
 const elegir = (...claves) => Object.fromEntries(Object.entries(MAPA_BOTONES).filter(([, b]) => claves.includes(b.accion)));
 const COMUNES = elegir('cargar', 'audifonos', 'sync');
-// `faltan`: las perillas que no trae (no se marcan «sin sincronizar»). `canales`: el deck de cada canal de pads.
+// `faltan`: las perillas que no trae (no se marcan «sin sincronizar»). `canales`: el deck de cada canal de pads. `capas`: las que tienen boton de
+// deck 3 y 4 mandan esa capa por otros canales con los MISMOS controles fisicos; aca hay dos decks, asi que la 3 es A y la 4 es B. `alias`: lo mismo
+// para una perilla suelta. `intensidad`: las perillas de los efectos.
 const PADS_SEGUIDOS = Object.freeze({ 8: pads('A', false, false), 9: pads('B', false, false) });   // un canal por deck: el 9 es el deck B, no el SHIFT de A
-const modelo = (busca, fuente, botones, modos, { faltan = [], canales = MAPA_PADS } = {}) => Object.freeze({ busca, fuente, botones: Object.freeze(botones), modos: Object.freeze(modos), faltan, canales });
+const CAPAS_SEGUIDAS = Object.freeze({ 3: 1, 4: 2, 10: 8, 11: 9 });
+const FILTROS_CAPAS = Object.freeze({ '7:25': '7:23', '7:26': '7:24' });
+// Tres botones de efecto por lado: el efecto y a que deck va; el que ya suena se apaga (ver 'fx-tocar-…' en ConsolaDj).
+const efectosPorLado = (...notas) => Object.fromEntries(notas.flatMap((nota, i) => [['5', 'A'], ['6', 'B']].map(([canal, lado]) => [`${canal}:n${nota}`, accionBoton(`fx-tocar-${['eco', 'reverb', 'flanger'][i]}`, lado, false)])));
+const CARGAR_CAPAS = { '7:n72': accionBoton('cargar', 'A', false), '7:n73': accionBoton('cargar', 'B', false) };
+const modelo = (busca, fuente, botones, modos, { faltan = [], canales = MAPA_PADS, capas = {}, alias = {}, intensidad = [CLAVE_INTENSIDAD], propio = null } = {}) => Object.freeze({ busca, fuente, botones: Object.freeze(botones), modos: Object.freeze(modos), faltan, canales, capas, alias, intensidad, propio });
+// OTRAS FAMILIAS: no comparten ni la mezcla, asi que traen TODO en `propio`: la mezcla, las notas de PLAY, CUE y el plato, y como cuenta el plato
+// (`pasos` por vuelta; en complemento a dos, como BROWSE). Su `verificado` es true solo para que se escuche: la prueba la dice `fuente`. `padsSueltos`: sus pads mandan las mismas notas en todos los modos y el modo solo se
+// sabe por el ultimo boton de modo que se apreto en ese canal; hasta entonces, null: decide el modo que este en pantalla. Nada de esto se probo en un aparato; tampoco hacia donde crece el fader de tempo (`alReves`).
+const dosLados = (a, b, sep, datos, hacer) => Object.fromEntries(Object.entries(datos).flatMap(([n, v]) => [[`${a}:${sep}${n}`, hacer(v, 'A')], [`${b}:${sep}${n}`, hacer(v, 'B')]]));
+const mezcla = (a, b, cruce, datos, alReves) => Object.freeze({ [cruce]: ctl('crossfader', null, true), ...dosLados(a, b, '', datos, (f, l) => ctl(f, l, true, f === 'tempo' && alReves)) });
+const botonesDe = (a, b, datos) => dosLados(a, b, 'n', datos, (accion, l) => accionBoton(accion, l, false));
+const ladoDe = (_, l) => l;
+// Los botones y el plato de esta familia van por los canales 2 (A) y 3 (B), con SHIFT por el 5 y el 6, y los pads por el 7 y el 8.
+const PROPIO_I = (pasos, medios) => Object.freeze({
+  mapa: mezcla(2, 3, '1:0', { 0: 'volumen', 1: 'filtro', 2: 'graves', ...(medios ? { 3: 'medios' } : {}), 4: 'agudos', 5: 'trim', 8: 'tempo' }, true),
+  notas: Object.freeze({ ...dosLados(2, 3, 'n', { 7: 'transporte_play', 6: 'transporte_cue' }, (f, l) => boton(f, l, false)), ...dosLados(5, 6, 'n', { 6: 'transporte_cue_soltar' }, (f, l) => boton(f, l, false)) }),
+  jog: dosLados(2, 3, '', { 9: 1, 10: 1 }, ladoDe), toque: dosLados(2, 3, 'n', { 8: 1 }, ladoDe), suelta: dosLados(5, 6, 'n', { 8: 1 }, ladoDe), pasos, browse: '1:1', padsSueltos: null,
+});
+const PADS_I = Object.freeze({ 7: pads('A', false, false), 8: pads('B', false, false) });
+const BOTONES_I = botonesDe(2, 3, { 5: 'sync', 12: 'audifonos', 13: 'cargar' });
+const MODOS_I = { 0: 'hotcue', 8: 'hotcue-borrar', 16: 'bucles', 48: 'sampler' };
+const BOTONES_I8 = { ...BOTONES_I, ...botonesDe(2, 3, { 9: 'bucle-in', 10: 'bucle-out', 15: 'modo-hotcue', 16: 'modo-bucles', 18: 'modo-sampler', 22: 'modo-saltos' }) };
+// Esta otra usa los canales 1 (A) y 2 (B), los pads por el 5 y el 6 (notas 20 a 27, y con SHIFT 28 a 35), y BROWSE, LOAD y el crossfader por el 16.
+const PROPIO_M = (datos, pasos, cuantos, modosPad, alReves) => Object.freeze({
+  mapa: mezcla(1, 2, '16:8', datos, alReves),
+  notas: Object.freeze({ ...dosLados(1, 2, 'n', { 0: 'transporte_play', 1: 'transporte_cue', 5: 'transporte_cue_soltar' }, (f, l) => boton(f, l, false)) }),
+  jog: dosLados(1, 2, '', { 6: 1 }, ladoDe), toque: dosLados(1, 2, 'n', { 6: 1 }, ladoDe), suelta: {}, pasos, browse: '16:0',
+  padsSueltos: Object.freeze({ lados: { 5: 'A', 6: 'B' }, desde: 20, cuantos, modos: modosPad }),
+});
+const BOTONES_M = { ...botonesDe(1, 2, { 2: 'sync', 27: 'audifonos' }), '16:n2': accionBoton('cargar', 'A', false), '16:n3': accionBoton('cargar', 'B', false) };
+const BOTONES_MFX = { ...BOTONES_M, ...botonesDe(5, 6, { 54: 'bucle-in', 55: 'bucle-out', 65: 'bucle-reloop' }),
+  '9:n2': accionBoton('fx-tocar-flanger', 'master', false), '10:n3': accionBoton('fx-tocar-eco', 'master', false), '10:n4': accionBoton('fx-tocar-reverb', 'master', false) };
+const MEZCLA_MFX = { 28: 'volumen', 22: 'trim', 23: 'agudos', 24: 'medios', 25: 'graves', 26: 'filtro', 9: 'tempo' };
 export const MODELOS = Object.freeze([
   modelo('DDJ-400', 'aparato', MAPA_BOTONES, MODOS_PAD),
   modelo('DDJ-FLX4', 'documentacion', { ...MAPA_BOTONES, '6:n17': accionBoton('fx-B', null, false), '6:n71': accionBoton('fx-encender', null, false) }, MODOS_PAD),
-  modelo('DDJ-REV1', 'documentacion', { ...COMUNES, ...enLosDos({ 16: 'bucle-in', 17: 'bucle-out', 80: 'bucle-reloop' }) }, { 0: 'hotcue', 16: 'bucles', 48: 'sampler', 64: 'saltos' }),
-  modelo('DDJ-SB3', 'documentacion', { ...COMUNES, ...enLosDos({ 97: 'bucle-in', 98: 'bucle-out', 80: 'bucle-reloop', 26: 'tono', 27: 'modo-hotcue', 34: 'modo-sampler', 105: 'modo-saltos', 107: 'modo-bucles' }) },
-    { 0: 'hotcue', 8: 'hotcue-borrar', 48: 'sampler', 64: 'saltos', 80: 'bucles' }, { canales: PADS_SEGUIDOS }),
+  modelo('DDJ-REV1', 'documentacion', { ...COMUNES, ...CARGAR_CAPAS, ...enLosDos({ 16: 'bucle-in', 17: 'bucle-out', 80: 'bucle-reloop' }), ...efectosPorLado(112, 113, 114), '5:n99': accionBoton('fx-siguiente', null, false), '6:n99': accionBoton('fx-siguiente', null, false) },
+    { 0: 'hotcue', 16: 'bucles', 48: 'sampler', 64: 'saltos' }, { capas: { 3: 1, 4: 2, 12: 8, 13: 9, 14: 10, 15: 11 }, alias: FILTROS_CAPAS, intensidad: ['5:2', '6:2'] }),
+  modelo('DDJ-SB3', 'documentacion', { ...COMUNES, ...CARGAR_CAPAS, ...efectosPorLado(71, 72, 73), ...enLosDos({ 97: 'bucle-in', 98: 'bucle-out', 80: 'bucle-reloop', 26: 'tono', 27: 'modo-hotcue', 34: 'modo-sampler', 105: 'modo-saltos', 107: 'modo-bucles' }) },
+    { 0: 'hotcue', 8: 'hotcue-borrar', 48: 'sampler', 64: 'saltos', 80: 'bucles' }, { canales: PADS_SEGUIDOS, capas: CAPAS_SEGUIDAS, alias: FILTROS_CAPAS }),
   // Sus bucles van en los pads: 32 = entrada, 33 = salida, 34 = salir.
-  modelo('DDJ-SB2', 'documentacion', { ...COMUNES, ...enLosDos({ 26: 'tono' }), '8:n32': accionBoton('bucle-in', 'A', false), '8:n33': accionBoton('bucle-out', 'A', false), '8:n34': accionBoton('bucle-reloop', 'A', false),
-    '9:n32': accionBoton('bucle-in', 'B', false), '9:n33': accionBoton('bucle-out', 'B', false), '9:n34': accionBoton('bucle-reloop', 'B', false) }, { 0: 'hotcue', 8: 'hotcue-borrar', 48: 'sampler' }, { canales: PADS_SEGUIDOS }),
+  modelo('DDJ-SB2', 'documentacion', { ...COMUNES, ...CARGAR_CAPAS, ...efectosPorLado(71, 72, 73), ...enLosDos({ 26: 'tono' }), '8:n32': accionBoton('bucle-in', 'A', false), '8:n33': accionBoton('bucle-out', 'A', false), '8:n34': accionBoton('bucle-reloop', 'A', false),
+    '9:n32': accionBoton('bucle-in', 'B', false), '9:n33': accionBoton('bucle-out', 'B', false), '9:n34': accionBoton('bucle-reloop', 'B', false) }, { 0: 'hotcue', 8: 'hotcue-borrar', 48: 'sampler' }, { canales: PADS_SEGUIDOS, capas: CAPAS_SEGUIDAS, alias: FILTROS_CAPAS }),
   modelo('DDJ-200', 'documentacion', elegir('audifonos', 'sync'), { 0: 'hotcue' }, { faltan: ['trim'] }),   // sin LOAD, BROWSE ni botones de bucle
+  modelo('INPULSE 200', 'documentacion', { ...BOTONES_I, ...botonesDe(2, 3, { 10: 'bucle-reloop' }), ...botonesDe(7, 8, { 32: 'fx-tocar-eco', 33: 'fx-tocar-reverb', 34: 'fx-tocar-flanger' }) }, MODOS_I, { faltan: ['medios'], canales: PADS_I, intensidad: [], propio: PROPIO_I(248, false) }),
+  modelo('INPULSE 300', 'documentacion', BOTONES_I8, { ...MODOS_I, 112: 'saltos' }, { canales: PADS_I, intensidad: [], propio: PROPIO_I(248, true) }),
+  modelo('INPULSE 500', 'documentacion', BOTONES_I8, { ...MODOS_I, 112: 'saltos' }, { canales: PADS_I, intensidad: [], propio: PROPIO_I(720, true) }),
+  modelo('MIXTRACK PRO FX', 'documentacion', BOTONES_MFX, {}, { intensidad: [], propio: PROPIO_M(MEZCLA_MFX, 1024, 8, { 0: 'hotcue', 13: 'bucles', 11: 'sampler', 15: 'sampler', 2: 'saltos' }, false) }),
+  modelo('MIXTRACK PLATINUM FX', 'documentacion', { ...BOTONES_MFX, '16:n4': accionBoton('cargar', 'A', false), '16:n5': accionBoton('cargar', 'B', false) }, {}, { intensidad: [], capas: { 3: 1, 4: 2, 7: 5, 8: 6 }, propio: PROPIO_M(MEZCLA_MFX, 1024, 8, { 0: 'hotcue', 13: 'bucles', 11: 'sampler', 15: 'sampler' }, false) }),
+  modelo('PARTY MIX', 'documentacion', BOTONES_M, {}, { faltan: ['medios', 'filtro'], intensidad: [], propio: PROPIO_M({ 28: 'volumen', 23: 'trim', 24: 'agudos', 25: 'graves', 9: 'tempo' }, 340, 4, { 0: 'hotcue', 11: 'bucles', 14: 'sampler' }, true) }),   // su plato no avisa cuando se toca: empuja, no rasca
 ]);
 export const modeloDe = (nombre) => MODELOS.find((m) => String(nombre ?? '').toUpperCase().includes(m.busca)) ?? null;
 
@@ -268,10 +311,12 @@ export function crearConexionMidi({ motor, diag = false, alCambiar = () => {}, a
   const combinador = crearCombinador();
   const dedup = crearDeduplicador();
   const colector = diag ? crearColector() : null;
-  const activos = controlesActivos(diag, mapa);
-  const perillasActivas = new Set(Object.values(activos).filter((c) => ES_PERILLA.has(c.funcion)).map((c) => `${c.lado}:${c.funcion}`));
+  let activos = controlesActivos(diag, mapa);
+  const perillasDe = (m) => new Set(Object.values(m).filter((c) => ES_PERILLA.has(c.funcion)).map((c) => `${c.lado}:${c.funcion}`));
+  let perillasActivas = perillasDe(activos);
   const sincronizadas = new Set();   // 'lado:funcion' que ya mandaron un mensaje desde que se enganchó la entrada
-  const notasActivas = controlesActivos(diag, mapaNotas);
+  let notasActivas = controlesActivos(diag, mapaNotas);
+  let modoPad = {};   // solo para `padsSueltos`: por canal ANTES de las capas, porque cada capa puede tener el suyo
   const cueApretado = { A: false, B: false };   // CUE de transporte apretado por lado (para soltarlo si se pierde la entrada)
 
   // TOMA SUAVE del fader de tempo (6c): SYNC cambia el tempo y el fader fisico se queda donde estaba. Hasta que pase por el valor nuevo no
@@ -305,10 +350,16 @@ export function crearConexionMidi({ motor, diag = false, alCambiar = () => {}, a
     try { alToque(lado, si); } catch { /* sigue */ }
   }
   function alNota(n) {
-    const plato = MAPA_TOQUE[claveNota(n.canal, n.nota)];
+    const propio = delModelo.propio, plato = (propio?.toque ?? MAPA_TOQUE)[claveNota(n.canal, n.nota)];
     if (plato) { tocar(plato, n.apretar); return; }
-    const conShift = SUELTA_CON_SHIFT[claveNota(n.canal, n.nota)];
+    const conShift = (propio?.suelta ?? SUELTA_CON_SHIFT)[claveNota(n.canal, n.nota)];
     if (conShift) { if (!n.apretar) tocar(conShift, false); return; }
+    const sueltos = propio?.padsSueltos, ladoPad = sueltos?.lados[n.canal];
+    if (ladoPad) {
+      const elegido = sueltos.modos[n.nota], i = n.nota - sueltos.desde, borrar = i >= 8;
+      if (elegido) { if (n.apretar) { modoPad[n.crudo] = elegido; try { alBoton(`modo-${elegido}`, ladoPad); } catch { /* sigue */ } } return; }
+      if (i >= 0 && (i & 7) < sueltos.cuantos && i < 16) { if (n.apretar && (!borrar || (modoPad[n.crudo] ?? 'hotcue') === 'hotcue')) { try { alPad(ladoPad, i & 7, borrar, modoPad[n.crudo] ?? null); } catch { /* sigue */ } } return; }
+    }
     let modo = delModelo.modos[n.nota & ~7], pad = modo ? delModelo.canales[n.canal] : null;
     if (pad && modo === 'hotcue-borrar') { modo = 'hotcue'; pad = { ...pad, borrar: true }; }   // el SHIFT de estos no cambia de canal: suma 8
     if (pad) { if (n.apretar && (!pad.borrar || modo === 'hotcue')) { try { alPad(pad.lado, n.nota & 7, pad.borrar, modo); } catch { /* sigue */ } } return; }
@@ -341,15 +392,17 @@ export function crearConexionMidi({ motor, diag = false, alCambiar = () => {}, a
 
   function alMensaje(e) {
     const nota = interpretarNota(e.data);
-    if (nota) { alNota(nota); return; }
+    if (nota) { alNota({ ...nota, canal: delModelo.capas[nota.canal] ?? nota.canal, crudo: nota.canal }); return; }
     const m = interpretar(e.data);
     if (!m) return;
-    const jog = MAPA_JOG[`${m.canal}:${m.cc}`];
-    if (jog) { if (m.valor !== 64) { try { alJog(jog, gradosJog(m.valor), e.timeStamp); } catch { /* sigue */ } } return; }
-    if (`${m.canal}:${m.cc}` === CLAVE_INTENSIDAD) { try { alIntensidad(m.valor / 127); } catch { /* sigue */ } return; }
-    if (`${m.canal}:${m.cc}` === CLAVE_BROWSE) { const n = pasosBrowse(m.valor); if (n) { try { alBrowse(n); } catch { /* sigue */ } } return; }
+    m.canal = delModelo.capas[m.canal] ?? m.canal;
+    const propio = delModelo.propio, jog = (propio?.jog ?? MAPA_JOG)[`${m.canal}:${m.cc}`];
+    if (jog) { const g = gradosJog(m.valor, propio); if (g) { try { alJog(jog, g, e.timeStamp); } catch { /* sigue */ } } return; }
+    if (delModelo.intensidad.includes(`${m.canal}:${m.cc}`)) { try { alIntensidad(m.valor / 127); } catch { /* sigue */ } return; }
+    if (`${m.canal}:${m.cc}` === (propio?.browse ?? CLAVE_BROWSE)) { const n = pasosBrowse(m.valor); if (n) { try { alBrowse(n); } catch { /* sigue */ } } return; }
     const r = combinador.recibir(m);
     if (!r) return;
+    r.clave = delModelo.alias[r.clave] ?? r.clave;
     const c = activos[r.clave];
     if (!c) return;
     if (!dedup.nuevo(r.clave, r.pos)) return;
@@ -375,6 +428,10 @@ export function crearConexionMidi({ motor, diag = false, alCambiar = () => {}, a
     soltarEntrada();
     entrada = i;
     delModelo = modeloDe(i.name) ?? MODELOS[0];
+    activos = controlesActivos(diag, delModelo.propio?.mapa ?? mapa);
+    notasActivas = controlesActivos(diag || !!delModelo.propio, delModelo.propio?.notas ?? mapaNotas);
+    modoPad = {};
+    perillasActivas = perillasDe(activos);
     i.addEventListener('midimessage', alMensaje);
     try { Promise.resolve(i.open?.()).catch(() => {}); } catch { /* el oyente igual la abre */ }
     // Entrada nueva (o la misma que volvió): sin estado viejo de 14 bits ni de duplicados.
